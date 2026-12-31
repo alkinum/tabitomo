@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
 
+// Consent for synthetic fixtures goes through the same dialog as production.
+test.beforeEach(({ page }) => { page.on('dialog', dialog => dialog.message().startsWith('Send ') ? dialog.accept() : dialog.dismiss()); });
+
 test.skip(({ browserName }) => browserName !== 'chromium', 'Uses Chromium synthetic camera hardware.');
 test.use({ launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] } });
 test('leaving the Data tab releases the scanner camera', async ({ page }) => {
@@ -15,7 +18,7 @@ test('leaving the Data tab releases the scanner camera', async ({ page }) => {
     };
   });
   await page.addInitScript(() => localStorage.setItem('tabitomo_ai_settings', JSON.stringify({ generalAI: { endpoint: 'https://mock.example/v1', apiKey: 'mock-key', modelName: 'mock-model' } })));
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('tab', { name: 'Data', exact: true }).click();
   await page.getByRole('button', { name: 'Scan QR code', exact: true }).click();
@@ -38,7 +41,7 @@ test('first-run QR scanner opens and releases the camera on dismiss', async ({ p
       return stream;
     };
   });
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByRole('button', { name: 'Import config', exact: true }).click();
   await page.getByRole('button', { name: 'Scan QR', exact: true }).click();
   await page.getByLabel('Password', { exact: true }).fill('scanner-test-password');
@@ -60,7 +63,7 @@ test('photo camera enables capture after preview loads and releases it on close'
     };
     localStorage.setItem('tabitomo_ai_settings', JSON.stringify({ generalAI: { endpoint: 'https://mock.example/v1', apiKey: 'mock-key', modelName: 'mock-model' } }));
   });
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByRole('button', { name: 'Image input', exact: true }).click();
   await page.getByRole('button', { name: 'Open camera', exact: true }).click();
   const camera = page.getByRole('dialog', { name: 'Camera', exact: true });

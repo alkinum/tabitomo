@@ -1,3 +1,4 @@
+import { PrivacyControls } from './PrivacyControls';
 import { ModalSurface } from './ui/ModalSurface';
 import { TranslationConnection } from './TranslationConnection';
 import { clearTranslationOverride } from '../../packages/tabitomo-core/src/providerPresets';
@@ -5,7 +6,7 @@ import { OCRSettings } from './OCRSettings';
 import { hasProviderConnection } from '../utils/config/settings';
 import { AIConnection } from './AIConnection';
 import React, { useState, useRef, useEffect } from 'react';
-import { Settings as SettingsIcon, X, Upload, Scan, Eye, EyeOff, Mic, Image as ImageIcon, CheckCircle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Plug, X, Upload, Scan, Eye, EyeOff, Mic, Image as ImageIcon, CheckCircle, ChevronLeft, ChevronRight } from 'lucide-react';
 import { AISettings, DEFAULT_SETTINGS, normalizeSettings, type LocalAsrEngine, type LocalVadMode } from '../utils/config/settings';
 import { importConfigFromFile, importConfigFromQRCode } from '../utils/config/export';
 import { Html5Qrcode } from 'html5-qrcode';
@@ -218,17 +219,17 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
         {/* Content */}
         <div className="setup-content custom-scrollbar">
           {isChoice && <div className="setup-choices">
-            <button type="button" className="setup-choice" aria-label="Manual setup" onClick={() => { setSetupMode('manual'); setCurrentStep('translation'); }}>
-              <span className="setup-choice-icon"><SettingsIcon size={21} /></span>
-              <span><strong>Manual setup</strong><small>Connect your AI provider</small></span>
+            <button type="button" className="setup-choice setup-choice-primary" aria-label="Connect AI" onClick={() => { setSetupMode('manual'); setCurrentStep('translation'); }}>
+              <span className="setup-choice-icon"><Plug size={22} /></span>
+              <span><strong>Connect AI</strong></span>
               <ChevronRight size={18} />
             </button>
             <button type="button" className="setup-choice" aria-label="Import config" onClick={() => setSetupMode('import')}>
               <span className="setup-choice-icon"><Upload size={21} /></span>
-              <span><strong>Import config</strong><small>Use a file or QR code</small></span>
+              <span><strong>Import config</strong></span>
               <ChevronRight size={18} />
             </button>
-            <button type="button" className="setup-later" onClick={onSkip}>Set up later</button>
+            <PrivacyControls compact />
           </div>}
 
           {currentStep === 'translation' && setupMode === 'manual' && (

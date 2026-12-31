@@ -50,7 +50,7 @@ Tests the core rendering and layout functionality:
 Tests are automatically run before deployment:
 
 ```bash
-pnpm deploy  # Builds, tests, then deploys
+pnpm run deploy  # Builds, checks Pages asset sizes, tests, then deploys
 ```
 
 The deploy will fail if any E2E tests fail, ensuring only working builds are deployed.

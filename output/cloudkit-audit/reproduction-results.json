@@ -1,0 +1,41 @@
+{
+  "evidence": "actual TypeScript storage + simulated native I/O; not a live CloudKit/device test",
+  "results": [
+    {
+      "scenario": "A single-device save persists locally and in the simulated cloud",
+      "passed": true
+    },
+    {
+      "scenario": "Startup merges independent settings sections already present in both copies",
+      "passed": true
+    },
+    {
+      "scenario": "An offline save retains the local settings and reports the sync error",
+      "passed": true
+    },
+    {
+      "scenario": "Sync opt-out prevents new cloud saves",
+      "passed": true
+    },
+    {
+      "scenario": "A later save preserves independent changes from another device",
+      "passed": false,
+      "detail": "The other device OCR change was overwritten"
+    },
+    {
+      "scenario": "Cloud deletion remains effective when a prior save is in flight",
+      "passed": false,
+      "detail": "An in-flight save recreated the deleted cloud copy"
+    },
+    {
+      "scenario": "A native optimistic-lock conflict is retried before reporting synced",
+      "passed": false,
+      "detail": "No retry was made for serverRecordChanged"
+    },
+    {
+      "scenario": "An unsupported future settings envelope is not silently downgraded",
+      "passed": false,
+      "detail": "A version 99 envelope was rewritten as version 2"
+    }
+  ]
+}

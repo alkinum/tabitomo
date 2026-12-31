@@ -1,5 +1,14 @@
 # tabitomo App 全能力需求文档
 
+## 2026-09-23 App Store privacy and website entry
+
+Shared-core now guards every hosted AI/OCR/ASR/catalog request with session-only, recipient/data-type consent. Web and native include the same offline privacy policy, revocation and saved-settings deletion; iOS separately deletes the CloudKit copy regardless of opt-out. Permission text, manifests and unused audio background modes were corrected. Release physical devices reject smoke deep links; signed development QA and matching TestFlight manual QA remain distinct. Standard encryption in `.ttconfig` needs the ASC questionnaire, so the prior unverified exemption flag was removed.
+
+Web-only platform exception: `/` is a product landing; `/app` remains the translator and PWA start URL; a local visit flag makes later home visits open `/app`. `/welcome` deliberately shows product information. Native still launches directly into the translator. The visit flag is browser-local and is not a shared settings/import field. Third-party consent also never crosses device/config boundaries.
+
+See [App Store audit and materials](../docs/app-store/README.zh-CN.md) and [validation](../docs/app-store/validation.zh-CN.md). Public URLs, real providers, signed-device/CloudKit Production, final screenshots, export classification and ASC metadata are not implied by automated success.
+
+
 ## 2026-09-20 Safe Area 修正
 
 原生主页面、弹层和全屏图片按各自系统 inset 布局，新增 UIKit 屏幕坐标模块处理 pageSheet 键盘遮挡并验证实际边界。Web 页面、固定弹窗与相机/通知控件同步处理安全边距。此项替代旧截图对安全区的判断，不影响 provider、配置、持久化和 CloudKit 状态，也不等同于发布级真机验收。详见 [修正与证据](safe-area-review-2026-09-20.md)。
@@ -349,12 +358,12 @@ rtk env TABITOMO_IOS_RELEASE_PATH=local-xcode TABITOMO_PROVIDER_SMOKE_REQUIRED=a
 - `rtk pnpm --dir apps/mobile typecheck`：通过。
 - `rtk pnpm test:mobile:parity-audit`：通过，300 checks；Web/shared-core 行为未改动。
 - `rtk pnpm ios:set-build-number 1`：通过；build number 写回 Expo source 后完整重建 project/workspace 和 Pods。
-- `rtk pnpm ios:archive --build-number 1`：命令已进入 Xcode provisioning，因本机 Xcode 未登录 Apple Developer 账号而以 `No Accounts` / 缺少 `com.backrunner.tabitomo` profile 停止；工程配置无额外错误，登录 Team `PB8H83VL3Z` 后需重跑。
+- `rtk pnpm ios:archive --build-number 1`：命令已进入 Xcode provisioning，因本机 Xcode 未登录 Apple Developer 账号而以 `No Accounts` / 缺少 `com.alkinum.tabitomo` profile 停止；工程配置无额外错误，登录 Team `PB8H83VL3Z` 后需重跑。
 - `rtk env IOS_SMOKE_SCENES=main pnpm test:mobile:ios-smoke`：通过；source-controlled workspace 完成 Release simulator 全量编译、安装、启动、light/dark 首屏截图与 `main` scene ack。
 
 2026-07-09 追加 native 验证：
 
-- `rtk pnpm test:mobile:ios-xcode-preflight`：通过，20 checks；Release/iphoneos workspace、scheme、bundle id `com.backrunner.tabitomo`、iOS `16.4`、marketing version、build number 和 Info.plist 均对齐；本机尚未配置签名 team/profile，签名 archive 仍需 Apple credentials。
+- `rtk pnpm test:mobile:ios-xcode-preflight`：通过，20 checks；Release/iphoneos workspace、scheme、bundle id `com.alkinum.tabitomo`、iOS `16.4`、marketing version、build number 和 Info.plist 均对齐；本机尚未配置签名 team/profile，签名 archive 仍需 Apple credentials。
 - `rtk pod install`（目录：`apps/mobile/ios`）：完成；安装 `ExpoDevice (57.0.0)` 并更新 iOS Pods/`ExpoModulesProvider.swift`，修复 Release app 启动时报 `[runtime not ready]: Error: Cannot find native module 'ExpoDevice'` 的白屏问题。
 - `rtk pnpm --dir apps/mobile typecheck`：通过。
 - `rtk env IOS_SMOKE_SCENES=device-qa pnpm test:mobile:ios-smoke`：通过；验证 `expo-device` native module 链接后 Release/Hermes simulator 可构建、安装、打开 `device-qa` scene，并经 `tabitomo-smoke-scene-ack.json` ack 后截图。
@@ -405,3 +414,7 @@ rtk env TABITOMO_IOS_RELEASE_PATH=local-xcode TABITOMO_PROVIDER_SMOKE_REQUIRED=a
 - 发布证据说明：`.agents/ios-release-evidence.zh-CN.md`
 - 本地 Xcode 发布路径：`.agents/ios-local-xcode-release-path.zh-CN.md`
 - EAS 发布路径：`.agents/ios-eas-release-path.zh-CN.md`
+
+### 2026-09-24 首次设置与主界面视觉收敛
+
+首次设置的主入口统一为 `Connect AI`，加密配置导入保留为次级入口；删除重复的 iCloud 长说明和 `Set up later` 操作，隐私改为紧凑 disclosure，iOS 仅保留低干扰的同步状态入口。主工作区同步收紧品牌头部、语言栏、输入 placeholder 和空结果状态，减少无意义说明文字。Web 与 Expo 保持行为、配置格式和 provider 语义不变。已通过 390/320 设置布局、Expo Web smoke、Release iOS setup-choice/setup-manual/setup-import。

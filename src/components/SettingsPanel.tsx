@@ -1,3 +1,4 @@
+import { PrivacyControls } from './PrivacyControls';
 import { ModalSurface } from './ui/ModalSurface';
 import { TranslationConnection } from './TranslationConnection';
 import { hasTranslationOverride } from '../../packages/tabitomo-core/src/translationConnection';
@@ -693,6 +694,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
 </div>
             </TabsContent>
             <TabsContent value="config">
+              <PrivacyControls />
               <Suspense fallback={<div role="status">Loading…</div>}>
                 <ImportExportDialog embedded isOpen onClose={() => setActiveTab('general')} currentSettings={settings} onImport={handleImport} />
               </Suspense>

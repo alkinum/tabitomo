@@ -1,0 +1,53 @@
+{
+  "preparedAt": "2026-09-23T18:36:08.982498+00:00",
+  "version": "0.1.0",
+  "buildNumber": "1",
+  "runtime": "Native iOS 27 Release simulator; iPhone 17 Pro Max / iPad Pro 13-inch (M5)",
+  "content": "Handwritten, non-sensitive representative examples rendered by the actual native app. Simulator-only store scenes; no live provider inference or quality claim.",
+  "processing": "System status bar set to 9:41 / full battery before capture. Removed entirely opaque alpha channel; no resizing, compositing or content retouching.",
+  "status": "Visually reviewed submission candidates; recheck against the final release candidate and real provider behavior before uploading.",
+  "screenshots": [
+    {
+      "file": "iphone/01-translation.png",
+      "width": 1320,
+      "height": 2868,
+      "sha256": "aa3509cb30a26fa5bc07a208f9f01a8f2e932d04f9c0fcae6d52d9d5b777b33b",
+      "source": "tabitomo-ios-smoke-hNqmdq/artifacts/smoke-store-translation.png"
+    },
+    {
+      "file": "iphone/02-explanation.png",
+      "width": 1320,
+      "height": 2868,
+      "sha256": "16e03cc20fe09712ccdcc8d4508d76ea1397a3486278626852c9b43eb9e640d3",
+      "source": "tabitomo-ios-smoke-hNqmdq/artifacts/smoke-store-explanation.png"
+    },
+    {
+      "file": "iphone/03-language-question.png",
+      "width": 1320,
+      "height": 2868,
+      "sha256": "37b411d12354627f4418184f1aee21f0e2e7c7bda5745064dde0dea698d5e777",
+      "source": "tabitomo-ios-smoke-hNqmdq/artifacts/smoke-store-qa.png"
+    },
+    {
+      "file": "ipad/01-translation.png",
+      "width": 2064,
+      "height": 2752,
+      "sha256": "505fb3fd22c057a4b6ba39ce25f6e235ff4fcceb647686b8699c4cfa2ae6527a",
+      "source": "tabitomo-ios-smoke-e83Gvk/artifacts/smoke-store-translation.png"
+    },
+    {
+      "file": "ipad/02-explanation.png",
+      "width": 2064,
+      "height": 2752,
+      "sha256": "0e6b93c717b0fc73e3ace5a704c9d564bfac0ef7551fd9000b05e881ca6a3555",
+      "source": "tabitomo-ios-smoke-e83Gvk/artifacts/smoke-store-explanation.png"
+    },
+    {
+      "file": "ipad/03-language-question.png",
+      "width": 2064,
+      "height": 2752,
+      "sha256": "a2e2075a1d6f211b98f788a43d1aa71eb7fac124d2fb1f3e5de5eeaffc61aee7",
+      "source": "tabitomo-ios-smoke-e83Gvk/artifacts/smoke-store-qa.png"
+    }
+  ]
+}

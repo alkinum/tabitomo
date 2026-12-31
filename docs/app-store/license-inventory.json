@@ -1,0 +1,177 @@
+{
+  "noticeGroups": 336,
+  "resolvedFromPinnedUpstream": [
+    {
+      "name": "@paddleocr/paddleocr-js",
+      "version": "0.4.2",
+      "source": "https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/e5046169b225bcdfbe25d45b4e809ff0f1a69c2c/LICENSE"
+    },
+    {
+      "name": "@react-native/assets-registry",
+      "version": "0.86.0",
+      "source": "https://raw.githubusercontent.com/facebook/react-native/a632f9efe24bac8b3a113c78469948f55bde0f5d/LICENSE"
+    },
+    {
+      "name": "@react-native/babel-plugin-codegen",
+      "version": "0.86.0",
+      "source": "https://raw.githubusercontent.com/facebook/react-native/a632f9efe24bac8b3a113c78469948f55bde0f5d/LICENSE"
+    },
+    {
+      "name": "@react-native/codegen",
+      "version": "0.86.0",
+      "source": "https://raw.githubusercontent.com/facebook/react-native/a632f9efe24bac8b3a113c78469948f55bde0f5d/LICENSE"
+    },
+    {
+      "name": "@react-native/community-cli-plugin",
+      "version": "0.86.0",
+      "source": "https://raw.githubusercontent.com/facebook/react-native/a632f9efe24bac8b3a113c78469948f55bde0f5d/LICENSE"
+    },
+    {
+      "name": "@react-native/debugger-shell",
+      "version": "0.86.0",
+      "source": "https://raw.githubusercontent.com/facebook/react-native/a632f9efe24bac8b3a113c78469948f55bde0f5d/LICENSE"
+    },
+    {
+      "name": "@react-native/dev-middleware",
+      "version": "0.86.0",
+      "source": "https://raw.githubusercontent.com/facebook/react-native/a632f9efe24bac8b3a113c78469948f55bde0f5d/LICENSE"
+    },
+    {
+      "name": "@react-native/gradle-plugin",
+      "version": "0.86.0",
+      "source": "https://raw.githubusercontent.com/facebook/react-native/a632f9efe24bac8b3a113c78469948f55bde0f5d/LICENSE"
+    },
+    {
+      "name": "@react-native/js-polyfills",
+      "version": "0.86.0",
+      "source": "https://raw.githubusercontent.com/facebook/react-native/a632f9efe24bac8b3a113c78469948f55bde0f5d/LICENSE"
+    },
+    {
+      "name": "@react-native/normalize-colors",
+      "version": "0.74.89",
+      "source": "https://raw.githubusercontent.com/facebook/react-native/a2066d730d933126bbf7055f4e47c575936e62f3/LICENSE"
+    },
+    {
+      "name": "@react-native/normalize-colors",
+      "version": "0.86.0",
+      "source": "https://raw.githubusercontent.com/facebook/react-native/a632f9efe24bac8b3a113c78469948f55bde0f5d/LICENSE"
+    },
+    {
+      "name": "@react-native/virtualized-lists",
+      "version": "0.86.0",
+      "source": "https://raw.githubusercontent.com/facebook/react-native/a632f9efe24bac8b3a113c78469948f55bde0f5d/LICENSE"
+    },
+    {
+      "name": "babel-plugin-react-compiler",
+      "version": "1.0.0",
+      "source": "https://raw.githubusercontent.com/facebook/react/5c15c1cd3442f28044217703b5625f98c40042ee/LICENSE"
+    },
+    {
+      "name": "hermes-compiler",
+      "version": "250829098.0.14",
+      "source": "https://raw.githubusercontent.com/facebook/hermes/cb5bb3342f43d378cc2653e2ac9077a282b97637/LICENSE"
+    },
+    {
+      "name": "metro",
+      "version": "0.84.4",
+      "source": "https://raw.githubusercontent.com/facebook/metro/f15550573c17e0ef19774547458baa185d11b56a/LICENSE"
+    },
+    {
+      "name": "metro-babel-transformer",
+      "version": "0.84.4",
+      "source": "https://raw.githubusercontent.com/facebook/metro/f15550573c17e0ef19774547458baa185d11b56a/LICENSE"
+    },
+    {
+      "name": "metro-cache",
+      "version": "0.84.4",
+      "source": "https://raw.githubusercontent.com/facebook/metro/f15550573c17e0ef19774547458baa185d11b56a/LICENSE"
+    },
+    {
+      "name": "metro-cache-key",
+      "version": "0.84.4",
+      "source": "https://raw.githubusercontent.com/facebook/metro/f15550573c17e0ef19774547458baa185d11b56a/LICENSE"
+    },
+    {
+      "name": "metro-config",
+      "version": "0.84.4",
+      "source": "https://raw.githubusercontent.com/facebook/metro/f15550573c17e0ef19774547458baa185d11b56a/LICENSE"
+    },
+    {
+      "name": "metro-core",
+      "version": "0.84.4",
+      "source": "https://raw.githubusercontent.com/facebook/metro/f15550573c17e0ef19774547458baa185d11b56a/LICENSE"
+    },
+    {
+      "name": "metro-file-map",
+      "version": "0.84.4",
+      "source": "https://raw.githubusercontent.com/facebook/metro/f15550573c17e0ef19774547458baa185d11b56a/LICENSE"
+    },
+    {
+      "name": "metro-minify-terser",
+      "version": "0.84.4",
+      "source": "https://raw.githubusercontent.com/facebook/metro/f15550573c17e0ef19774547458baa185d11b56a/LICENSE"
+    },
+    {
+      "name": "metro-resolver",
+      "version": "0.84.4",
+      "source": "https://raw.githubusercontent.com/facebook/metro/f15550573c17e0ef19774547458baa185d11b56a/LICENSE"
+    },
+    {
+      "name": "metro-runtime",
+      "version": "0.84.4",
+      "source": "https://raw.githubusercontent.com/facebook/metro/f15550573c17e0ef19774547458baa185d11b56a/LICENSE"
+    },
+    {
+      "name": "metro-source-map",
+      "version": "0.84.4",
+      "source": "https://raw.githubusercontent.com/facebook/metro/f15550573c17e0ef19774547458baa185d11b56a/LICENSE"
+    },
+    {
+      "name": "metro-symbolicate",
+      "version": "0.84.4",
+      "source": "https://raw.githubusercontent.com/facebook/metro/f15550573c17e0ef19774547458baa185d11b56a/LICENSE"
+    },
+    {
+      "name": "metro-transform-plugins",
+      "version": "0.84.4",
+      "source": "https://raw.githubusercontent.com/facebook/metro/f15550573c17e0ef19774547458baa185d11b56a/LICENSE"
+    },
+    {
+      "name": "metro-transform-worker",
+      "version": "0.84.4",
+      "source": "https://raw.githubusercontent.com/facebook/metro/f15550573c17e0ef19774547458baa185d11b56a/LICENSE"
+    },
+    {
+      "name": "ob1",
+      "version": "0.84.4",
+      "source": "https://raw.githubusercontent.com/facebook/metro/f15550573c17e0ef19774547458baa185d11b56a/LICENSE"
+    },
+    {
+      "name": "react-devtools-core",
+      "version": "6.1.5",
+      "source": "https://raw.githubusercontent.com/facebook/react/5d87cd224452c68d09bef99656b6261e9772a210/LICENSE"
+    }
+  ],
+  "packagesWithoutVerifiedPrimaryNotice": [
+    "@ai-sdk/provider-utils 5.0.5",
+    "bser 2.1.1",
+    "fb-watchman 2.0.2",
+    "@expo/devcert 1.2.1",
+    "@expo/sdk-runtime-versions 1.0.0",
+    "@expo/ws-tunnel 2.0.0",
+    "fast-base64-decode 1.0.0",
+    "jimp-compact 0.16.1",
+    "onnxruntime-common 1.27.0",
+    "onnxruntime-web 1.27.0",
+    "react-remove-scroll-bar 2.3.8",
+    "speech-asr 1.1.6",
+    "structured-headers 0.4.1",
+    "tr46 0.0.3",
+    "@expo/xcpretty 4.4.4",
+    "boolbase 1.0.0",
+    "guid-typescript 1.0.9",
+    "clipper-lib 6.4.2",
+    "fb-dotslash 0.5.8"
+  ],
+  "note": "Inventory includes the production workspace graph, including Web-only packages and build tools. Embedded notices and pinned upstream primary licenses are included; unresolved packages still need review against the final bundle and upstream sources."
+}

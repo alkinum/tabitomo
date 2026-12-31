@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { readTranslationText } from './result-text';
 
+// Consent for synthetic fixtures goes through the same dialog as production.
+test.beforeEach(({ page }) => { page.on('dialog', dialog => dialog.message().startsWith('Send ') ? dialog.accept() : dialog.dismiss()); });
+
 test.use({ serviceWorkers: 'block' });
 const catalogURL = 'https://openrouter.ai/api/v1/models';
 const model = 'tencent/hy-mt2-7b';
@@ -19,7 +22,7 @@ for (const width of [320, 390]) for (const colorScheme of ['light', 'dark'] as c
         { id: 'vendor/other-translator', name: 'Other translator' },
       ] } });
     });
-    await page.goto('/');
+    await page.goto('/app');
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await expect(page.getByLabel('Provider', { exact: true })).not.toContainText('SiliconFlow');
     await page.getByRole('tab', { name: 'Translate', exact: true }).click();
@@ -69,8 +72,8 @@ for (const width of [320, 390]) for (const colorScheme of ['light', 'dark'] as c
 test('first-run custom translation setup works when model discovery is unavailable', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route('https://custom.example/v1/models', route => route.fulfill({ status: 404, headers: cors, json: {} }));
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Manual setup', exact: true }).click();
+  await page.goto('/app');
+  await page.getByRole('button', { name: 'Connect AI', exact: true }).click();
   await page.getByRole('button', { name: 'Translation', exact: true }).click();
   await expect(page.getByLabel('Provider', { exact: true })).not.toContainText('SiliconFlow');
   await expect(page.getByRole('button', { name: 'Recommended Settings' })).toHaveCount(0);
@@ -80,7 +83,7 @@ test('first-run custom translation setup works when model discovery is unavailab
   await expect(page.getByRole('status').filter({ hasText: 'Could not load models' })).toContainText('enter a model ID manually');
   await page.getByLabel('Model', { exact: true }).fill('vendor/custom-translator');
   await page.getByRole('button', { name: 'Start translating', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Manual setup', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Connect AI', exact: true })).toHaveCount(0);
   await page.reload();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('tab', { name: 'Translate', exact: true }).click();

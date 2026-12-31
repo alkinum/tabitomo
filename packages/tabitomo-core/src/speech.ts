@@ -1,3 +1,4 @@
+import { privateProviderFetch } from './privacy';
 import { isLocalProviderEndpoint, type AISettings } from './settings';
 
 export interface NativeAudioFile {
@@ -37,7 +38,7 @@ export async function transcribeAudioFile(
   if (file instanceof Blob) formData.append('file', file, 'name' in file && typeof file.name === 'string' ? file.name : file.type.includes('wav') ? 'audio.wav' : 'audio.webm');
   else formData.append('file', file as never);
 
-  const response = await fetch(appendPath(endpoint, 'audio/transcriptions'), {
+  const response = await privateProviderFetch('audio', appendPath(endpoint, 'audio/transcriptions'), {
     method: 'POST',
     headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {},
     body: formData,
@@ -45,7 +46,7 @@ export async function transcribeAudioFile(
   });
 
   if (!response.ok) {
-    throw new Error(`Audio transcription failed: ${await response.text()}`);
+    throw new Error(`Audio transcription failed (${response.status}). Check your speech provider settings.`);
   }
 
   const result = await response.json() as { text?: string };

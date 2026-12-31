@@ -9,6 +9,7 @@ export * from './configExport';
 export * from './japanese';
 export * from './modelPacks';
 export * from './settingsSync';
+export * from './settingsSyncStore';
 
 export * from './designTokens';
 export * from './connections';
@@ -16,3 +17,6 @@ export * from './inputOptions';
 export * from './settingsNavigation';
 export * from './translationModels';
 export * from './translationConnection';
+
+export * from './privacy';
+export * from './legal';

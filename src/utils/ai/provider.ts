@@ -1,3 +1,4 @@
+import { privateProviderFetch } from '../../../packages/tabitomo-core/src/privacy';
 import { isLocalProviderEndpoint } from '../config/settings';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
@@ -34,6 +35,7 @@ export function createGeneralAIModel(
         name: providerName,
         apiKey,
         baseURL: endpoint,
+        fetch: (input, init) => privateProviderFetch('text', input, init),
       });
       return provider(modelName);
     }
@@ -43,6 +45,7 @@ export function createGeneralAIModel(
         name: providerName,
         apiKey,
         baseURL: endpoint,
+        fetch: (input, init) => privateProviderFetch('text', input, init),
       });
       return provider.responses(modelName);
     }
@@ -52,6 +55,7 @@ export function createGeneralAIModel(
         name: `${providerName}.messages`,
         apiKey,
         baseURL: endpoint,
+        fetch: (input, init) => privateProviderFetch('text', input, init),
       });
       return provider.messages(modelName);
     }

@@ -189,6 +189,8 @@ try {
 
   browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  // Synthetic provider fixtures still go through the product consent UI.
+  page.on('dialog', (dialog) => dialog.message().startsWith('Send ') ? dialog.accept() : dialog.dismiss());
   const runtimeErrors = [];
   const expectedHTTPFailures = new Set();
   const providerRequests = [];
@@ -341,10 +343,10 @@ try {
 
   await page.getByText('tabitomo').first().waitFor({ state: 'visible' });
   await page.getByText('Set up tabitomo').waitFor({ state: 'visible' });
-  await page.getByText('Manual setup').waitFor({ state: 'visible' });
+  await page.getByText('Connect AI').waitFor({ state: 'visible' });
   await page.getByText('Import config').waitFor({ state: 'visible' });
 
-  await page.getByText('Manual setup').click();
+  await page.getByText('Connect AI').click();
   await page.getByText('Connect a model', { exact: true }).waitFor({ state: 'visible' });
   if (await page.getByText('OpenAI Chat', { exact: true }).count()) throw new Error('Legacy protocol picker remains.');
   await page.getByPlaceholder('https://api.openai.com/v1').waitFor({ state: 'visible' });
@@ -367,22 +369,22 @@ try {
   await sourceInput.fill('Where is the station?');
 
   await page.getByRole('tab', { name: 'Explain text mode' }).click();
-  await page.getByText('Explanation setup needed').waitFor({ state: 'visible' });
-  await page.getByRole('button', { name: 'Explain' }).waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Open Settings', exact: true }).waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Explain', exact: true }).waitFor({ state: 'visible' });
 
   await page.getByRole('tab', { name: 'Q&A text mode' }).click();
-  await page.getByText('Answer setup needed').waitFor({ state: 'visible' });
-  await page.getByRole('button', { name: 'Answer' }).waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Open Settings', exact: true }).waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Answer', exact: true }).waitFor({ state: 'visible' });
 
   await page.getByRole('tab', { name: 'Translate text mode' }).click();
-  await page.getByText('Translation setup needed').waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Open Settings', exact: true }).waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Translate' }).waitFor({ state: 'visible' });
 
   await page.getByRole('button', { name: 'Speak' }).waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Camera' }).waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Album' }).waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Clear' }).click();
-  await page.getByText('Translation setup needed').waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Open Settings', exact: true }).waitFor({ state: 'visible' });
 
   await page.getByRole('button', { name: 'Japanese language' }).click();
   await page.getByText('Choose language').waitFor({ state: 'visible' });

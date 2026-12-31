@@ -1,0 +1,84 @@
+{
+  "checkedAt": "2026-09-23T19:01:43.569Z",
+  "site": "https://tabitomo.alkinum.io",
+  "deployment": "https://f9e470f7.tabitomo.pages.dev",
+  "checks": [
+    {
+      "path": "/",
+      "status": 200,
+      "finalURL": "https://tabitomo.alkinum.io/",
+      "sha256": "8c767b8815bfb5680f2b85bca1c1bd968cc7bad4ebae43a1ab4070f21a02208e",
+      "bytes": 3342
+    },
+    {
+      "path": "/app",
+      "status": 200,
+      "finalURL": "https://tabitomo.alkinum.io/app",
+      "sha256": "8c767b8815bfb5680f2b85bca1c1bd968cc7bad4ebae43a1ab4070f21a02208e",
+      "bytes": 3342
+    },
+    {
+      "path": "/welcome",
+      "status": 200,
+      "finalURL": "https://tabitomo.alkinum.io/welcome",
+      "sha256": "8c767b8815bfb5680f2b85bca1c1bd968cc7bad4ebae43a1ab4070f21a02208e",
+      "bytes": 3342
+    },
+    {
+      "path": "/privacy.html",
+      "status": 200,
+      "finalURL": "https://tabitomo.alkinum.io/privacy",
+      "sha256": "d50a35f6c99c156322fc91e7e401883f38bf7ee4376035f0077ad7d00614899f",
+      "bytes": 5714
+    },
+    {
+      "path": "/privacy.zh-CN.html",
+      "status": 200,
+      "finalURL": "https://tabitomo.alkinum.io/privacy.zh-CN",
+      "sha256": "28349de88836acbeae72ba61f394154c94c8ea921271a84e4b51833aba3b5d64",
+      "bytes": 4585
+    },
+    {
+      "path": "/support.html",
+      "status": 200,
+      "finalURL": "https://tabitomo.alkinum.io/support",
+      "sha256": "e2d16526752cb166bf2e7fa8299971f64f432953c5b143b1baa234790dbb68fe",
+      "bytes": 3246
+    },
+    {
+      "path": "/licenses.html",
+      "status": 200,
+      "finalURL": "https://tabitomo.alkinum.io/licenses",
+      "sha256": "0fcec767b38a7c2759b7cbfdd0bd347123adf5d2728c906e5d43dca71eb17de1",
+      "bytes": 689603
+    },
+    {
+      "path": "/assets/index-Cy_-Ic4R.js",
+      "status": 200,
+      "finalURL": "https://tabitomo.alkinum.io/assets/index-Cy_-Ic4R.js",
+      "sha256": "f4b698f0cda1aca1fcf9aa3c42158ecb4e12785081a24f51f9e4e495f0e0ec0b",
+      "bytes": 21746
+    },
+    {
+      "path": "/assets/rolldown-runtime-aKtaBQYM.js",
+      "status": 200,
+      "finalURL": "https://tabitomo.alkinum.io/assets/rolldown-runtime-aKtaBQYM.js",
+      "sha256": "cb2fb01f2064eb36487466778d2ffc4c97ad86af89be1635209de18f0b5b2236",
+      "bytes": 1084
+    },
+    {
+      "path": "/assets/vendor-react-P8DXxJC1.js",
+      "status": 200,
+      "finalURL": "https://tabitomo.alkinum.io/assets/vendor-react-P8DXxJC1.js",
+      "sha256": "c10873f9ba96ba241e43ce2b84d17ae373f40cdc1647fe8162be6310fa29fdae",
+      "bytes": 511247
+    },
+    {
+      "path": "/assets/index-WGMm1hTK.css",
+      "status": 200,
+      "finalURL": "https://tabitomo.alkinum.io/assets/index-WGMm1hTK.css",
+      "sha256": "d5febdfee2dc63b197a3d9ca5ea5fd00f2e8d178902b926a7d72c64f4c8d32ec",
+      "bytes": 83897
+    }
+  ]
+}

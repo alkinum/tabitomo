@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
+// Consent for synthetic fixtures goes through the same dialog as production.
+test.beforeEach(({ page }) => { page.on('dialog', dialog => dialog.message().startsWith('Send ') ? dialog.accept() : dialog.dismiss()); });
+
 test.use({ serviceWorkers: 'block' });
 const endpoint = 'https://review.example/v1';
 const settings = { generalAI: { endpoint, apiKey: 'synthetic-key', modelName: 'first-model' }, translation: { outputMode: 'plain' } };
@@ -25,7 +28,7 @@ test('stopping while microphone permission is pending releases the late stream',
     }) } });
     Object.defineProperty(window, 'MediaRecorder', { value: class { start() { state.recorderStarts++; } } });
   }, settings);
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByRole('button', { name: 'Start recording' }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { reviewMic: { requested: boolean } }).reviewMic.requested)).toBe(true);
   await page.getByRole('button', { name: 'Stop recording' }).click();
@@ -50,7 +53,7 @@ test('voice stop uses the final transcript and locks the language during recordi
     request = route.request().postData() || '';
     return route.fulfill(completion('Translated final transcript'));
   });
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByRole('button', { name: 'Start recording' }).click();
   await expect(page.getByRole('combobox', { name: 'Target language' })).toBeDisabled();
   await page.getByRole('button', { name: 'Stop recording' }).click();
@@ -65,7 +68,7 @@ test('audio can be stopped and copying reports failures without losing the resul
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { throw new Error('Denied'); } } });
   });
   await page.route(`${endpoint}/chat/completions`, route => route.fulfill(completion('Review translation')));
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByLabel('Source text').fill('Original');
   await page.getByRole('button', { name: 'Play audio' }).click();
   await expect(page.getByRole('button', { name: 'Stop audio' })).toBeVisible();
@@ -84,7 +87,7 @@ test('changing language cancels both pending debounce and in-flight output', asy
     await new Promise<void>(resolve => { release = resolve; });
     await route.fulfill(completion('Stale Japanese output')).catch(() => {});
   });
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByLabel('Source text').fill('First text');
   await expect.poll(() => calls).toBe(1);
   await page.getByRole('combobox', { name: 'Target language' }).click();
@@ -107,7 +110,7 @@ test('saving a different model invalidates the translation cache', async ({ page
     models.push(model);
     return route.fulfill(completion(`Result from ${model}`));
   });
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByLabel('Source text').fill('Hello');
   await expect(page.getByRole('region', { name: 'Translation', exact: true })).toContainText('Result from first-model');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -122,7 +125,7 @@ test('Japanese annotation treats provider markup as literal text', async ({ page
   const text = '<img src="/missing-review-image" onerror="window.reviewInjected=true">日本語 & <b>text</b>';
   await page.route('**/kuromoji/**', route => route.abort());
   await page.route(`${endpoint}/chat/completions`, route => route.fulfill(completion(text)));
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByLabel('Source text').fill('Translate this markup');
   const result = page.getByRole('region', { name: 'Translation', exact: true });
   await expect(result).toContainText(text);
@@ -138,7 +141,7 @@ for (const encoding of ['decoded', 'compressed']) test(`production Japanese dict
     await route.fulfill({ contentType: 'application/gzip', body: await readFile(`public/kuromoji/dict/${filename}`) });
   });
   await page.route(`${endpoint}/chat/completions`, route => route.fulfill(completion('日本語 <img src="x" onerror="window.reviewInjected=true">')));
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByLabel('Source text').fill('Japanese dictionary review');
   const result = page.getByRole('region', { name: 'Translation', exact: true });
   await expect(result.locator('ruby rt').first()).toHaveText('にほんご', { timeout: 20000 });
@@ -155,7 +158,7 @@ test('failed photo processing preserves the image for a retry', async ({ page })
     if (fail) return route.fulfill({ headers: cors, status: 503, json: { error: { message: 'Temporarily unavailable' } } });
     return route.fulfill(completion('Readable text'));
   });
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByRole('button', { name: 'Image input' }).click();
   await page.locator('input[type=file]').setInputFiles('public/icons/buddy.png');
   await expect(page.getByRole('alert')).toBeVisible();
@@ -174,8 +177,8 @@ test('manual setup keeps the draft and reports storage failure', async ({ page }
       original.call(this, key, value);
     };
   });
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Manual setup' }).click();
+  await page.goto('/app');
+  await page.getByRole('button', { name: 'Connect AI' }).click();
   await page.getByLabel('Endpoint', { exact: true }).fill(endpoint);
   await page.getByLabel('API key', { exact: true }).fill('synthetic-key');
   await page.getByLabel('Model', { exact: true }).fill('first-model');

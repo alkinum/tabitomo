@@ -12,3 +12,9 @@
   Cross-Origin-Resource-Policy: cross-origin
 /*.gz
   Cross-Origin-Resource-Policy: cross-origin
+
+# Preserve verbatim copyright notices, including public author email addresses.
+/licenses
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/licenses.html
+  Cache-Control: public, max-age=0, must-revalidate, no-transform

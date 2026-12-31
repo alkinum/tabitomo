@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
 
+// Consent for synthetic fixtures goes through the same dialog as production.
+test.beforeEach(({ page }) => { page.on('dialog', dialog => dialog.message().startsWith('Send ') ? dialog.accept() : dialog.dismiss()); });
+
 test.use({ serviceWorkers: 'block' });
 
 for (const width of [320, 390]) {
@@ -7,7 +10,7 @@ for (const width of [320, 390]) {
     const height = width === 320 ? 720 : 844;
     await page.setViewportSize({ width, height });
     await page.addInitScript(() => localStorage.setItem('tabitomo_ai_settings', JSON.stringify({ generalAI: { endpoint: 'https://example.test/v1', apiKey: 'test-key', modelName: 'test-model' } })));
-    await page.goto('/');
+    await page.goto('/app');
     // Browser engines in CI report zero hardware insets; emulate the CSS inputs.
     await page.evaluate(() => {
       for (const [edge, value] of Object.entries({ top: 59, bottom: 34, left: 22, right: 22 })) document.documentElement.style.setProperty(`--tt-safe-${edge}`, `${value}px`);

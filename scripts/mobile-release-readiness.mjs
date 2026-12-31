@@ -7,7 +7,7 @@ const expected = {
   appName: 'tabitomo',
   slug: 'tabitomo',
   scheme: 'tabitomo',
-  bundleIdentifier: process.env.TABITOMO_IOS_BUNDLE_ID || 'com.backrunner.tabitomo',
+  bundleIdentifier: process.env.TABITOMO_IOS_BUNDLE_ID || 'com.alkinum.tabitomo',
   buildNumber: process.env.TABITOMO_IOS_BUILD_NUMBER || '1',
   minIOS: process.env.TABITOMO_IOS_MIN_VERSION || '16.4',
   teamId: process.env.TABITOMO_DEVELOPMENT_TEAM || 'PB8H83VL3Z',
@@ -53,10 +53,10 @@ const requiredMobileDependencies = [
 ];
 
 const requiredPrivacyStrings = {
-  NSCameraUsageDescription: 'Allow tabitomo to capture signs, menus, and labels for translation.',
+  NSCameraUsageDescription: 'Allow tabitomo to photograph signs, menus and labels for translation, and scan encrypted settings QR codes.',
   NSPhotoLibraryUsageDescription: 'Allow tabitomo to read travel photos for image translation.',
   NSMicrophoneUsageDescription: 'Allow tabitomo to record speech for translation.',
-  NSSpeechRecognitionUsageDescription: 'Allow tabitomo to recognize speech for voice translation.',
+  NSSpeechRecognitionUsageDescription: 'Allow tabitomo to recognize speech for translation. Standard speech recognition may send audio to Apple; on-device mode stays on this device.',
 };
 
 const requiredEasProfiles = ['development', 'development-simulator', 'preview', 'preview-simulator', 'production'];
@@ -171,7 +171,7 @@ assert(ios.buildNumber === expected.buildNumber, `Expo iOS buildNumber is ${expe
 assert(ios.appleTeamId === expected.teamId, `Expo iOS appleTeamId is ${expected.teamId}`);
 assert(ios.supportsTablet === true, 'Expo iOS supportsTablet is enabled');
 assert(expo.icon === './assets/icon.png', 'Expo app icon uses the PWA-derived mobile asset');
-assert(ios.infoPlist?.ITSAppUsesNonExemptEncryption === false, 'Expo declares no non-exempt encryption for App Store review');
+assert(ios.infoPlist?.ITSAppUsesNonExemptEncryption === undefined, 'Expo leaves encryption classification to the documented App Store questionnaire');
 assert(ios.infoPlist?.NSMicrophoneUsageDescription === requiredPrivacyStrings.NSMicrophoneUsageDescription, 'Expo source microphone privacy string is set');
 assert(ios.infoPlist?.NSSpeechRecognitionUsageDescription === requiredPrivacyStrings.NSSpeechRecognitionUsageDescription, 'Expo source speech-recognition privacy string is set');
 
@@ -182,7 +182,7 @@ for (const name of ['expo-secure-store', 'expo-camera', 'expo-audio', 'expo-imag
 
 const cameraOptions = pluginOptions(plugins, 'expo-camera');
 assert(cameraOptions.barcodeScannerEnabled === true, 'expo-camera barcode scanner is enabled for QR setup import');
-assert(cameraOptions.cameraPermission === 'Allow tabitomo to scan encrypted settings QR codes.', 'expo-camera QR permission string is set');
+assert(cameraOptions.cameraPermission === 'Allow tabitomo to photograph signs, menus and labels for translation, and scan encrypted settings QR codes.', 'expo-camera QR permission string is set');
 
 const imagePickerOptions = pluginOptions(plugins, 'expo-image-picker');
 assert(imagePickerOptions.cameraPermission === requiredPrivacyStrings.NSCameraUsageDescription, 'expo-image-picker camera permission string is set');
@@ -224,10 +224,11 @@ for (const signingMaterial of ['*.p8', '*.p12', '*.mobileprovision', '*.keychain
 assert(plistValue(infoPlist, 'CFBundleDisplayName') === expected.appName, `Info.plist display name is ${expected.appName}`);
 assert(plistValue(infoPlist, 'CFBundleShortVersionString') === expo.version, 'Info.plist marketing version matches Expo version');
 assert(plistValue(infoPlist, 'CFBundleVersion') === expected.buildNumber, 'Info.plist build number matches Expo buildNumber');
-assert(plistBoolean(infoPlist, 'ITSAppUsesNonExemptEncryption') === 'false', 'Info.plist declares no non-exempt encryption');
+assert(plistBoolean(infoPlist, 'ITSAppUsesNonExemptEncryption') === null, 'Info.plist does not predeclare an unverified encryption exemption');
 assert(plistArrayValues(infoPlist, 'CFBundleURLSchemes').includes(expected.scheme), `Info.plist URL schemes include ${expected.scheme}`);
 assert(plistArrayValues(infoPlist, 'CFBundleURLSchemes').includes(expected.bundleIdentifier), 'Info.plist URL schemes include bundle identifier callback');
-assert(plistArrayValues(infoPlist, 'UIBackgroundModes').includes('audio'), 'Info.plist enables audio background mode for native recording flow');
+assert(!plistArrayValues(infoPlist, 'UIBackgroundModes').includes('audio'), 'Info.plist does not claim unused background audio');
+assert(audioOptions.enableBackgroundRecording === false && audioOptions.enableBackgroundPlayback === false, 'Expo audio background modes are disabled');
 
 for (const [key, value] of Object.entries(requiredPrivacyStrings)) {
   assert(plistValue(infoPlist, key) === value, `Info.plist ${key} is release-specific`);
@@ -238,7 +239,7 @@ assert(ios.entitlements?.['com.apple.developer.icloud-services']?.includes('Clou
 assert(ios.entitlements?.['com.apple.developer.icloud-container-identifiers']?.includes(cloudKitContainer), 'Expo source declares the tabitomo iCloud container');
 assert(plistArrayValues(entitlements, 'com.apple.developer.icloud-services').includes('CloudKit'), 'Native entitlements enable CloudKit');
 assert(plistArrayValues(entitlements, 'com.apple.developer.icloud-container-identifiers').includes(cloudKitContainer), 'Native entitlements declare the tabitomo iCloud container');
-assert(plistValue(entitlements, 'com.apple.developer.ubiquity-kvstore-identifier') === '$(TeamIdentifierPrefix)com.backrunner.tabitomo', 'Native entitlements declare the tabitomo ubiquity store');
+assert(plistValue(entitlements, 'com.apple.developer.ubiquity-kvstore-identifier') === '$(TeamIdentifierPrefix)com.alkinum.tabitomo', 'Native entitlements declare the tabitomo ubiquity store');
 assert(pbxproj.includes('com.apple.iCloud = {'), 'Xcode target declares the iCloud system capability');
 assert(podfileLock.includes('TabitomoNativeCloudKit'), 'CocoaPods autolinks the native CloudKit module');
 assert(podfileLock.includes('TabitomoNativeLocalModels'), 'CocoaPods autolinks the native local-model module');
@@ -271,7 +272,7 @@ assert(typeof deviceQaSampleReport.app?.buildSource === 'string' && deviceQaSamp
 assert(deviceQaSampleReport.runtime?.isPhysicalDevice === false, 'Device QA sample report is marked as non-physical sample');
 assert(deviceQaSampleReport.runtime?.isSimulator === true, 'Device QA sample report is marked as simulator sample');
 assert(typeof deviceQaSampleReport.runtime?.deviceModel === 'string' && deviceQaSampleReport.runtime.deviceModel.length > 0, 'Device QA sample report includes device model');
-assert(deviceQaReportValidator.includes("report.app?.bundleIdentifier === 'com.backrunner.tabitomo'"), 'Device QA report validator requires bundle identifier');
+assert(deviceQaReportValidator.includes("report.app?.bundleIdentifier === 'com.alkinum.tabitomo'"), 'Device QA report validator requires bundle identifier');
 assert(deviceQaReportValidator.includes('report.app?.buildNumber'), 'Device QA report validator requires build number');
 assert(deviceQaReportValidator.includes('report.app?.buildSource'), 'Device QA report validator requires build source');
 assert(deviceQaReportValidator.includes('Release Device QA report must be exported from a physical iPhone'), 'Device QA report validator rejects non-physical release reports');

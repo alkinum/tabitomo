@@ -1,0 +1,1 @@
+First release of tabitomo for iOS: text, speech and photo input; translation, explanations and language Q&A; configurable AI connections; local recognition options; encrypted configuration transfer and private iCloud settings sync.

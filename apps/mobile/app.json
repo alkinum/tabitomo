@@ -10,11 +10,63 @@
     "ios": {
       "supportsTablet": true,
       "appleTeamId": "PB8H83VL3Z",
-      "bundleIdentifier": "com.backrunner.tabitomo",
+      "bundleIdentifier": "com.alkinum.tabitomo",
       "buildNumber": "1",
       "privacyManifests": {
-        "NSPrivacyAccessedAPITypes": [],
-        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "CA92.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "35F9.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "C617.1"
+            ]
+          }
+        ],
+        "NSPrivacyCollectedDataTypes": [
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherUserContent",
+            "NSPrivacyCollectedDataTypeLinked": true,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+            ]
+          },
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypePhotosorVideos",
+            "NSPrivacyCollectedDataTypeLinked": true,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+            ]
+          },
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeAudioData",
+            "NSPrivacyCollectedDataTypeLinked": true,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+            ]
+          },
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeUserID",
+            "NSPrivacyCollectedDataTypeLinked": true,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+            ]
+          }
+        ],
         "NSPrivacyTracking": false,
         "NSPrivacyTrackingDomains": []
       },
@@ -25,12 +77,11 @@
         "com.apple.developer.icloud-services": [
           "CloudKit"
         ],
-        "com.apple.developer.ubiquity-kvstore-identifier": "$(TeamIdentifierPrefix)com.backrunner.tabitomo"
+        "com.apple.developer.ubiquity-kvstore-identifier": "$(TeamIdentifierPrefix)com.alkinum.tabitomo"
       },
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false,
         "NSMicrophoneUsageDescription": "Allow tabitomo to record speech for translation.",
-        "NSSpeechRecognitionUsageDescription": "Allow tabitomo to recognize speech for voice translation.",
+        "NSSpeechRecognitionUsageDescription": "Allow tabitomo to recognize speech for translation. Standard speech recognition may send audio to Apple; on-device mode stays on this device.",
         "NSLocalNetworkUsageDescription": "Allow tabitomo to connect to AI models running on a computer on your local network.",
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": false,
@@ -55,7 +106,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Allow tabitomo to read travel photos for image translation.",
-          "cameraPermission": "Allow tabitomo to capture signs, menus, and labels for translation.",
+          "cameraPermission": "Allow tabitomo to photograph signs, menus and labels for translation, and scan encrypted settings QR codes.",
           "microphonePermission": "Allow tabitomo to record speech for translation."
         }
       ],
@@ -63,13 +114,15 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Allow tabitomo to record speech for translation."
+          "microphonePermission": "Allow tabitomo to record speech for translation.",
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow tabitomo to scan encrypted settings QR codes.",
+          "cameraPermission": "Allow tabitomo to photograph signs, menus and labels for translation, and scan encrypted settings QR codes.",
           "microphonePermission": "Allow tabitomo to record speech for translation.",
           "barcodeScannerEnabled": true
         }

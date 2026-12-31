@@ -19,6 +19,7 @@
     "test:mobile:parity-audit": "node scripts/mobile-parity-audit.mjs",
     "test:mobile:release-evidence": "node scripts/mobile-release-evidence.mjs",
     "test:mobile:release-readiness": "node scripts/mobile-release-readiness.mjs",
+    "test:mobile:cloudkit-schema": "node scripts/cloudkit-schema-check.mjs",
     "test:mobile:ios-smoke": "pnpm native-runtimes:prepare && node scripts/ios-simulator-smoke.mjs",
     "test:mobile:web-smoke": "node scripts/expo-web-smoke.mjs",
     "test:mobile:icon-parity": "node scripts/sync-mobile-app-icon.mjs --check",
@@ -36,7 +37,11 @@
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:headed": "playwright test --headed",
     "test:install": "playwright install --with-deps",
-    "deploy": "pnpm build && pnpm test:e2e && wrangler pages deploy dist"
+    "deploy": "pnpm build && pnpm check:pages-assets && pnpm test:e2e && wrangler pages deploy dist",
+    "check:pages-assets": "node scripts/check-pages-assets.mjs",
+    "store:prepare-pages": "pnpm --dir packages/tabitomo-core exec tsx ../../scripts/prepare-store-pages.ts",
+    "store:prepare-licenses": "python3 scripts/prepare-store-licenses.py",
+    "store:check": "node scripts/app-store-audit.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.8",

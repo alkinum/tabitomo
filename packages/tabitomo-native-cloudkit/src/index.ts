@@ -1,11 +1,13 @@
 import TabitomoNativeCloudKitModule, {
   type NativeCloudKitAccountStatus,
   type NativeCloudKitSettingsSnapshot,
+  type NativeCloudKitWriteResult,
 } from './TabitomoNativeCloudKitModule';
 
 export type {
   NativeCloudKitAccountStatus,
   NativeCloudKitSettingsSnapshot,
+  NativeCloudKitWriteResult,
 } from './TabitomoNativeCloudKitModule';
 
 export function isNativeCloudKitModuleAvailable(): boolean {
@@ -16,20 +18,23 @@ export async function getCloudKitAccountStatusAsync(): Promise<NativeCloudKitAcc
   return await TabitomoNativeCloudKitModule?.getAccountStatusAsync() ?? 'could-not-determine';
 }
 
-export async function loadCloudKitSettingsAsync(): Promise<NativeCloudKitSettingsSnapshot | null> {
-  return await TabitomoNativeCloudKitModule?.loadSettingsAsync() ?? null;
+export async function loadCloudKitSettingsAsync(expectedAccount: string): Promise<NativeCloudKitSettingsSnapshot | null> {
+  return await TabitomoNativeCloudKitModule?.loadSettingsAsync(expectedAccount) ?? null;
+}
+
+export async function getCloudKitAccountIdentityAsync(): Promise<string> {
+  if (!TabitomoNativeCloudKitModule) throw new Error('Native iOS CloudKit module is not available in this build.');
+  return TabitomoNativeCloudKitModule.getAccountIdentityAsync();
 }
 
 export async function saveCloudKitSettingsAsync(
   payload: string,
-  updatedAt: number
-): Promise<NativeCloudKitSettingsSnapshot> {
+  updatedAt: number,
+  expectedChangeTag: string | null,
+  expectedAccount: string
+): Promise<NativeCloudKitWriteResult> {
   if (!TabitomoNativeCloudKitModule) {
     throw new Error('Native iOS CloudKit module is not available in this build.');
   }
-  return TabitomoNativeCloudKitModule.saveSettingsAsync(payload, updatedAt);
-}
-
-export async function deleteCloudKitSettingsAsync(): Promise<boolean> {
-  return await TabitomoNativeCloudKitModule?.deleteSettingsAsync() ?? false;
+  return TabitomoNativeCloudKitModule.saveSettingsAsync(payload, updatedAt, expectedChangeTag, expectedAccount);
 }

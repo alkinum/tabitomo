@@ -11,7 +11,7 @@ const mobileDir = path.join(rootDir, 'apps/mobile');
 const workspace = path.join(mobileDir, 'ios/tabitomo.xcworkspace');
 const scheme = process.env.IOS_SMOKE_SCHEME || 'tabitomo';
 const configuration = process.env.IOS_SMOKE_CONFIGURATION || 'Release';
-const bundleId = process.env.IOS_SMOKE_BUNDLE_ID || 'com.backrunner.tabitomo';
+const bundleId = process.env.IOS_SMOKE_BUNDLE_ID || 'com.alkinum.tabitomo';
 const keepArtifacts = process.env.IOS_SMOKE_KEEP_ARTIFACTS === '1';
 const verboseXcode = process.env.IOS_SMOKE_VERBOSE_XCODE === '1';
 const preferredContentSize = process.env.IOS_SMOKE_CONTENT_SIZE;
@@ -31,6 +31,7 @@ const localModelRuntimeSmokeResultFileName = 'tabitomo-local-model-runtime-smoke
 const qrImportSmokeResultFileName = 'tabitomo-qr-import-smoke-result.json';
 
 const preferredDeviceTypes = [
+  ...(process.env.IOS_SMOKE_DEVICE_TYPE ? [process.env.IOS_SMOKE_DEVICE_TYPE] : []),
   'com.apple.CoreSimulator.SimDeviceType.iPhone-16',
   'com.apple.CoreSimulator.SimDeviceType.iPhone-15',
   'com.apple.CoreSimulator.SimDeviceType.iPhone-14',
@@ -533,6 +534,7 @@ try {
   };
   await checkSafeArea('main', 'workspace', 'first-screen-light');
 
+  if (requestedSmokeScenes.some(scene => scene.startsWith('store-'))) run('xcrun', ['simctl', '--set', deviceSetPath, 'status_bar', deviceId, 'override', '--time', '9:41', '--batteryState', 'discharging', '--batteryLevel', '100']);
   const capturedScreenshots = [];
   const captureScreenshot = async (name) => {
     const screenshotPath = path.join(artifactsDir, `${name}.png`);
@@ -573,6 +575,10 @@ try {
     'settings-image',
     'settings-jina',
     'settings-config',
+    'privacy-consent',
+    'store-translation',
+    'store-explanation',
+    'store-qa',
     'settings-qr',
     'settings-qr-import',
     'settings-config-roundtrip',

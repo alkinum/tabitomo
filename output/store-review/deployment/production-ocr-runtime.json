@@ -1,0 +1,32 @@
+{
+  "checkedAt": "2026-09-23T19:02:34.626Z",
+  "site": "https://tabitomo.alkinum.io",
+  "asset": "localPpocrWorker-DRmppR9P.js",
+  "crossOriginIsolated": true,
+  "result": {
+    "id": 1,
+    "result": [
+      {
+        "text": "HELLO WORLD",
+        "location": [
+          21,
+          45,
+          441,
+          45,
+          441,
+          108,
+          21,
+          108
+        ],
+        "rotate_rect": [
+          231,
+          76.5,
+          420,
+          63,
+          0
+        ]
+      }
+    ]
+  },
+  "failures": []
+}

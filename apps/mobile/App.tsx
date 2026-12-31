@@ -1,3 +1,5 @@
+import { requestSharingConsent } from '@tabitomo/core';
+import { PrivacyControls } from './src/PrivacyControls';
 import { getTranslationConnection, updateTranslationConnection, hasTranslationOverride } from '@tabitomo/core';
 import { SETTINGS_SECTIONS, type SettingsSectionId } from '@tabitomo/core';
 import { lightTheme, darkTheme, type AppTheme } from '@tabitomo/core';
@@ -11,6 +13,7 @@ import { createContext, useCallback, useContext, useEffect, useEffectEvent, useM
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Animated,
   Dimensions,
   Easing,
@@ -75,6 +78,7 @@ import {
   MessageCircle,
   Mic,
   MicOff,
+  Plug,
   QrCode,
   ScanText,
   Settings,
@@ -154,6 +158,7 @@ import {
   getMobileSettingsSyncEnabled,
   loadInstalledModelPacks,
   loadMobileSettings,
+  syncMobileSettings,
   loadMobileSettingsSyncEnabled,
   refreshMobileSettingsSyncStatus,
   saveInstalledModelPacks,
@@ -208,6 +213,10 @@ const SMOKE_SCENES = [
   'settings-image',
   'settings-jina',
   'settings-config',
+  'privacy-consent',
+  'store-translation',
+  'store-explanation',
+  'store-qa',
   'settings-qr',
   'settings-qr-import',
   'settings-config-roundtrip',
@@ -238,7 +247,7 @@ const SMOKE_SCENES = [
   'device-qa',
 ] as const;
 const TABITOMO_APP_VERSION = '0.1.0';
-const TABITOMO_BUNDLE_IDENTIFIER = 'com.backrunner.tabitomo';
+const TABITOMO_BUNDLE_IDENTIFIER = 'com.alkinum.tabitomo';
 const TABITOMO_BUILD_NUMBER = '1';
 const TABITOMO_BUILD_SOURCE = 'expo-native';
 const IOS_AVAILABLE_MODEL_PACK_RUNTIMES: readonly ModelPackRuntime[] = isNativeLocalModelsModuleAvailable()
@@ -730,6 +739,8 @@ const SMOKE_FURIGANA_TOKENS: JapaneseFuriganaToken[] = [
 ];
 
 const parseSmokeScene = (url: string): SmokeScene | null => {
+  // Keep QA available on development devices and Release simulators only.
+  if (!__DEV__ && (Platform.OS !== 'ios' || Device.isDevice !== false)) return null;
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -1010,9 +1021,9 @@ const textModeActionLabel = (mode: TextMode): string => {
 };
 
 const textModePlaceholder = (mode: TextMode): string => {
-  if (mode === 'explanation') return 'Enter a word, sentence, or grammar pattern...';
-  if (mode === 'qa') return 'Ask a travel language question...';
-  return 'Type, speak, or translate a photo...';
+  if (mode === 'explanation') return 'A word or phrase';
+  if (mode === 'qa') return 'Ask a question';
+  return 'Enter text';
 };
 
 const textModeEmptyText = (mode: TextMode): string => {
@@ -1194,6 +1205,10 @@ function AppContent() {
 
   const applySmokeScene = useCallback((scene: SmokeScene, options: SmokeSceneOptions = {}) => {
     writeSmokeSceneAck(scene);
+    if (scene === 'privacy-consent') {
+      void requestSharingConsent('https://review.example', 'image').catch(() => undefined);
+      return;
+    }
     setSmokeScene(scene);
     setSmokeModelPackManifestUrl(options.modelPackManifestUrl?.trim() || null);
     setSmokeTextProviderEndpoint(options.textProviderEndpoint?.trim() || null);
@@ -1237,6 +1252,29 @@ function AppContent() {
     setImageUri(null);
     setImageSize(null);
     setOverlayItems([]);
+
+    // Representative, non-sensitive content for screenshots of the actual native UI.
+    // These simulator-only scenes never call a provider or imply inference validation.
+    if (scene.startsWith('store-')) {
+      setNotice(null);
+      setSourceLang('ja');
+      setTargetLang('en');
+      setImageMode('vlm');
+      if (scene === 'store-translation') {
+        setTextMode('translation'); setResultFormat('plain');
+        setSourceText('すみません、駅はどちらですか？');
+        setTargetText('Excuse me, which way is the station?');
+      } else if (scene === 'store-explanation') {
+        setTextMode('explanation'); setResultFormat('markdown');
+        setSourceText('すみません');
+        setTargetText('## A small word with many uses\n\n**すみません** means “excuse me” or “I’m sorry,” depending on the situation.\n\n- Get someone’s attention before asking a question.\n- Apologize for a small inconvenience.\n- Acknowledge someone going out of their way to help.\n\n**At the station**\n\nすみません、駅はどちらですか？\n\n“Excuse me, which way is the station?”');
+      } else {
+        setTextMode('qa'); setResultFormat('markdown');
+        setSourceText('How do I order a coffee politely in Japanese?');
+        setTargetText('## At a café\n\n**コーヒーを一杯お願いします。**\n\nKōhī o ippai onegaishimasu.\n\n“One coffee, please.”\n\n**お願いします** makes the request polite and natural.\n\nFor an iced coffee, say **アイスコーヒーを一杯お願いします。**');
+      }
+      return;
+    }
 
     if (scene === 'settings') {
       setSourceLang('ja');
@@ -1575,6 +1613,26 @@ function AppContent() {
       isMounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!isReady || showSettings || showWelcomeWizard || smokeScene) return;
+    let disposed = false;
+    let syncing = false;
+    const refresh = async () => {
+      if (syncing || AppState.currentState !== 'active') return;
+      syncing = true;
+      try {
+        const stored = await syncMobileSettings();
+        if (!disposed && stored) setSettings(current => JSON.stringify(current) === JSON.stringify(stored) ? current : stored);
+      } finally { syncing = false; }
+    };
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') void refresh();
+    });
+    // Also recover from an offline save while the app stays in the foreground.
+    const timer = setInterval(() => { void refresh(); }, 30_000);
+    return () => { disposed = true; clearInterval(timer); subscription.remove(); };
+  }, [isReady, showSettings, showWelcomeWizard, smokeScene]);
 
   useEffect(() => {
     setResultCopied(false);
@@ -2493,7 +2551,7 @@ function AppContent() {
 
   const handleSaveSettings = async (nextSettings: AISettings) => {
     const normalized = normalizeSettings(nextSettings);
-    const persisted = await saveMobileSettings(normalized);
+    const persisted = await saveMobileSettings(normalized, settings);
     cancelWorkspaceRequest();
     translationCacheRef.current.clear();
     setSettings(persisted);
@@ -2506,7 +2564,7 @@ function AppContent() {
 
   const handleWelcomeComplete = async (nextSettings: AISettings) => {
     const normalized = normalizeSettings(nextSettings);
-    const persisted = await saveMobileSettings(normalized);
+    const persisted = await saveMobileSettings(normalized, settings);
     setSettings(persisted);
     setShowWelcomeWizard(false);
     setNotice('Setup saved securely on this device.');
@@ -2968,6 +3026,7 @@ function AppContent() {
             return;
           }
 
+          await requestSharingConsent('apple-speech', 'audio');
           await startNativeSpeechRecognitionAsync(locale);
           setNativeSpeechActive(true);
           setNativeSpeechMode('standard');
@@ -2990,6 +3049,7 @@ function AppContent() {
       openSettingsAt('speech');
       return;
     }
+    await requestSharingConsent(getSpeechConnection(settings).endpoint, 'audio');
     await startFileRecording();
     } catch (error) {
       showError(error instanceof Error ? error.message : 'Could not start speech recognition.');
@@ -3319,7 +3379,7 @@ function AppContent() {
   const needsSetupAttention = !isTextTranslationConfigured(settings);
   const workspaceNavigation = <>
                 <View pointerEvents={isVoiceRecording || busyState === 'transcribing' ? 'none' : 'auto'} accessibilityElementsHidden={isVoiceRecording}><TextModeSwitcher mode={textMode} onChange={handleSelectTextMode} /></View>
-                <NativeMaterial theme={theme} style={[styles.languageBar, usesLargeText && styles.languageBarLargeText, usesTargetOnlyLanguageBar && styles.languageBarTargetOnly]}>
+                <View style={[styles.languageBar, usesLargeText && styles.languageBarLargeText, usesTargetOnlyLanguageBar && styles.languageBarTargetOnly]}>
                   {usesTargetOnlyLanguageBar ? (
                     <View style={[styles.targetLanguageOnly, usesLargeText && styles.targetLanguageOnlyLargeText]}>
                       <Text numberOfLines={usesLargeText ? undefined : 1} style={styles.languageBarLabel}>Target Language</Text>
@@ -3334,7 +3394,7 @@ function AppContent() {
                       <LanguageButton disabled={isVoiceRecording || busyState === 'transcribing'} code={targetLang} onPress={() => setLanguagePickerTarget('target')} />
                     </>
                   )}
-                </NativeMaterial>
+                </View>
 
   </>;
 
@@ -3386,9 +3446,9 @@ function AppContent() {
                       <View style={styles.panelTitleRow}>
                         <Text style={styles.panelTitle}>{imageUri ? 'Photo' : textMode === 'qa' ? 'Your question' : 'Source'}</Text>
                       </View>
-                      <Pressable accessibilityRole="button" accessibilityLabel="Clear" disabled={isVoiceRecording || busyState === 'transcribing' || (!sourceText && !imageUri)} onPress={handleClear} style={({ pressed }) => [styles.clearButton, (isVoiceRecording || busyState === 'transcribing' || (!sourceText && !imageUri)) && styles.disabled, pressed && styles.buttonPressed]}>
+                      {(!!sourceText || !!imageUri) && <Pressable accessibilityRole="button" accessibilityLabel="Clear" disabled={isVoiceRecording || busyState === 'transcribing'} onPress={handleClear} style={({ pressed }) => [styles.clearButton, (isVoiceRecording || busyState === 'transcribing') && styles.disabled, pressed && styles.buttonPressed]}>
                         <Text style={styles.clearButtonText}>Clear</Text>
-                      </Pressable>
+                      </Pressable>}
                     </View>
                     {!imageUri && <View
                       onLayout={(event) => { sourceLayoutRef.current.inputY = event.nativeEvent.layout.y; }}
@@ -3459,8 +3519,8 @@ function AppContent() {
                         onPress={() => openSettingsAt(activeConfigGuidance.target)}
                       />
                     ) : (
-                      <View style={[styles.resultEmpty, isNarrowViewport && styles.resultEmptyNarrow]}>
-                        <Text style={styles.emptyText}>{textModeEmptyText(textMode)}</Text>
+                      <View accessible accessibilityLabel={textModeEmptyText(textMode)} style={[styles.resultEmpty, isNarrowViewport && styles.resultEmptyNarrow]}>
+                        <Text accessibilityElementsHidden style={styles.resultEmptyMark}>—</Text>
                       </View>
                     )}
                     {isFuriganaLoading && <Text style={styles.furiganaStatus}>Adding furigana...</Text>}
@@ -3557,6 +3617,14 @@ function AppContent() {
             setSettingsInitialJumpId(null);
           }}
           onSave={handleSaveSettings}
+          onSettingsDeleted={() => {
+            cancelWorkspaceRequest();
+            translationCacheRef.current.clear();
+            setSettings(normalizeSettings(DEFAULT_SETTINGS));
+            setSourceText(''); setTargetText(''); setFuriganaTokens(null);
+            setImageUri(null); setImageBase64(null); setImageSize(null); setOverlayItems([]);
+            setShowSettings(false);
+          }}
           smokeVariant={smokeScene === 'settings-qr'
             ? 'qr-export'
             : smokeScene === 'settings-qr-import'
@@ -3668,16 +3736,13 @@ function ConfigGuidanceCard({
   guidance: ConfigGuidance;
   onPress: () => void;
 }) {
-  const { styles } = useAppTheme();
+  const { styles, theme } = useAppTheme();
   return (
     <View style={styles.configGuidanceCard}>
-      <View style={styles.configGuidanceCopy}>
-        <Text style={styles.configGuidanceTitle}>{guidance.title}</Text>
-        <Text style={styles.configGuidanceText}>{guidance.message}</Text>
-      </View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={guidance.actionLabel}
+        accessibilityHint={guidance.message}
         onPress={onPress}
         style={({ pressed }) => [
           styles.configGuidanceButton,
@@ -3685,6 +3750,9 @@ function ConfigGuidanceCard({
         ]}
       >
         <Text style={styles.configGuidanceButtonText}>{guidance.actionLabel}</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={guidance.title} onPress={() => Alert.alert(guidance.title, guidance.message)} style={styles.configGuidanceHelp}>
+        <CircleHelp size={18} color={theme.mutedText} strokeWidth={1.7} />
       </Pressable>
     </View>
   );
@@ -4201,7 +4269,7 @@ function SetupWizard({
             <View style={styles.sheetHeaderText}>
               <Text maxFontSizeMultiplier={2} style={styles.setupTitle}>{step === 'choice' ? 'Set up tabitomo' : step === 'translation' ? 'Connect a model' : step === 'import' ? 'Import config' : step === 'speech' ? 'Speech input' : 'Image translation'}</Text>
             </View>
-            <IconButton icon={X} label="Skip" onPress={onSkip} disabled={isSaving || isConfigBusy} compact />
+            <IconButton icon={X} label="Skip" onPress={onSkip} disabled={isSaving || isConfigBusy} compact quiet />
           </View>
 
 
@@ -4211,16 +4279,15 @@ function SetupWizard({
               <>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Manual setup"
+                  accessibilityLabel="Connect AI"
                   onPress={() => changeStep('translation')}
-                  style={({ pressed }) => [styles.setupChoice, pressed && styles.buttonPressed]}
+                  style={({ pressed }) => [styles.setupChoice, styles.setupChoicePrimary, pressed && styles.buttonPressed]}
                 >
-                  <View style={styles.setupChoiceIcon}><Settings size={21} color={theme.accentStrong} strokeWidth={1.8} /></View>
+                  <View style={[styles.setupChoiceIcon, styles.setupChoiceIconPrimary]}><Plug size={22} color={theme.inverseText} strokeWidth={1.8} /></View>
                   <View style={styles.setupChoiceTextWrap}>
-                    <Text style={styles.setupChoiceTitle}>Manual setup</Text>
-                    <Text style={styles.setupChoiceDetail}>Connect your AI provider</Text>
+                    <Text style={[styles.setupChoiceTitle, styles.setupChoiceTitlePrimary]}>Connect AI</Text>
                   </View>
-                  <ChevronRight size={18} color={theme.mutedText} />
+                  <ChevronRight size={18} color={theme.inverseText} />
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
@@ -4231,13 +4298,18 @@ function SetupWizard({
                   <View style={styles.setupChoiceIcon}><Import size={21} color={theme.accentStrong} strokeWidth={1.8} /></View>
                   <View style={styles.setupChoiceTextWrap}>
                     <Text style={styles.setupChoiceTitle}>Import config</Text>
-                    <Text style={styles.setupChoiceDetail}>Use a file or QR code</Text>
                   </View>
                   <ChevronRight size={18} color={theme.mutedText} />
                 </Pressable>
-                <Pressable accessibilityRole="button" style={({ pressed }) => [styles.setupLaterButton, pressed && styles.buttonPressed]} onPress={onSkip}>
-                  <Text style={styles.wizardButtonText}>Set up later</Text>
-                </Pressable>
+                <View style={styles.setupFooter}>
+                  <PrivacyControls compact leading={Platform.OS === 'ios' ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel="About iCloud sync" onPress={() => Alert.alert('iCloud sync', `Sync is ${getMobileSettingsSyncEnabled() ? 'on' : 'off'}. When enabled, settings and API keys are encrypted in your private iCloud database. You can change this in Settings.`)} style={styles.setupSyncInfo}>
+                      <Cloud size={16} color={theme.mutedText} strokeWidth={1.7} />
+                      <Text style={styles.setupFootnote}>iCloud {getMobileSettingsSyncEnabled() ? 'on' : 'off'}</Text>
+                      <CircleHelp size={13} color={theme.mutedText} />
+                    </Pressable>
+                  ) : undefined} />
+                </View>
               </>
             )}
 
@@ -4718,6 +4790,7 @@ function SettingsSheet({
   initialJumpId,
   onClose,
   onSave,
+  onSettingsDeleted,
   smokeVariant,
   smokeModelPackManifestUrl,
 }: {
@@ -4727,6 +4800,7 @@ function SettingsSheet({
   initialJumpId?: SettingsJumpId | null;
   onClose: () => void;
   onSave: (settings: AISettings) => void | Promise<void>;
+  onSettingsDeleted: () => void;
   smokeVariant?: SettingsSmokeVariant;
   smokeModelPackManifestUrl?: string;
 }) {
@@ -5209,7 +5283,7 @@ function SettingsSheet({
     try {
       await setMobileSettingsSyncEnabled(enabled);
       if (enabled) {
-        await saveMobileSettings(settings);
+        await loadMobileSettings();
       }
       setCloudSyncStatus(await refreshMobileSettingsSyncStatus());
     } catch (error) {
@@ -5809,14 +5883,15 @@ function SettingsSheet({
 
             {activeSettingsCategory === 'config' && (
               <>
+            <PrivacyControls disabled={isConfigBusy || isSaving} onBusyChange={setIsConfigBusy} onSettingsDeleted={onSettingsDeleted} onCloudDeleted={() => { setCloudSyncEnabled(false); setCloudSyncStatus(getMobileSettingsSyncStatus()); }} />
             <SettingsSection
               title="iCloud sync"
-              help="When enabled, settings are kept up to date across devices using the same iCloud account. Changes are merged by settings section; the newer edit wins, and this device wins an exact timestamp tie. Downloaded model files never sync. Turning this off keeps the current local settings and stops uploading or applying changes."
+              help="Enabled by default. Includes API keys stored in encrypted iCloud fields. Changes are merged by settings section; the newer edit wins. Sync retries while the app is active and pauses if your iCloud account changes or the cloud copy is deleted. Downloaded model files never sync. Turning this off keeps the current local settings and stops uploading or applying changes."
             >
               <SettingToggle
                 label="Sync settings with iCloud"
                 value={cloudSyncEnabled}
-                disabled={Platform.OS !== 'ios'}
+                disabled={Platform.OS !== 'ios' || isConfigBusy || isSaving}
                 onValueChange={(enabled) => void handleCloudSyncChange(enabled)}
               />
               <LocalModelStatusRow
@@ -7327,7 +7402,7 @@ function OCRFields({ settings, onChange }: { settings: AISettings; onChange: (se
     <ChoiceRow options={OCR_MODE_OPTIONS.map(({ value }) => value)} labels={Object.fromEntries(OCR_MODE_OPTIONS.map(({ value, label }) => [value, label]))} value={mode} onChange={(value) => { setAdvanced(false); onChange({ ...settings, imageOCR: selectOCRMode(settings, value) }); }} />
     {mode === 'jina' && <>
       <Field label="Jina API key" value={ocr.apiKey} onChangeText={(apiKey) => update({ apiKey })} secureTextEntry placeholder="jina_…" />
-      <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL('https://jina.ai/').catch(() => Alert.alert('Jina API key', 'Visit jina.ai to get your API key.')); }} style={styles.ocrSettingsLink}><Text style={styles.ocrSettingsLinkText}>Get API key</Text></Pressable>
+      <Text style={styles.ocrSettingsLinkText}>Use an existing Jina API key.</Text>
     </>}
     {(mode === 'custom' || mode === 'qwen') && <>
       {mode === 'qwen' && <ChoiceRow options={['beijing', 'singapore']} labels={{ beijing: 'Beijing', singapore: 'Singapore' }} value={ocr.endpoint === DASHSCOPE_OCR_ENDPOINT ? 'beijing' : ocr.endpoint === DASHSCOPE_OCR_INTL_ENDPOINT ? 'singapore' : ''} onChange={(region) => update({ endpoint: region === 'beijing' ? DASHSCOPE_OCR_ENDPOINT : DASHSCOPE_OCR_INTL_ENDPOINT, apiKey: '' })} />}
@@ -7494,8 +7569,8 @@ function createStyles(theme: AppTheme) {
   fieldFocused: controls.focused,
   resultProgress: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 12 },
   setupOptionalButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingTop: 4 },
-  headerSettingsMaterial: { width: 48, height: 48, borderRadius: 24 },
-  nativeModeControl: { height: 44, marginBottom: 16 },
+  headerSettingsMaterial: { width: 44, height: 44, borderRadius: 22 },
+  nativeModeControl: { height: 44, marginBottom: 8 },
   nativeCategoryControl: { height: 44, marginBottom: 10 },
   translationSheet: { borderRadius: 24, borderCurve: 'continuous', backgroundColor: theme.panel, borderWidth: StyleSheet.hairlineWidth, borderColor: theme.border },
   inputDock: { marginTop: 14, borderRadius: 24 },
@@ -7509,6 +7584,7 @@ function createStyles(theme: AppTheme) {
   resultEmpty: { flex: 1, minHeight: 155, alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: 12 },
   resultEmptyNarrow: { minHeight: 130 },
   resultEmptyTitle: { color: theme.text, fontSize: 14, fontWeight: '500', textAlign: 'center' },
+  resultEmptyMark: { color: theme.subtleText, fontSize: 28, fontWeight: '300' },
   workspaceFooterText: { color: theme.subtleText, fontSize: 11, textAlign: 'center', paddingTop: 6 },
   keyboardAvoiding: {
     flex: 1,
@@ -7539,19 +7615,19 @@ function createStyles(theme: AppTheme) {
     paddingHorizontal: 16, paddingTop: 4,
   },
   header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 68, gap: 12, paddingHorizontal: 20, paddingTop: 4, paddingBottom: 10,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 64, gap: 12, paddingHorizontal: 20, paddingTop: 4, paddingBottom: 12,
   },
   brandRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0,
+    flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0,
   },
   brandIcon: {
-    width: 42, height: 42,
+    width: 34, height: 34,
   },
   brand: {
-    color: theme.text, fontSize: 28, fontWeight: '700', letterSpacing: -0.8, flexShrink: 1,
+    color: theme.text, fontSize: 24, fontWeight: '700', letterSpacing: -0.8, flexShrink: 1,
   },
   headerSettingsButton: {
-    width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24,
+    width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22,
   },
   headerSettingsButtonPressed: {
     opacity: 0.65,
@@ -7568,7 +7644,7 @@ function createStyles(theme: AppTheme) {
     borderColor: theme.accent,
   },
   languageBar: {
-    flexDirection: 'row', alignItems: 'center', gap: 2, padding: 5, marginBottom: 18, borderRadius: 20,
+    flexDirection: 'row', alignItems: 'center', gap: 2, paddingVertical: 2, marginBottom: 10,
   },
   languageBarLargeText: { flexDirection: 'column', alignItems: 'stretch' },
   targetLanguageOnlyLargeText: { flexDirection: 'column', alignItems: 'stretch' },
@@ -7601,10 +7677,10 @@ function createStyles(theme: AppTheme) {
     justifyContent: 'flex-end', paddingRight: 12,
   },
   languageName: {
-    color: theme.accentStrong, fontSize: 15, fontWeight: '600', textAlign: 'center', flexShrink: 1,
+    color: theme.text, fontSize: 15, fontWeight: '600', textAlign: 'center', flexShrink: 1,
   },
   textModeBar: {
-    position: 'relative', flexDirection: 'row', alignItems: 'center', borderRadius: 14, backgroundColor: theme.choice, padding: 4, marginBottom: 16,
+    position: 'relative', flexDirection: 'row', alignItems: 'center', borderRadius: 14, backgroundColor: theme.choice, padding: 4, marginBottom: 8,
   },
   textModeIndicator: {
     position: 'absolute', pointerEvents: 'none', left: 4, top: 4, bottom: 4, borderRadius: 12, backgroundColor: theme.name === 'dark' ? theme.activeSurface : theme.panel, shadowColor: theme.shadow, shadowOpacity: 0.08, shadowRadius: 5, shadowOffset: { width: 0, height: 2 },
@@ -7652,6 +7728,7 @@ function createStyles(theme: AppTheme) {
     justifyContent: 'space-between',
     gap: 10,
     marginBottom: 8,
+    minHeight: 44,
   },
   panelTitleRow: {
     flexShrink: 1,
@@ -7673,7 +7750,7 @@ function createStyles(theme: AppTheme) {
   },
   sourceInputFrameNarrow: { minHeight: 104 },
   panelFocused: {
-    backgroundColor: theme.name === 'dark' ? '#20263f' : '#fdfdff',
+    backgroundColor: theme.name === 'dark' ? '#202022' : '#fdfdff',
   },
   sourceInput: {
     minHeight: 116, maxHeight: 260, color: theme.text, fontSize: 22, lineHeight: 32, fontWeight: '400', padding: 0, outlineWidth: 0,
@@ -7818,27 +7895,13 @@ function createStyles(theme: AppTheme) {
     color: theme.mutedText, fontSize: 12, lineHeight: 19, fontWeight: '400', textAlign: 'center',
   },
   configGuidanceCard: {
-    minHeight: 156, justifyContent: 'center', alignItems: 'flex-start', gap: 14, paddingVertical: 12,
-  },
-  configGuidanceCopy: {
-    minWidth: 0,
-    gap: 6,
-  },
-  configGuidanceTitle: {
-    color: theme.accentDeep,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  configGuidanceText: {
-    color: theme.mutedText,
-    fontSize: 13,
-    lineHeight: 20,
-    fontWeight: '400',
+    minHeight: 132, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 4, paddingVertical: 12,
   },
   configGuidanceButton: {
-    ...controls.primary, flexDirection: 'row', gap: 8, paddingHorizontal: 16,
+    minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 12, backgroundColor: theme.choice,
   },
-  configGuidanceButtonText: { color: theme.inverseText, fontSize: 14, fontWeight: '600' },
+  configGuidanceButtonText: { color: theme.accentStrong, fontSize: 14, fontWeight: '600' },
+  configGuidanceHelp: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   imagePreview: {
     width: '100%',
     overflow: 'hidden',
@@ -8067,15 +8130,20 @@ function createStyles(theme: AppTheme) {
     paddingBottom: 10,
   },
   setupSheetExpanded: { height: '88%' },
-  setupHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
-  setupTitle: { color: theme.text, fontSize: 21, fontWeight: '700', letterSpacing: -0.4, flexShrink: 1 },
+  setupHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 18 },
+  setupTitle: { color: theme.text, fontSize: 23, fontWeight: '700', letterSpacing: -0.65, flexShrink: 1 },
   setupChoiceScroll: { flexGrow: 0, flexShrink: 1 },
   setupFormScroll: { flex: 1 },
   setupContentGroup: { gap: 12 },
   setupForm: { gap: 16 },
   setupLaterButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 14 },
-  setupChoiceIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: theme.activeSurface, alignItems: 'center', justifyContent: 'center' },
-  setupChoiceDetail: { fontSize: 13, lineHeight: 19, color: theme.mutedText },
+  setupChoiceIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  setupChoiceIconPrimary: { borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.12)' },
+  setupChoicePrimary: { backgroundColor: theme.accent, borderColor: 'transparent' },
+  setupChoiceTitlePrimary: { color: theme.inverseText },
+  setupFooter: { paddingTop: 4, paddingHorizontal: 2 },
+  setupSyncInfo: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
+  setupFootnote: { fontSize: 13, color: theme.mutedText },
   setupSheet: {
     maxHeight: '88%',
     borderTopLeftRadius: 26,
@@ -8131,13 +8199,13 @@ function createStyles(theme: AppTheme) {
     paddingBottom: 14,
   },
   setupChoice: {
-    minHeight: 80,
+    minHeight: 68,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     borderRadius: 18,
-    backgroundColor: theme.field,
-    borderWidth: 1,
+    backgroundColor: theme.panel,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: theme.border,
     paddingHorizontal: 14,
     paddingVertical: 12,

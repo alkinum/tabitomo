@@ -47,6 +47,8 @@ end
 
       for (const [, buildConfiguration] of buildConfigurations) {
         buildConfiguration.buildSettings.CODE_SIGN_STYLE = 'Automatic';
+        // Metro and CocoaPods scripts discover inputs/outputs dynamically during bundling.
+        buildConfiguration.buildSettings.ENABLE_USER_SCRIPT_SANDBOXING = 'NO';
         buildConfiguration.buildSettings.DEVELOPMENT_TEAM = teamId;
         buildConfiguration.buildSettings.IPHONEOS_DEPLOYMENT_TARGET = deploymentTarget;
         buildConfiguration.buildSettings.MARKETING_VERSION = config.version;

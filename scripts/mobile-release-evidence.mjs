@@ -128,6 +128,7 @@ const providerStatuses = async () => {
 
   return {
     requiredMode: env('TABITOMO_PROVIDER_SMOKE_REQUIRED') || 'dry-run',
+    sharingConsent: truthyEnv('TABITOMO_PROVIDER_SMOKE_CONSENT'),
     statuses: {
       general,
       translation,
@@ -144,7 +145,7 @@ const providerStatuses = async () => {
     },
     steps,
     partialConfigs,
-    readyForRequiredAll: Object.values(steps).every(Boolean),
+    readyForRequiredAll: truthyEnv('TABITOMO_PROVIDER_SMOKE_CONSENT') && Object.values(steps).every(Boolean),
   };
 };
 
@@ -373,13 +374,13 @@ if (!releasePath.eas.available && selectedReleasePath !== 'local-xcode') {
   }
 }
 if (!providerSmoke.readyForRequiredAll) {
-  nextActions.push('Set real provider smoke env vars, including speech audio fixture, then run TABITOMO_PROVIDER_SMOKE_REQUIRED=all pnpm test:provider-smoke.');
+  nextActions.push('Set real provider smoke env vars, including speech audio fixture, then explicitly allow synthetic data sharing with TABITOMO_PROVIDER_SMOKE_CONSENT=1 TABITOMO_PROVIDER_SMOKE_REQUIRED=all pnpm test:provider-smoke.');
 }
 if (providerSmoke.partialConfigs.length > 0) {
   nextActions.push('Complete or remove partial provider env triplets; provider-smoke requires API_KEY, ENDPOINT, and MODEL together.');
 }
 if (!deviceReport.provided) {
-  nextActions.push('Run signed iPhone Device QA at tabitomo://smoke?scene=device-qa and pass the exported JSON with --device-report.');
+  nextActions.push('Run signed development iPhone Device QA (Release physical devices reject test links) at tabitomo://smoke?scene=device-qa and pass the exported JSON with --device-report.');
 } else if (deviceReport.sampleFixture) {
   nextActions.push('Replace scripts/fixtures/ios-device-qa-report.sample.json with a redacted JSON exported from a signed iPhone Device QA run.');
 }

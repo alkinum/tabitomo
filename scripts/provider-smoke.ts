@@ -1,3 +1,4 @@
+import { setSharingConsentHandler } from '../packages/tabitomo-core/src/privacy.ts';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { deflateSync } from 'node:zlib';
@@ -41,6 +42,9 @@ const defaultTimeoutMs = 60_000;
 
 const env = (name: string): string => process.env[name]?.trim() || '';
 const truthyEnv = (name: string): boolean => /^(1|true|yes|on)$/i.test(env(name));
+
+// CLI live smoke requires explicit authorization to send the synthetic fixtures.
+setSharingConsentHandler(async () => truthyEnv('TABITOMO_PROVIDER_SMOKE_CONSENT'));
 
 const requiredSteps = new Set<StepName>(
   env('TABITOMO_PROVIDER_SMOKE_REQUIRED')

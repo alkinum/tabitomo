@@ -65,7 +65,7 @@ export async function reviewTranslationModels(page, rootDir, expectedHTTPFailure
   // The same compact form must work during first-run setup with an unlisted model.
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: 'Manual setup', exact: true }).click();
+  await page.getByRole('button', { name: 'Connect AI', exact: true }).click();
   await page.getByRole('button', { name: 'Translation only', exact: true }).click();
   await page.getByPlaceholder('https://api.example.com/v1', { exact: true }).fill('https://custom.example/v1');
   await page.getByPlaceholder('Provider API key').fill('custom-test-key');

@@ -10,13 +10,18 @@ export type NativeCloudKitAccountStatus =
 export interface NativeCloudKitSettingsSnapshot {
   payload: string;
   updatedAt: number;
+  changeTag: string;
 }
+
+export type NativeCloudKitWriteResult =
+  | { status: 'saved'; snapshot: NativeCloudKitSettingsSnapshot }
+  | { status: 'conflict'; snapshot: NativeCloudKitSettingsSnapshot | null };
 
 export class TabitomoNativeCloudKitModule extends NativeModule {
   getAccountStatusAsync!: () => Promise<NativeCloudKitAccountStatus>;
-  loadSettingsAsync!: () => Promise<NativeCloudKitSettingsSnapshot | null>;
-  saveSettingsAsync!: (payload: string, updatedAt: number) => Promise<NativeCloudKitSettingsSnapshot>;
-  deleteSettingsAsync!: () => Promise<boolean>;
+  getAccountIdentityAsync!: () => Promise<string>;
+  loadSettingsAsync!: (expectedAccount: string) => Promise<NativeCloudKitSettingsSnapshot | null>;
+  saveSettingsAsync!: (payload: string, updatedAt: number, expectedChangeTag: string | null, expectedAccount: string) => Promise<NativeCloudKitWriteResult>;
 }
 
 export default requireOptionalNativeModule<TabitomoNativeCloudKitModule>('TabitomoNativeCloudKit');

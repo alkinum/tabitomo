@@ -406,22 +406,39 @@ await includesAll('apps/mobile/ios/tabitomo/Info.plist', 'Local provider native 
 
 await includesAll('apps/mobile/src/storage.ts', 'iOS CloudKit settings sync', [
   ['native module import', "from '@tabitomo/native-cloudkit'"],
-  ['iOS-only sync boundary', "Platform.OS !== 'ios'"],
+  ['iOS-only sync boundary', "cloud: Platform.OS === 'ios'"],
   ['local sync opt-out key', 'SETTINGS_SYNC_ENABLED_KEY'],
-  ['local sync opt-out behavior', "setSyncStatus('disabled'"],
+  ['local sync opt-out behavior', 'settingsStore.setEnabled'],
   ['CloudKit load', 'loadCloudKitSettingsAsync'],
   ['CloudKit save', 'saveCloudKitSettingsAsync'],
-  ['CloudKit delete', 'deleteCloudKitSettingsAsync'],
-  ['group conflict merge', 'mergeSettingsSyncSnapshots'],
+  ['CloudKit deletion coordinator', 'settingsStore.deleteCloud'],
+  ['shared sync coordinator', 'createSettingsSyncStore'],
+  ['account change protection', 'getCloudKitAccountIdentityAsync'],
+  ['durable deletion receipt', 'SETTINGS_SYNC_DELETION_KEY'],
   ['local sync preference setter', 'setMobileSettingsSyncEnabled'],
-  ['offline local fallback', "setSyncStatus('local-only'"],
+  ['local Keychain cache', 'SecureStore.setItemAsync'],
+]);
+
+await includesAll('packages/tabitomo-core/src/settingsSyncStore.ts', 'Settings sync coordinator', [
+  ['group conflict merge', 'mergeSettingsSyncSnapshots'],
+  ['conditional save', 'remote?.changeTag ?? null'],
+  ['future payload guard', "remoteDocument?.kind === 'unsupported'"],
+  ['deletion marker', 'deleted: true'],
+  ['account pinned across requests', 'requireSameAccount(identity)'],
+  ['account-specific enable consent', 'authorizedAccount !== account.identity'],
+  ['deletion-specific recreation consent', 'remote!.changeTag !== recreation?.changeTag'],
+  ['recreation bound to the account', 'identity !== recreation.account'],
+  ['offline local fallback', "setStatus('local-only'"],
 ]);
 
 await includesAll('packages/tabitomo-native-cloudkit/ios/TabitomoNativeCloudKitModule.swift', 'Native private CloudKit module', [
   ['private database', 'privateCloudDatabase'],
   ['encrypted settings payload', 'record.encryptedValues["payload"]'],
   ['explicit timestamp', 'record["updatedAt"]'],
-  ['newer snapshot conflict guard', 'existingUpdatedAt > updatedAt'],
+  ['change tag conflict guard', 'existing?.recordChangeTag == expectedChangeTag'],
+  ['atomic conditional save', '.ifServerRecordUnchanged'],
+  ['native account fence', 'withConfirmedAccount(expectedAccount'],
+  ['isolated sync protocol', 'recordName: "settings-v2"'],
 ]);
 
 await includesAll('.agents/skills/tabitomo-platform-parity/SKILL.md', 'Project platform parity skill', [
@@ -432,7 +449,7 @@ await includesAll('.agents/skills/tabitomo-platform-parity/SKILL.md', 'Project p
 ]);
 
 await includesAll('src/components/WelcomeWizard.tsx', 'Web setup/import surface', [
-  ['manual setup choice', 'Manual setup'],
+  ['manual setup choice', 'Connect AI'],
   ['import settings choice', 'Import config'],
   ['file import', 'handleImportFile'],
   ['QR scanner', 'startQRScanner'],
@@ -444,7 +461,7 @@ await includesAll('apps/mobile/App.tsx', 'Mobile setup/import parity surface', [
   ['setup choice scene', "'setup-choice'"],
   ['setup manual scene', "'setup-manual'"],
   ['setup import scene', "'setup-import'"],
-  ['manual setup', 'Manual setup'],
+  ['manual setup', 'Connect AI'],
   ['encrypted config import', 'Import encrypted config'],
   ['sheet header text wraps beside close button', 'sheetHeaderText'],
   ['secure field reveal toggle', 'secureFieldReveal'],
@@ -600,7 +617,7 @@ for (const checkId of [
 }
 
 await includesAll('apps/mobile/App.tsx', 'Device QA report evidence metadata', [
-  ['bundle identifier constant', "const TABITOMO_BUNDLE_IDENTIFIER = 'com.backrunner.tabitomo'"],
+  ['bundle identifier constant', "const TABITOMO_BUNDLE_IDENTIFIER = 'com.alkinum.tabitomo'"],
   ['build number constant', "const TABITOMO_BUILD_NUMBER = '1'"],
   ['build source constant', 'const TABITOMO_BUILD_SOURCE'],
   ['report bundle identifier field', 'bundleIdentifier: TABITOMO_BUNDLE_IDENTIFIER'],
@@ -613,7 +630,7 @@ await includesAll('apps/mobile/App.tsx', 'Device QA report evidence metadata', [
 
 await includesAll('scripts/ios-device-qa-report-check.mjs', 'Device QA report validator evidence metadata', [
   ['app object requirement', 'Report app metadata must be an object.'],
-  ['bundle identifier requirement', "report.app?.bundleIdentifier === 'com.backrunner.tabitomo'"],
+  ['bundle identifier requirement', "report.app?.bundleIdentifier === 'com.alkinum.tabitomo'"],
   ['build number requirement', 'report.app?.buildNumber'],
   ['build source requirement', 'report.app?.buildSource'],
   ['physical device requirement', 'Release Device QA report must be exported from a physical iPhone'],
@@ -694,6 +711,15 @@ await includesAll('apps/mobile/App.tsx', 'Safe Area host boundaries', [
   ['workspace layout', 'name="workspace"'], ['native sheet layout', 'name="sheet"'],
   ['full-screen preview layout', 'name="lightbox"'], ['dismissal regression', "'safe-area-return'"],
 ]);
+
+await includesAll('packages/tabitomo-core/src/privacy.ts', 'Data sharing boundary', [
+  ['fail closed', 'No data was sent'], ['recipient and data type scope', 'request.recipient}|${kind}'],
+  ['no silent redirects', "redirect: 'error'"], ['no ambient cookies', "credentials: 'omit'"],
+]);
+for (const file of ['provider.ts', 'image.ts', 'speech.ts', 'connections.ts']) await includesAll(`packages/tabitomo-core/src/${file}`, 'All hosted requests need consent', [['consent transport', 'privateProviderFetch']]);
+for (const file of ['src/components/PrivacyControls.tsx', 'apps/mobile/src/PrivacyControls.tsx']) await includesAll(file, 'Privacy controls parity', [['policy', 'PRIVACY_SECTIONS'], ['revoke', 'revokeSharingConsent'], ['delete settings', 'Delete saved settings']]);
+await includesAll('apps/mobile/src/privacy.ts', 'Native privacy transport', [['Expo redirect enforcement', "from 'expo/fetch'"], ['explicit consent', 'Allow for this session']]);
+await includesAll('src/AppRouter.tsx', 'Web-only marketing entry', [['app route', 'path="/app/*"'], ['return visit', 'HomeRoute'], ['explicit landing', 'path="/welcome"']]);
 
 const failures = checks.filter((check) => !check.ok);
 for (const check of checks) {

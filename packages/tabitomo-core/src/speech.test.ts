@@ -1,3 +1,5 @@
+import { setSharingConsentHandler } from './privacy';
+setSharingConsentHandler(async () => true);
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { DEFAULT_SETTINGS, normalizeSettings, type AISettings } from './settings';
@@ -164,7 +166,7 @@ test('transcribeAudioFile falls back to translation credentials before general A
   ]);
 });
 
-test('transcribeAudioFile surfaces provider error text', async () => {
+test('transcribeAudioFile reports HTTP status without echoing provider content', async () => {
   globalThis.fetch = (async () => new Response('provider exploded', { status: 400 })) as typeof fetch;
 
   await assert.rejects(
@@ -172,7 +174,7 @@ test('transcribeAudioFile surfaces provider error text', async () => {
       endpoint: 'https://translation.example.test/v1',
       apiKey: 'translation-key',
     })),
-    /Audio transcription failed: provider exploded/,
+    /Audio transcription failed \(400\)/,
   );
 });
 

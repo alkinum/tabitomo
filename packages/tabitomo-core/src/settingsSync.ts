@@ -28,6 +28,18 @@ export interface SettingsSyncSnapshot {
   groups: Record<SettingsSyncGroup, SettingsSyncGroupMetadata>;
 }
 
+export interface SettingsSyncDeletion {
+  version: typeof SETTINGS_SYNC_SCHEMA_VERSION;
+  deleted: true;
+  updatedAt: number;
+}
+
+export type SettingsSyncDocument =
+  | { kind: 'settings'; snapshot: SettingsSyncSnapshot }
+  | { kind: 'deleted'; updatedAt: number }
+  | { kind: 'unsupported' }
+  | { kind: 'invalid' };
+
 export interface SettingsSyncMergeResult {
   snapshot: SettingsSyncSnapshot;
   remoteGroups: SettingsSyncGroup[];
@@ -83,10 +95,21 @@ const validTimestamp = (value: unknown, fallback: number): number => (
 export function createSettingsSyncSnapshot(
   settings: AISettings,
   updatedAt: number,
-  previous?: SettingsSyncSnapshot | null
+  previous?: SettingsSyncSnapshot | null,
+  baseline?: AISettings
 ): SettingsSyncSnapshot {
-  const normalized = normalizeSettings(settings);
-  const timestamp = validTimestamp(updatedAt, Date.now());
+  let normalized = normalizeSettings(settings);
+  // A form may have opened before a background sync. Only apply the groups the
+  // user actually edited; keep newly received values in the other groups.
+  if (previous && baseline) {
+    let combined = normalizeSettings(previous.settings);
+    for (const group of SETTINGS_SYNC_GROUPS) {
+      if (!groupEquals(normalized, baseline, group)) combined = applyGroup(combined, normalized, group);
+    }
+    normalized = combined;
+  }
+  const timestamp = Math.max(validTimestamp(updatedAt, Date.now()), previous ? previous.updatedAt + 1 : 0,
+    ...SETTINGS_SYNC_GROUPS.map(group => previous ? previous.groups[group].updatedAt + 1 : 0));
   const groups = {} as SettingsSyncSnapshot['groups'];
 
   for (const group of SETTINGS_SYNC_GROUPS) {
@@ -111,10 +134,20 @@ export function normalizeSettingsSyncSnapshot(
 ): SettingsSyncSnapshot | null {
   if (!isRecord(value)) return null;
 
+  // Never reinterpret a future envelope or a deletion marker as legacy settings.
+  if ('version' in value && value.version !== 1 && value.version !== SETTINGS_SYNC_SCHEMA_VERSION) return null;
+  if ('deleted' in value) return null;
+  if ('version' in value && !isRecord(value.settings)) return null;
+  if (value.version === SETTINGS_SYNC_SCHEMA_VERSION && (validTimestamp(value.updatedAt, -1) < 0 || !isRecord(value.groups)
+    || !SETTINGS_SYNC_GROUPS.every(group => isRecord(value.groups) && isRecord(value.groups[group])
+      && validTimestamp(value.groups[group].updatedAt, -1) >= 0))) return null;
+
   const isV2 = value.version === SETTINGS_SYNC_SCHEMA_VERSION
     && isRecord(value.settings)
     && isRecord(value.groups);
   const settingsValue = isRecord(value.settings) ? value.settings : value;
+  if (!['generalAI', 'provider', 'endpoint', 'modelName', 'apiKey', 'translation', 'speechRecognition', 'imageOCR', 'vlm']
+    .some(key => key in settingsValue)) return null;
   const updatedAt = validTimestamp(value.updatedAt, fallbackUpdatedAt);
   const settings = normalizeSettings(settingsValue as Partial<AISettings>);
   const groups = {} as SettingsSyncSnapshot['groups'];
@@ -134,6 +167,21 @@ export function normalizeSettingsSyncSnapshot(
   };
 }
 
+export function decodeSettingsSyncDocument(payload: string, fallbackUpdatedAt = 0): SettingsSyncDocument {
+  let value: unknown;
+  try { value = JSON.parse(payload); } catch { return { kind: 'invalid' }; }
+  if (!isRecord(value)) return { kind: 'invalid' };
+  if ('version' in value && value.version !== 1 && value.version !== SETTINGS_SYNC_SCHEMA_VERSION) {
+    return { kind: 'unsupported' };
+  }
+  if (value.version === SETTINGS_SYNC_SCHEMA_VERSION && value.deleted === true
+    && validTimestamp(value.updatedAt, -1) >= 0 && !('settings' in value)) {
+    return { kind: 'deleted', updatedAt: value.updatedAt as number };
+  }
+  const snapshot = normalizeSettingsSyncSnapshot(value, fallbackUpdatedAt);
+  return snapshot ? { kind: 'settings', snapshot } : { kind: 'invalid' };
+}
+
 export function mergeSettingsSyncSnapshots(
   local: SettingsSyncSnapshot,
   remote: SettingsSyncSnapshot
@@ -148,7 +196,9 @@ export function mergeSettingsSyncSnapshots(
     const localUpdatedAt = local.groups[group].updatedAt;
     const remoteUpdatedAt = remote.groups[group].updatedAt;
     const differs = !groupEquals(local.settings, remote.settings, group);
-    const useRemote = remoteUpdatedAt > localUpdatedAt;
+    // A stable tie-break converges regardless of which device is the caller.
+    const useRemote = remoteUpdatedAt > localUpdatedAt || (remoteUpdatedAt === localUpdatedAt
+      && JSON.stringify(groupValue(remote.settings, group)) > JSON.stringify(groupValue(local.settings, group)));
 
     if (differs && remoteUpdatedAt === localUpdatedAt) conflictedGroups.push(group);
     if (useRemote) {

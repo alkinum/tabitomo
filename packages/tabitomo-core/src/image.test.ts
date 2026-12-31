@@ -1,3 +1,5 @@
+import { setSharingConsentHandler } from './privacy';
+setSharingConsentHandler(async () => true);
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import {
@@ -125,7 +127,7 @@ test('surfaces DashScope API errors without returning fake OCR output', async ()
         endpoint: DASHSCOPE_OCR_ENDPOINT,
       },
     })),
-    /Invalid API-key provided/,
+    /OCR request failed with HTTP 401/,
   );
 });
 

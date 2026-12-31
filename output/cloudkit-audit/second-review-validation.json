@@ -1,0 +1,54 @@
+{
+  "checkedAt": "2026-09-24T15:53:25.847087+00:00",
+  "bundleId": "com.alkinum.tabitomo",
+  "container": "iCloud.com.backrunner.tabitomo",
+  "version": "0.1.0",
+  "buildNumber": "1",
+  "uploadedNewBuild": false,
+  "productionSchemaDeployed": false,
+  "core": {
+    "passed": 103,
+    "failed": 0
+  },
+  "sync": {
+    "passed": 30,
+    "failed": 0
+  },
+  "parityChecks": 575,
+  "releaseReadinessStaticChecks": 203,
+  "storeStaticChecks": 51,
+  "coreTypecheck": true,
+  "mobileTypecheck": true,
+  "webBuild": true,
+  "expoWebSmoke": true,
+  "iosSimulatorSmoke": true,
+  "signedDevice": {
+    "build": true,
+    "install": true,
+    "launch": true,
+    "accountStatus": "available",
+    "privateRecordRead": "empty",
+    "encryptedWriteVerified": false,
+    "dualDeviceVerified": false,
+    "accountSwitchVerified": false,
+    "offlineRecoveryVerified": false,
+    "deleteReinstallVerified": false
+  },
+  "schema": {
+    "developmentMatches": true,
+    "productionMatches": false,
+    "strictProductionGate": "failed as expected; schema not deployed"
+  },
+  "diagnosticCapture": "30 second console capture ended by timeout after account/read outcomes; normal app launch restored afterwards",
+  "sha256": {
+    "packages/tabitomo-core/src/settingsSyncStore.ts": "119c55193c0de8d5d99e7ac96ba98c25670b86c884e9c0dc591406eaeb971107",
+    "packages/tabitomo-core/src/settingsSyncStore.test.ts": "30570ad1711025a74e21200904e1c98755ddc0d1cee5e7506469b86a55ec07a9",
+    "packages/tabitomo-native-cloudkit/ios/TabitomoNativeCloudKitModule.swift": "97103fdb5106db4cd0f273e7d13bba3eb45036ed819299fa48f68d602786fd62",
+    "apps/mobile/src/storage.ts": "d788459fab7e04f3b371758201c89b57da5ccefb4bd62473e12d042051ca7f83",
+    "packages/tabitomo-native-cloudkit/src/index.ts": "cfba1ad9a37a377c76eeb7904ec0e8897ada9e7d595971dec4aa17d7221b3565",
+    "packages/tabitomo-native-cloudkit/src/TabitomoNativeCloudKitModule.ts": "03d4d9ce0eddfab95456c6e6dffba9a8c6b704057fc1c4cd60363dc9a4e3f72c",
+    "schemas/cloudkit/development.ckdb": "30a7f0b2d93015f96935be746839eb493eb105b36a379b51ead6ca82a3e4a636",
+    "build/ios/sync-review-device/Build/Products/Release-iphoneos/tabitomo.app/tabitomo": "f6cbd66d85d901ce1fc6dba0e4663cf268f1e961f7556d1a30adbc1a7ad0a484",
+    "build/ios/sync-review-device/Build/Products/Release-iphoneos/tabitomo.app/main.jsbundle": "c09226a79a2e34941c7652038cbb8d19b77ea65c6b91090be3f740c8fb941bd9"
+  }
+}

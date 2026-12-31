@@ -54,7 +54,7 @@ test('settings sync merges independent section edits', () => {
   assert.ok(merged.remoteGroups.includes('imageOCR'));
 });
 
-test('settings sync keeps the current device on an exact timestamp tie', () => {
+test('settings sync converges in both directions on an exact timestamp tie', () => {
   const base = createSettingsSyncSnapshot(normalizeSettings(DEFAULT_SETTINGS), 10);
   const local = createSettingsSyncSnapshot(normalizeSettings({
     ...base.settings,
@@ -66,6 +66,23 @@ test('settings sync keeps the current device on an exact timestamp tie', () => {
   }), 20, base);
 
   const merged = mergeSettingsSyncSnapshots(local, remote);
-  assert.equal(merged.snapshot.settings.generalAI.endpoint, 'https://local.example/v1');
+  assert.deepEqual(merged.snapshot, mergeSettingsSyncSnapshots(remote, local).snapshot);
   assert.deepEqual(merged.conflictedGroups, ['generalAI']);
+});
+
+test('settings sync rejects future envelopes, deletion markers and malformed version 2 groups', () => {
+  const base = createSettingsSyncSnapshot(normalizeSettings(DEFAULT_SETTINGS), 10);
+  assert.equal(normalizeSettingsSyncSnapshot({ ...base, version: 99 }), null);
+  assert.equal(normalizeSettingsSyncSnapshot({ version: 2, deleted: true, updatedAt: 10 }), null);
+  assert.equal(normalizeSettingsSyncSnapshot({ ...base, groups: {} }), null);
+  assert.equal(normalizeSettingsSyncSnapshot({ ...base, updatedAt: null }), null);
+  assert.equal(normalizeSettingsSyncSnapshot({}), null);
+});
+
+test('settings edits advance their clock even if the device clock moves backwards', () => {
+  const base = createSettingsSyncSnapshot(normalizeSettings(DEFAULT_SETTINGS), 100);
+  const next = createSettingsSyncSnapshot(normalizeSettings({ ...base.settings,
+    generalAI: { ...base.settings.generalAI, modelName: 'synthetic-test-model' } }), 90, base);
+  assert.equal(next.groups.generalAI.updatedAt, 101);
+  assert.equal(next.groups.imageOCR.updatedAt, 100);
 });

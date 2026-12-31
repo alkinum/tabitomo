@@ -100,7 +100,7 @@ assert(isIsoDate(report.generatedAt), 'Report generatedAt must be an ISO timesta
 assert(isRecord(report.app), 'Report app metadata must be an object.');
 assert(report.app?.name === 'tabitomo', 'Report app.name must be tabitomo.');
 assert(typeof report.app?.version === 'string' && report.app.version.length > 0, 'Report app.version must be present.');
-assert(report.app?.bundleIdentifier === 'com.backrunner.tabitomo', 'Report app.bundleIdentifier must be com.backrunner.tabitomo.');
+assert(report.app?.bundleIdentifier === 'com.alkinum.tabitomo', 'Report app.bundleIdentifier must be com.alkinum.tabitomo.');
 assert(typeof report.app?.buildNumber === 'string' && report.app.buildNumber.length > 0, 'Report app.buildNumber must be present.');
 assert(typeof report.app?.buildSource === 'string' && report.app.buildSource.length > 0, 'Report app.buildSource must be present.');
 assert(isRecord(report.runtime), 'Report runtime metadata must be an object.');

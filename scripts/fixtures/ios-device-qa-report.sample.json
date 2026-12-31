@@ -4,7 +4,7 @@
   "app": {
     "name": "tabitomo",
     "version": "0.1.0",
-    "bundleIdentifier": "com.backrunner.tabitomo",
+    "bundleIdentifier": "com.alkinum.tabitomo",
     "buildNumber": "1",
     "buildSource": "expo-native"
   },

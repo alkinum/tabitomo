@@ -1,0 +1,292 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-09-23T18:23:25.728Z",
+  "strict": false,
+  "rootDir": "/Volumes/BRData/projects/tabitomo",
+  "app": {
+    "name": "tabitomo",
+    "slug": "tabitomo",
+    "version": "0.1.0",
+    "scheme": "tabitomo",
+    "bundleIdentifier": "com.backrunner.tabitomo",
+    "buildNumber": "1",
+    "minIOS": "16.4"
+  },
+  "git": {
+    "branch": "main",
+    "commit": "f1e3851",
+    "dirty": true,
+    "dirtyEntryCount": 162
+  },
+  "releasePath": {
+    "selected": "local-xcode",
+    "selectionSource": "default-local-xcode",
+    "localXcode": {
+      "available": true,
+      "xcodebuildAvailable": true,
+      "xcodebuildVersion": [
+        "Xcode 27.0",
+        "Build version 27A266a"
+      ],
+      "xcrunAvailable": true,
+      "xcrunVersion": "xcrun version 72.",
+      "workspaceExists": true,
+      "workspacePath": "/Volumes/BRData/projects/tabitomo/apps/mobile/ios/tabitomo.xcworkspace",
+      "preflightCommand": "pnpm test:mobile:ios-xcode-preflight",
+      "preflightPassed": true,
+      "preflightSummary": "iOS local Xcode preflight passed: 23 checks.",
+      "archiveCommand": "xcodebuild -workspace apps/mobile/ios/tabitomo.xcworkspace -scheme tabitomo -configuration Release -destination generic/platform=iOS archive"
+    },
+    "eas": {
+      "available": false,
+      "cliAvailable": false,
+      "cliVersion": "",
+      "easJsonExists": true,
+      "easJsonPath": "/Volumes/BRData/projects/tabitomo/eas.json",
+      "profiles": [
+        {
+          "name": "development",
+          "exists": true,
+          "extends": null,
+          "distribution": "internal",
+          "developmentClient": true,
+          "iosSimulator": false,
+          "autoIncrement": false
+        },
+        {
+          "name": "development-simulator",
+          "exists": true,
+          "extends": "development",
+          "distribution": null,
+          "developmentClient": false,
+          "iosSimulator": true,
+          "autoIncrement": false
+        },
+        {
+          "name": "preview",
+          "exists": true,
+          "extends": null,
+          "distribution": "internal",
+          "developmentClient": false,
+          "iosSimulator": false,
+          "autoIncrement": false
+        },
+        {
+          "name": "preview-simulator",
+          "exists": true,
+          "extends": "preview",
+          "distribution": null,
+          "developmentClient": false,
+          "iosSimulator": true,
+          "autoIncrement": false
+        },
+        {
+          "name": "production",
+          "exists": true,
+          "extends": null,
+          "distribution": null,
+          "developmentClient": false,
+          "iosSimulator": false,
+          "autoIncrement": true
+        }
+      ],
+      "submitProfileExists": true,
+      "buildCommands": {
+        "developmentSimulator": "eas build --platform ios --profile development-simulator",
+        "preview": "eas build --platform ios --profile preview",
+        "previewSimulator": "eas build --platform ios --profile preview-simulator",
+        "production": "eas build --platform ios --profile production"
+      },
+      "submitCommand": "eas submit --platform ios --profile production"
+    }
+  },
+  "automatedGates": [
+    {
+      "id": "core-tests",
+      "command": "pnpm test:core",
+      "configured": true
+    },
+    {
+      "id": "mobile-typecheck",
+      "command": "pnpm --dir apps/mobile typecheck",
+      "configured": true
+    },
+    {
+      "id": "release-readiness",
+      "command": "pnpm test:mobile:release-readiness",
+      "configured": true
+    },
+    {
+      "id": "ios-xcode-preflight",
+      "command": "pnpm test:mobile:ios-xcode-preflight",
+      "configured": true
+    },
+    {
+      "id": "mobile-parity-audit",
+      "command": "pnpm test:mobile:parity-audit",
+      "configured": true
+    },
+    {
+      "id": "provider-smoke",
+      "command": "pnpm test:provider-smoke",
+      "configured": true
+    },
+    {
+      "id": "expo-web-smoke",
+      "command": "pnpm test:mobile:web-smoke",
+      "configured": true
+    },
+    {
+      "id": "ios-simulator-smoke",
+      "command": "pnpm test:mobile:ios-smoke",
+      "configured": true
+    },
+    {
+      "id": "device-qa-report",
+      "command": "pnpm test:mobile:device-qa-report /path/to/report.json",
+      "configured": true
+    }
+  ],
+  "providerSmoke": {
+    "requiredMode": "dry-run",
+    "sharingConsent": false,
+    "statuses": {
+      "general": {
+        "label": "General AI",
+        "ready": false,
+        "selectedPrefix": null,
+        "candidates": [
+          {
+            "prefix": "TABITOMO_GENERAL",
+            "presentVars": [],
+            "missingVars": [
+              "TABITOMO_GENERAL_API_KEY",
+              "TABITOMO_GENERAL_ENDPOINT",
+              "TABITOMO_GENERAL_MODEL"
+            ],
+            "ready": false,
+            "partial": false
+          },
+          {
+            "prefix": "TABITOMO_PROVIDER",
+            "presentVars": [],
+            "missingVars": [
+              "TABITOMO_PROVIDER_API_KEY",
+              "TABITOMO_PROVIDER_ENDPOINT",
+              "TABITOMO_PROVIDER_MODEL"
+            ],
+            "ready": false,
+            "partial": false
+          }
+        ]
+      },
+      "translation": {
+        "label": "Translation override",
+        "ready": false,
+        "selectedPrefix": null,
+        "candidates": [
+          {
+            "prefix": "TABITOMO_TRANSLATION",
+            "presentVars": [],
+            "missingVars": [
+              "TABITOMO_TRANSLATION_API_KEY",
+              "TABITOMO_TRANSLATION_ENDPOINT",
+              "TABITOMO_TRANSLATION_MODEL"
+            ],
+            "ready": false,
+            "partial": false
+          }
+        ]
+      },
+      "vlm": {
+        "label": "VLM",
+        "ready": false,
+        "selectedPrefix": null,
+        "candidates": [
+          {
+            "prefix": "TABITOMO_VLM",
+            "presentVars": [],
+            "missingVars": [
+              "TABITOMO_VLM_API_KEY",
+              "TABITOMO_VLM_ENDPOINT",
+              "TABITOMO_VLM_MODEL"
+            ],
+            "ready": false,
+            "partial": false
+          }
+        ]
+      },
+      "ocr": {
+        "label": "OCR",
+        "ready": false,
+        "selectedPrefix": null,
+        "candidates": [
+          {
+            "prefix": "TABITOMO_OCR",
+            "presentVars": [],
+            "missingVars": [
+              "TABITOMO_OCR_API_KEY",
+              "TABITOMO_OCR_ENDPOINT",
+              "TABITOMO_OCR_MODEL"
+            ],
+            "ready": false,
+            "partial": false
+          }
+        ]
+      },
+      "speech": {
+        "label": "Speech",
+        "ready": false,
+        "selectedPrefix": null,
+        "candidates": [
+          {
+            "prefix": "TABITOMO_SPEECH",
+            "presentVars": [],
+            "missingVars": [
+              "TABITOMO_SPEECH_API_KEY",
+              "TABITOMO_SPEECH_ENDPOINT",
+              "TABITOMO_SPEECH_MODEL"
+            ],
+            "ready": false,
+            "partial": false
+          }
+        ]
+      },
+      "speechAudioFile": {
+        "present": false,
+        "exists": false,
+        "basename": null
+      },
+      "useGeneralForVLM": true,
+      "useGeneralForOCR": false
+    },
+    "steps": {
+      "translation": false,
+      "explanation": false,
+      "qa": false,
+      "furigana": false,
+      "vlm": false,
+      "ocr": false,
+      "asr": false
+    },
+    "partialConfigs": [],
+    "readyForRequiredAll": false
+  },
+  "deviceReport": {
+    "provided": false,
+    "valid": false,
+    "path": null,
+    "sampleFixture": false,
+    "command": "pnpm test:mobile:device-qa-report /path/to/tabitomo-ios-device-qa-report.json",
+    "stdout": "",
+    "stderr": ""
+  },
+  "nextActions": [
+    "Release path defaulted to local-xcode because local Xcode is available and EAS CLI is unavailable; set TABITOMO_IOS_RELEASE_PATH=local-xcode in the RC environment to make it explicit.",
+    "Set real provider smoke env vars, including speech audio fixture, then explicitly allow synthetic data sharing with TABITOMO_PROVIDER_SMOKE_CONSENT=1 TABITOMO_PROVIDER_SMOKE_REQUIRED=all pnpm test:provider-smoke.",
+    "Run signed development iPhone Device QA (Release physical devices reject test links) at tabitomo://smoke?scene=device-qa and pass the exported JSON with --device-report.",
+    "Review and commit or intentionally carry the dirty worktree before release evidence is frozen."
+  ],
+  "status": "pass",
+  "failures": []
+}

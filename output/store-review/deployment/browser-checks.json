@@ -1,0 +1,36 @@
+{
+  "checkedAt": "2026-09-23T19:01:53.065Z",
+  "site": "https://tabitomo.alkinum.io",
+  "checks": [
+    {
+      "browser": "desktop",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "colorScheme": "light",
+      "firstVisit": "landing",
+      "appRefresh": "/app",
+      "returnVisit": "/app",
+      "welcome": "landing",
+      "privacy": "readable",
+      "overflow": false,
+      "pageErrors": []
+    },
+    {
+      "browser": "mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "colorScheme": "dark",
+      "firstVisit": "landing",
+      "appRefresh": "/app",
+      "returnVisit": "/app",
+      "welcome": "landing",
+      "privacy": "readable",
+      "overflow": false,
+      "pageErrors": []
+    }
+  ]
+}

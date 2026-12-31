@@ -80,7 +80,7 @@ export default defineConfig(({ mode }) => ({
         display: 'standalone',
         orientation: 'portrait',
         scope: '/',
-        start_url: '/',
+        start_url: '/app',
       },
       workbox: {
         skipWaiting: true,
@@ -169,7 +169,8 @@ export default defineConfig(({ mode }) => ({
             }
           }
         ],
-        navigateFallback: null
+        navigateFallback: '/index.html',
+        navigateFallbackAllowlist: [/^\/(?:app(?:\/.*)?|welcome)?$/]
       }
     }),
     // Bundle analyzer - only in analyze mode
@@ -181,13 +182,17 @@ export default defineConfig(({ mode }) => ({
     }) as PluginOption] : [])
   ],
   resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "./src"),
+    alias: [
+      { find: '@', replacement: path.resolve(__dirname, './src') },
+      // Local PP-OCR selects backend: 'wasm'. The CPU entry preserves that
+      // backend and avoids bundling the unused 25.6 MiB WebGPU/JSEP binary,
+      // which exceeds Cloudflare Pages' 25 MiB asset limit.
+      { find: /^onnxruntime-web$/, replacement: 'onnxruntime-web/wasm' },
       // Use ESM version of kuroshiro-analyzer-kuromoji
-      'kuroshiro-analyzer-kuromoji': 'kuroshiro-analyzer-kuromoji/src/index.js',
+      { find: 'kuroshiro-analyzer-kuromoji', replacement: 'kuroshiro-analyzer-kuromoji/src/index.js' },
       // Provide browser-compatible path module for kuromoji
-      'path': 'path-browserify',
-    },
+      { find: 'path', replacement: 'path-browserify' },
+    ],
     dedupe: ['react', 'react-dom'],
   },
   optimizeDeps: {

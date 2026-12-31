@@ -2,6 +2,9 @@ import { test, expect } from '@playwright/test';
 import { readTranslationText } from './result-text';
 
 // Route provider requests at the page boundary, including WebKit after PWA activation.
+// Consent for synthetic fixtures goes through the same dialog as production.
+test.beforeEach(({ page }) => { page.on('dialog', dialog => dialog.message().startsWith('Send ') ? dialog.accept() : dialog.dismiss()); });
+
 test.use({ serviceWorkers: 'block' });
 
 const corsHeaders = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
@@ -22,7 +25,7 @@ for (const width of [1440, 390, 320]) {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.goto('/');
+      await page.goto('/app');
       await expect(page.getByRole('main', { name: 'Translation workspace' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Copy to clipboard' })).toBeDisabled();
       const source = await page.getByRole('region', { name: 'Source', exact: true }).boundingBox();
@@ -49,7 +52,7 @@ test('translation, mode switching and clear keep source text usable', async ({ p
   await page.route('https://mock.example/v1/chat/completions', (route) => route.fulfill({ headers: corsHeaders,
     json: { id: 'test', object: 'chat.completion', created: 1, model: 'mock-model', choices: [{ index: 0, message: { role: 'assistant', content: '駅はどこですか' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } },
   }));
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByRole('textbox', { name: 'Source text' }).fill('Where is the station?');
   await expect(page.getByRole('button', { name: 'Copy to clipboard' })).toBeEnabled();
   await page.getByRole('navigation', { name: 'Assistant mode' }).getByRole('button', { name: 'Explain', exact: true }).click();
@@ -68,7 +71,7 @@ test('OpenRouter API key, vision catalog selection, and manual provider fallback
     { id: 'vendor/vision', name: 'Travel Vision', architecture: { input_modalities: ['text', 'image'] } },
     { id: 'vendor/text', name: 'Travel Text', architecture: { input_modalities: ['text'] } },
   ] } }); });
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Provider', { exact: true }).selectOption('openrouter');
   await page.locator('#generalApiKey').fill('mock-direct-key');
@@ -118,7 +121,7 @@ test('voice input follows Q&A mode and permits the same output language', async 
     requestText = route.request().postData() || '';
     return route.fulfill({ headers: corsHeaders, contentType: 'text/event-stream', body: `data: ${JSON.stringify({ id: 'qa', choices: [{ index: 0, delta: { content: 'Use platform two.' }, finish_reason: null }] })}\n\ndata: [DONE]\n\n` });
   });
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByRole('combobox', { name: 'Target language' }).click();
   await page.getByRole('option', { name: 'Chinese', exact: true }).click();
   await page.getByRole('button', { name: 'Q&A', exact: true }).click();
@@ -142,7 +145,7 @@ test('custom vision OCR displays translated text without a fabricated overlay', 
     usedVision ||= isOCR;
     return route.fulfill({ headers: corsHeaders, json: { choices: [{ message: { content: isOCR ? 'カフェ' : 'Cafe' } }] } });
   });
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByRole('button', { name: 'Image input' }).click();
   await page.locator('input[type="file"]').setInputFiles({
     name: 'cafe.png', mimeType: 'image/png',
@@ -166,7 +169,7 @@ for (const width of [390, 320]) {
       return route.fulfill({ headers: corsHeaders, json: { choices: [{ message: { content: '# カフェ\nコーヒー ¥400' } }] } });
     });
     await page.route('https://mock.example/v1/chat/completions', (route) => route.fulfill({ headers: corsHeaders, json: { choices: [{ message: { content: 'Cafe — Coffee ¥400' } }] } }));
-    await page.goto('/');
+    await page.goto('/app');
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('tab', { name: 'Image', exact: true }).click();
     await page.getByRole('button', { name: 'Alibaba Qwen-OCR' }).click();
@@ -199,7 +202,7 @@ for (const width of [390, 320]) {
 for (const width of [1440, 390, 320]) {
   test(`settings tabs preserve drafts and keep navigation available at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 320 ? 720 : 844 });
-    await page.goto('/');
+    await page.goto('/app');
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const tabs = page.getByRole('tablist', { name: 'Settings sections' });
     await expect(tabs).toHaveAttribute('aria-orientation', width >= 700 ? 'vertical' : 'horizontal');
@@ -234,7 +237,7 @@ for (const width of [1440, 390, 320]) {
 }
 
 test('Data tab exports and imports encrypted settings including Jina', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.locator('#generalModel').fill('exported-draft-model');
   await page.getByRole('tab', { name: 'Image', exact: true }).click();

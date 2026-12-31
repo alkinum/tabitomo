@@ -1,3 +1,4 @@
+import { privateProviderFetch } from './privacy';
 import { type LanguageCode, SUPPORTED_LANGUAGES } from './languages';
 import { hasProviderConnection, JINA_OCR_ENDPOINT, JINA_OCR_MODEL, type AISettings, type ImageOCRSettings } from './settings';
 import {
@@ -143,7 +144,7 @@ const parseDashScopeOCRResponse = (response: DashScopeOCRResponse): OCRTextLocat
   const wordsInfo = content.flatMap((item) => item.ocr_result?.words_info || []);
 
   if (!response.output?.choices) {
-    throw new Error(response.message || response.code || 'Alibaba Cloud Model Studio returned an invalid OCR response.');
+    throw new Error('Alibaba Cloud Model Studio returned an invalid OCR response.');
   }
 
   return wordsInfo
@@ -165,7 +166,7 @@ async function performJinaOCR(image: string, apiKey: string, signal?: AbortSigna
   let timedOut = false;
   const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 60_000);
   try {
-    const response = await fetch(`${JINA_OCR_ENDPOINT}/chat/completions`, {
+    const response = await privateProviderFetch('image', `${JINA_OCR_ENDPOINT}/chat/completions`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey.trim()}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -239,7 +240,7 @@ export async function performOCR(
     throw new Error('Add an Alibaba Cloud Model Studio API key in Image OCR settings.');
   }
 
-  const response = await fetch(normalizeDashScopeOCREndpoint(imageOCR.endpoint), {
+  const response = await privateProviderFetch('image', normalizeDashScopeOCREndpoint(imageOCR.endpoint), {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${imageOCR.apiKey}`,
@@ -279,7 +280,7 @@ export async function performOCR(
   }
 
   if (!response.ok) {
-    throw new Error(payload.message || payload.code || `Alibaba Cloud Model Studio OCR request failed with HTTP ${response.status}.`);
+    throw new Error(`Alibaba Cloud Model Studio OCR request failed with HTTP ${response.status}.`);
   }
 
   return parseDashScopeOCRResponse(payload);

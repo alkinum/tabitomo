@@ -13,7 +13,7 @@ const sdk = process.env.TABITOMO_XCODE_SDK || 'iphoneos';
 const requireSigning = /^(1|true|yes|on)$/i.test(process.env.TABITOMO_XCODE_REQUIRE_SIGNING || '');
 
 const expected = {
-  bundleIdentifier: process.env.TABITOMO_IOS_BUNDLE_ID || 'com.backrunner.tabitomo',
+  bundleIdentifier: process.env.TABITOMO_IOS_BUNDLE_ID || 'com.alkinum.tabitomo',
   buildNumber: process.env.TABITOMO_IOS_BUILD_NUMBER || '1',
   minIOS: process.env.TABITOMO_IOS_MIN_VERSION || '16.4',
   teamId: process.env.TABITOMO_DEVELOPMENT_TEAM || 'PB8H83VL3Z',
@@ -147,11 +147,12 @@ if (buildSettingsResult.ok) {
   assert(currentProjectVersion === expected.buildNumber, `Release build CURRENT_PROJECT_VERSION is ${expected.buildNumber}`);
   assert(sdkRoot.startsWith(sdk) || sdkRoot.toLowerCase().includes(`/${sdk.toLowerCase()}`), `Release build SDKROOT targets ${sdk}`);
   assert(productName === 'tabitomo', 'Release build PRODUCT_NAME is tabitomo');
+  assert(settings.get('ENABLE_USER_SCRIPT_SANDBOXING') === 'NO', 'Release build allows Metro and CocoaPods scripts to write generated bundles and assets');
   assert(podfileProperties['ios.deploymentTarget'] === expected.minIOS, `Podfile.properties.json pins iOS deployment target ${expected.minIOS}`);
   assert(plistValue(infoPlist, 'CFBundleDisplayName') === 'tabitomo', 'Info.plist display name is tabitomo');
   assert(plistValue(infoPlist, 'CFBundleShortVersionString') === appConfig.expo?.version, 'Info.plist marketing version matches Expo version');
   assert(plistValue(infoPlist, 'CFBundleVersion') === expected.buildNumber, `Info.plist build number is ${expected.buildNumber}`);
-  assert(plistBoolean(infoPlist, 'ITSAppUsesNonExemptEncryption') === 'false', 'Info.plist declares no non-exempt encryption');
+  assert(plistBoolean(infoPlist, 'ITSAppUsesNonExemptEncryption') === null, 'Info.plist leaves encryption classification to the ASC questionnaire');
   assert(appConfig.expo?.ios?.appleTeamId === expected.teamId, `Expo source Apple team is ${expected.teamId}`);
   assert(codeSignStyle === 'Automatic', 'Release build uses Xcode-managed automatic signing');
   assert(developmentTeam === expected.teamId, `Release build DEVELOPMENT_TEAM is ${expected.teamId}`);

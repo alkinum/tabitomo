@@ -1,3 +1,4 @@
+import { privateProviderFetch } from './privacy';
 import { isLocalProviderEndpoint } from './settings';
 import type { APIFormat } from './settings';
 
@@ -66,7 +67,7 @@ async function requestOpenAI(
 
   for (const [index, protocol] of protocols.entries()) {
     if (signal?.aborted) throw Object.assign(new Error('Request cancelled'), { name: 'AbortError' });
-    const response = await fetch(joinEndpoint(endpoint, protocol === 'openai-chat' ? 'chat/completions' : 'responses'), {
+    const response = await privateProviderFetch(messages.some((message) => Array.isArray(message.content) && message.content.some((part) => part.type === 'image_url')) ? 'image' : 'text', joinEndpoint(endpoint, protocol === 'openai-chat' ? 'chat/completions' : 'responses'), {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -438,7 +439,7 @@ export async function generateProviderText(
   if (config.apiFormat === 'anthropic') {
     const systemMessage = messages.find((message) => message.role === 'system');
     const userMessages = messages.filter((message) => message.role !== 'system');
-    const response = await fetch(joinEndpoint(config.endpoint, 'messages'), {
+    const response = await privateProviderFetch(messages.some((message) => Array.isArray(message.content) && message.content.some((part) => part.type === 'image_url')) ? 'image' : 'text', joinEndpoint(config.endpoint, 'messages'), {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -458,7 +459,7 @@ export async function generateProviderText(
     });
 
     if (!response.ok) {
-      throw new Error(`Anthropic request failed: ${await response.text()}`);
+      throw providerRequestError(response.status);
     }
 
     return parseAnthropicText(await response.json());
@@ -486,7 +487,7 @@ export async function* generateProviderTextStream(
   if (config.apiFormat === 'anthropic') {
     const systemMessage = messages.find((message) => message.role === 'system');
     const userMessages = messages.filter((message) => message.role !== 'system');
-    const response = await fetch(joinEndpoint(config.endpoint, 'messages'), {
+    const response = await privateProviderFetch(messages.some((message) => Array.isArray(message.content) && message.content.some((part) => part.type === 'image_url')) ? 'image' : 'text', joinEndpoint(config.endpoint, 'messages'), {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -507,7 +508,7 @@ export async function* generateProviderTextStream(
     });
 
     if (!response.ok) {
-      throw new Error(`Anthropic request failed: ${await response.text()}`);
+      throw providerRequestError(response.status);
     }
 
     yield* streamProviderResponseText(response, extractAnthropicStreamText, parseAnthropicText);

@@ -1,0 +1,39 @@
+{
+  "checkedAt": "2026-09-24T15:24:08.847Z",
+  "team": "PB8H83VL3Z",
+  "container": "iCloud.com.backrunner.tabitomo",
+  "readOnly": true,
+  "checks": [
+    {
+      "name": "The schema defines TabitomoSettings",
+      "passed": true
+    },
+    {
+      "name": "payload is an encrypted string",
+      "passed": true
+    },
+    {
+      "name": "updatedAt is a double",
+      "passed": true
+    },
+    {
+      "name": "Settings read/write access is creator-only",
+      "passed": true
+    },
+    {
+      "name": "Encrypted payload has no index",
+      "passed": true
+    },
+    {
+      "name": "The native module uses the retained container and new record protocol",
+      "passed": true
+    },
+    {
+      "name": "Development matches the versioned schema",
+      "passed": true
+    }
+  ],
+  "developmentMatches": true,
+  "productionMatches": false,
+  "note": "Schema checks do not prove signed-device sync or TestFlight behavior."
+}

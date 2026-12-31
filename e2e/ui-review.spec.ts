@@ -4,7 +4,7 @@ async function configured(page: Page) {
   await page.addInitScript(() => localStorage.setItem('tabitomo_ai_settings', JSON.stringify({
     generalAI: { endpoint: 'https://mock.example/v1', apiKey: 'mock-key', modelName: 'mock-model' },
   })));
-  await page.goto('/');
+  await page.goto('/app');
 }
 
 for (const width of [320, 390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {

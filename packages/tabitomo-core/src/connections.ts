@@ -1,3 +1,4 @@
+import { privateProviderFetch } from './privacy';
 import type { GeneralAISettings } from './settings';
 
 export const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1';
@@ -17,7 +18,7 @@ export async function fetchAvailableModels(config: GeneralAISettings, signal?: A
     headers['anthropic-version'] = '2023-06-01';
     headers['anthropic-dangerous-direct-browser-access'] = 'true';
   }
-  const response = await fetch(url.toString(), { headers, signal });
+  const response = await privateProviderFetch('credentials', url.toString(), { headers, signal });
   if (!response.ok) throw new Error(`Could not load models (${response.status}). You can enter a model ID manually.`);
   const payload = await response.json() as { data?: Array<{ id?: unknown; name?: string; display_name?: string; architecture?: { input_modalities?: string[] } }> };
   if (!Array.isArray(payload.data)) throw new Error('This provider does not list models. Enter a model ID manually.');

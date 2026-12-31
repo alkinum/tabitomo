@@ -9,18 +9,22 @@ export async function reviewSetupLayout(page, { mobile = false, screenshots }) {
   const header = mobile ? page.getByTestId('setup-header') : page.locator('.setup-header');
   const panel = header.locator('..');
   const scroll = mobile ? page.getByTestId('setup-scroll') : page.locator('.setup-content');
-  const manual = page.getByRole('button', { name: /Manual setup/ });
+  const manual = page.getByRole('button', { name: /Connect AI/ });
   const back = page.getByRole('button', { name: 'Back', exact: true });
   for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 720 }]) {
     await page.setViewportSize(viewport);
     for (const colorScheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme });
       await expect(manual).toBeVisible();
-      await expect.poll(() => manual.evaluate(element => getComputedStyle(element).backgroundColor)).toBe(colorScheme === 'light' ? 'rgb(245, 245, 247)' : 'rgb(17, 17, 19)');
+      await expect.poll(() => manual.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(88, 86, 214)');
+      // Wait for the system-theme transition on a neutral surface as the
+      // primary action intentionally uses the same indigo in both themes.
+      const importChoice = page.getByRole('button', { name: 'Import config', exact: true });
+      await expect.poll(() => importChoice.evaluate(element => getComputedStyle(element).backgroundColor)).toBe(colorScheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(28, 28, 30)');
       await expect.poll(async () => (await panel.boundingBox()).height).toBeLessThan(viewport.height * 0.65);
       const compact = await panel.boundingBox();
       const prefix = `${mobile ? 'expo' : 'web'}-${viewport.width}-${colorScheme}`;
-      await page.screenshot({ path: path.join(screenshots, `${prefix}-choice.png`) });
+      await page.screenshot({ path: path.join(screenshots, `${prefix}-choice.png`), animations: 'disabled' });
       await manual.click();
       await expect(back).toBeVisible();
       await expect.poll(async () => (await panel.boundingBox()).height).toBeGreaterThan(compact.height + 100);
