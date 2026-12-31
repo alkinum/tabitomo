@@ -144,7 +144,8 @@ test('setting switches and data links have tap targets with usable keyboard labe
 
 test('stop menu follows keyboard navigation and returns focus without changing the itinerary on Escape', async ({ page }) => {
   await page.goto('/app');
-  await button(page, /^Try Kyoto /).click();
+  // A click leaves the pointer over the future menu. WebKit can then move focus to the hovered item.
+  await button(page, /^Try Kyoto /).press('Enter');
   const more = button(page, 'More for Kiyomizu-dera');
   await more.focus();
   await page.keyboard.press('Enter');
