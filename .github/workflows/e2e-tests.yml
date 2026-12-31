@@ -10,7 +10,7 @@ on:
 
 jobs:
   test:
-    timeout-minutes: 15
+    timeout-minutes: 40
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -22,7 +22,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'pnpm'
 
       - name: Install dependencies
@@ -31,8 +31,24 @@ jobs:
       - name: Install Playwright Browsers
         run: pnpm exec playwright install --with-deps
 
+      - name: Check travel and provider behavior
+        run: |
+          pnpm typecheck
+          pnpm --dir packages/tabitomo-core exec tsc --noEmit
+          pnpm --dir apps/mobile typecheck
+          pnpm lint --max-warnings=0
+          pnpm test:core
+          pnpm test:mobile:parity-audit
+          pnpm test:mobile:model-assets --offline
+          pnpm store:check
+          pnpm test:web:mapkit
+          pnpm test:web:geo
+          pnpm test:web:geo:pages
+
       - name: Build project
-        run: pnpm build
+        run: |
+          pnpm build
+          pnpm check:pages-assets
 
       - name: Run E2E tests
         run: pnpm test:e2e

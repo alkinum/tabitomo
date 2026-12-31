@@ -5,7 +5,7 @@ import { hasVisitedApp, rememberAppVisit } from './lib/appVisit';
 
 const App = lazy(() => import('./App').then(module => ({ default: module.App })));
 function AppRoute() {
-  useEffect(() => { rememberAppVisit(); document.title = 'tabitomo · Translate'; }, []);
+  useEffect(() => { rememberAppVisit(); }, []);
   return <Suspense fallback={<div className="route-loading" role="status">Opening tabitomo…</div>}><App /></Suspense>;
 }
 function HomeRoute() { return hasVisitedApp() ? <Navigate to="/app" replace /> : <LandingPage />; }

@@ -1,0 +1,22 @@
+name: TravelNavigation
+options:
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  TravelNavigation:
+    platform: iOS
+    type: bundle.ui-testing
+    sources: [Tests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alkinum.tabitomo.ui-review
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: '5.0'
+schemes:
+  TravelNavigation:
+    build:
+      targets:
+        TravelNavigation: [test]
+    test:
+      targets:
+        - TravelNavigation

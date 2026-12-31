@@ -2,10 +2,11 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, RefreshCw } from 'lucide-react';
 import { fetchAvailableModels, type AvailableModel } from '../../packages/tabitomo-core/src/connections';
 import { GENERAL_AI_PRESETS, TRANSLATION_PROVIDER_PRESETS } from '../../packages/tabitomo-core/src/providerPresets';
-import type { GeneralAISettings } from '../utils/config/settings';
+import { type GeneralAISettings, isLocalProviderEndpoint } from '../utils/config/settings';
 
-export function AIConnection({ value, onChange, children, purpose = 'general' }: { purpose?: 'general' | 'translation'; value: GeneralAISettings; children?: ReactNode; onChange: (value: GeneralAISettings) => void }) {
-  const presets = purpose === 'translation' ? TRANSLATION_PROVIDER_PRESETS : GENERAL_AI_PRESETS;
+export function AIConnection({ value, onChange, children, purpose = 'general', scope }: { scope?: 'provider' | 'local'; purpose?: 'general' | 'translation'; value: GeneralAISettings; children?: ReactNode; onChange: (value: GeneralAISettings) => void }) {
+  const presets = purpose === 'translation' ? TRANSLATION_PROVIDER_PRESETS : GENERAL_AI_PRESETS
+    .filter(p => !scope || isLocalProviderEndpoint(p.endpoint) === (scope === 'local'));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [models, setModels] = useState<AvailableModel[]>([]);
@@ -28,7 +29,7 @@ export function AIConnection({ value, onChange, children, purpose = 'general' }:
       if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : 'Connection failed. Try again.');
     } finally { if (!controller.signal.aborted) setBusy(false); }
   };
-  const visible = models.filter((m) => (!visionOnly || m.vision) && `${m.label} ${m.id}`.toLowerCase().includes(query.toLowerCase()));
+  const visible = models.filter(m => scope !== 'local' || !/(?:^|[-:])cloud$/i.test(m.id)).filter((m) => (!visionOnly || m.vision) && `${m.label} ${m.id}`.toLowerCase().includes(query.toLowerCase()));
   return <div className="ai-connection">
     <div className="connection-provider-row">
       <label htmlFor="connection-provider">Provider</label>
@@ -39,7 +40,7 @@ export function AIConnection({ value, onChange, children, purpose = 'general' }:
       }}><option value="">Custom endpoint</option>{presets.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
     </div>
     {children}
-    <button type="button" className="connection-load" onClick={loadModels} disabled={busy || !value.endpoint}><RefreshCw size={15} className={busy ? 'animate-spin' : ''} /><span>Load available models</span><span aria-hidden="true" className="connection-load-spacer" /></button>
+    <button type="button" className="connection-load" onClick={loadModels} disabled={busy || !value.endpoint || (scope === 'local' && !isLocalProviderEndpoint(value.endpoint))}><RefreshCw size={15} className={busy ? 'animate-spin' : ''} /><span>Load available models</span><span aria-hidden="true" className="connection-load-spacer" /></button>
     {!!models.length && <div className="connection-models">
       <input aria-label="Search models" placeholder="Search models…" value={query} onChange={(e) => setQuery(e.target.value)} />
       {purpose === 'general' && models.some((m) => m.vision !== undefined) && <label className="connection-filter"><input type="checkbox" checked={visionOnly} onChange={(e) => setVisionOnly(e.target.checked)} /> Image-capable models</label>}

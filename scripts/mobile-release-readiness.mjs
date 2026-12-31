@@ -15,6 +15,7 @@ const expected = {
 
 const requiredRootScripts = [
   'test:core',
+  'test:web:mapkit',
   'test:provider-smoke',
   'test:mobile:device-qa-report',
   'test:mobile:ios-xcode-preflight',
@@ -36,6 +37,7 @@ const requiredRootScripts = [
 
 const requiredMobileDependencies = [
   '@tabitomo/core',
+  '@react-native-community/datetimepicker',
   '@tabitomo/native-cloudkit',
   '@tabitomo/native-speech',
   '@tabitomo/native-vision',
@@ -53,6 +55,7 @@ const requiredMobileDependencies = [
 ];
 
 const requiredPrivacyStrings = {
+  NSLocationWhenInUseUsageDescription: 'Find places, check directions or add your current location to a footprint. Nearby reminders use your location only while you view Plan.',
   NSCameraUsageDescription: 'Allow tabitomo to photograph signs, menus and labels for translation, and scan encrypted settings QR codes.',
   NSPhotoLibraryUsageDescription: 'Allow tabitomo to read travel photos for image translation.',
   NSMicrophoneUsageDescription: 'Allow tabitomo to record speech for translation.',
@@ -152,6 +155,7 @@ const cloudKitModuleSource = await readText('packages/tabitomo-native-cloudkit/i
 const localModelsBridgeSource = await readText('packages/tabitomo-native-local-models/ios/TabitomoLocalModelsBridge.mm');
 const nativeRuntimePrepareScript = await readText('scripts/prepare-mobile-native-runtimes.mjs');
 const mobileAppSource = await readText('apps/mobile/App.tsx');
+const voiceSource = await readText('apps/mobile/src/useVoiceInput.ts');
 const deviceQaReportValidator = await readText('scripts/ios-device-qa-report-check.mjs');
 const releaseEvidenceScript = await readText('scripts/mobile-release-evidence.mjs');
 const deviceQaSampleReport = await readJson('scripts/fixtures/ios-device-qa-report.sample.json');
@@ -172,6 +176,7 @@ assert(ios.appleTeamId === expected.teamId, `Expo iOS appleTeamId is ${expected.
 assert(ios.supportsTablet === true, 'Expo iOS supportsTablet is enabled');
 assert(expo.icon === './assets/icon.png', 'Expo app icon uses the PWA-derived mobile asset');
 assert(ios.infoPlist?.ITSAppUsesNonExemptEncryption === undefined, 'Expo leaves encryption classification to the documented App Store questionnaire');
+assert(ios.infoPlist?.NSLocationWhenInUseUsageDescription === requiredPrivacyStrings.NSLocationWhenInUseUsageDescription, 'Expo source explains foreground location access');
 assert(ios.infoPlist?.NSMicrophoneUsageDescription === requiredPrivacyStrings.NSMicrophoneUsageDescription, 'Expo source microphone privacy string is set');
 assert(ios.infoPlist?.NSSpeechRecognitionUsageDescription === requiredPrivacyStrings.NSSpeechRecognitionUsageDescription, 'Expo source speech-recognition privacy string is set');
 
@@ -242,14 +247,19 @@ assert(plistArrayValues(entitlements, 'com.apple.developer.icloud-container-iden
 assert(plistValue(entitlements, 'com.apple.developer.ubiquity-kvstore-identifier') === '$(TeamIdentifierPrefix)com.alkinum.tabitomo', 'Native entitlements declare the tabitomo ubiquity store');
 assert(pbxproj.includes('com.apple.iCloud = {'), 'Xcode target declares the iCloud system capability');
 assert(podfileLock.includes('TabitomoNativeCloudKit'), 'CocoaPods autolinks the native CloudKit module');
+assert(podfileLock.includes('TabitomoTravel'), 'CocoaPods autolinks the travel module');
+assert(podfileLock.includes('RNDateTimePicker'), 'CocoaPods includes native trip dates');
 assert(podfileLock.includes('TabitomoNativeLocalModels'), 'CocoaPods autolinks the native local-model module');
 assert(podfileLock.includes('onnxruntime-c (= 1.27.0)'), 'CocoaPods pins ONNX Runtime 1.27.0 for PP-OCR and sherpa compatibility');
+assert(cloudKitModuleSource.includes('recordName: "journeys-v1"') && cloudKitModuleSource.includes('record["contents"] = CKAsset')
+  && cloudKitModuleSource.includes('saveJournalAsync') && cloudKitModuleSource.includes('loadJournalAsync'),
+  'Native CloudKit module supports the travel document independently from settings');
 assert(cloudKitModuleSource.includes('privateCloudDatabase'), 'Native CloudKit module uses the private database');
 assert(cloudKitModuleSource.includes('record.encryptedValues["payload"]'), 'Native CloudKit module encrypts the settings payload');
 assert(localModelsBridgeSource.includes('SherpaOnnxCreateOfflineRecognizer'), 'Native local-model module runs Whisper and SenseVoice through sherpa-onnx');
 assert(localModelsBridgeSource.includes('Ort::Session'), 'Native local-model module runs PP-OCR through ONNX Runtime');
 assert(nativeRuntimePrepareScript.includes('dcc5f1748144e88bdb17dfb7b9e5d06d194f478cdb6047adc133f9480c473b1a'), 'Native runtime archive checksum is pinned');
-assert(mobileAppSource.includes('transcribeWithNativeLocalModelAsync'), 'Mobile local speech consumes the downloaded ASR model');
+assert(voiceSource.includes('await transcribeWithNativeLocalModelAsync('), 'Mobile local speech consumes the downloaded ASR model');
 assert(mobileAppSource.includes('recognizeTextWithNativePPOCRAsync'), 'Mobile local OCR consumes the downloaded PP-OCR model');
 assert(mobileAppSource.includes('validateNativeLocalModelPackAsync'), 'Mobile validates model files in the native runtime before activation');
 assert(mobileAppSource.includes(`const TABITOMO_BUNDLE_IDENTIFIER = '${expected.bundleIdentifier}'`), 'Mobile Device QA report uses expected bundle identifier constant');
@@ -258,8 +268,9 @@ assert(mobileAppSource.includes('buildSource: TABITOMO_BUILD_SOURCE'), 'Mobile D
 assert(mobileAppSource.includes("from 'expo-device'"), 'Mobile Device QA report imports expo-device metadata');
 assert(mobileAppSource.includes('isPhysicalDevice: Device.isDevice === true'), 'Mobile Device QA report includes physical-device metadata');
 assert(mobileAppSource.includes('isSimulator: Device.isDevice !== true'), 'Mobile Device QA report includes simulator metadata');
-assert(mobileAppSource.includes("settings.speechRecognition.provider === 'local'"), 'Mobile speech flow exposes the native on-device provider boundary');
-assert(mobileAppSource.includes('transcribeAudioFile(new File(recorder.uri), settings)'), 'Mobile cloud speech uses record-then-transcribe after recording stops');
+assert(mobileAppSource.includes('useVoiceInput({') && voiceSource.includes("speech.provider === 'local'"), 'Mobile speech flow exposes the native on-device provider boundary');
+assert(voiceSource.includes('await recorder.stop()') && /uri = await releaseFile\(session\);[\s\S]*await transcribeAudioFile\(file, settings, session.abort.signal\)/.test(voiceSource), 'Mobile cloud speech uses record-then-transcribe after recording stops');
+assert(voiceSource.includes('session.abort.abort()') && voiceSource.includes("state === 'background'") && voiceSource.includes('finally { removeRecording(uri); }'), 'Mobile cancels background voice work and releases the temporary recording');
 assert(webTranslationTool.includes("useState<LanguageCode>('zh')"), 'Web first-screen source language defaults to Chinese');
 assert(webTranslationTool.includes("useState<LanguageCode>('ja')"), 'Web first-screen target language defaults to Japanese');
 assert(coreLanguages.includes("DEFAULT_SOURCE_LANGUAGE: LanguageCode = 'zh'"), 'Shared default source language matches web');
@@ -334,6 +345,11 @@ await fileExists('scripts/ios-xcode-release.sh');
 await fileExists('scripts/sync-mobile-app-icon.mjs');
 await fileExists('scripts/provider-smoke.ts');
 await fileExists('scripts/ios-device-qa-report-check.mjs');
+await fileExists('apps/mobile/modules/tabitomo-travel/ios/TabitomoTravelModule.swift');
+await fileExists('apps/mobile/modules/tabitomo-travel/ios/TripMapView.swift');
+await fileExists('apps/mobile/src/offlineModels.json');
+await fileExists('scripts/travel-mobile-review.mjs');
+await fileExists('scripts/travel-mapkit-smoke.mjs');
 await fileExists('scripts/mobile-parity-audit.mjs');
 await fileExists('scripts/mobile-release-evidence.mjs');
 await fileExists('scripts/fixtures/ios-device-qa-report.sample.json');

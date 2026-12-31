@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { decryptConfig as webDecrypt, encryptConfig as webEncrypt, generateConfigQRCode } from '../../../src/utils/config/export';
 import {
   DASHSCOPE_ENDPOINT,
+  CONFIG_QR_MAX_BYTES,
+  parseConfigDocument,
   DEFAULT_SETTINGS,
   exportConfigPayload,
   importConfigPayload,
@@ -146,4 +149,60 @@ test('encrypted config import rejects bad passwords', async () => {
     () => importConfigPayload(payload, 'wrong-password'),
     /Invalid password or corrupted config/
   );
+});
+
+test('local settings recover valid fields and ignore malformed values and unknown keys', () => {
+  const normalized = normalizeSettings({
+    generalAI: { modelName: 3, endpoint: ['wrong'], apiKey: 42, extra: 'discard' },
+    translation: { outputMode: 'unsupported' }, apiKey: { wrong: true },
+    speechRecognition: { provider: 'local', localModelPath: false, enableRealtimeTranscription: 'false' },
+    imageOCR: { provider: 'qwen', modelName: 99 }, vlm: { useCustom: 'true', modelName: 42 },
+    inference: { mode: 'local', local: { modelName: 'Hy-MT3-4B' } }, unused: 'discard',
+  } as unknown as AISettings);
+  assert.deepEqual(normalized.generalAI, DEFAULT_SETTINGS.generalAI);
+  assert.equal(normalized.apiKey, '');
+  assert.equal(normalized.speechRecognition.provider, 'local');
+  assert.equal(normalized.speechRecognition.localModelPath, '');
+  assert.equal(normalized.speechRecognition.enableRealtimeTranscription, true);
+  assert.equal(normalized.imageOCR.modelName, 'qwen3.5-ocr');
+  assert.equal(normalized.vlm.useCustom, false);
+  assert.equal('unused' in normalized, false);
+  assert.equal(parseConfigDocument({ inference: { mode: 'local', local: { modelName: 'Hy-MT3-4B' } } }).translation.outputMode, 'plain');
+});
+
+test('import uses the same legacy migration and rejects malformed / newer documents on either client', async () => {
+  const legacy = { generalAI: { apiFormat: 'anthropic', modelName: 'demo' }, speechRecognition: { provider: 'local-whisper' } };
+  const migrated = parseConfigDocument(legacy);
+  assert.equal(migrated.speechRecognition.provider, 'local');
+  assert.equal(migrated.generalAI.apiFormat, 'anthropic');
+  for (const value of [null, 42, [], {}, { what: 'unknown' }, { version: 1 }, { _version: 2, ...legacy },
+    { version: 2, config: legacy }, { version: 1, config: { ...legacy, _version: 0 } },
+    { inference: { mode: 'other' } }, { generalAI: [] }, { generalAI: { apiKey: null } }]) {
+    assert.throws(() => parseConfigDocument(value), /settings/i);
+  }
+  const password = 'test-import';
+  const encrypted = await webEncrypt({ ...DEFAULT_SETTINGS, speechRecognition: { provider: 'local', localModelPath: 5 } } as unknown as AISettings, password);
+  await assert.rejects(webDecrypt(encrypted, password), /Invalid settings/);
+  await assert.rejects(importConfigPayload(encrypted, password), /Invalid settings/);
+  const payload = await exportConfigPayload(migrated, password);
+  assert.deepEqual(await webDecrypt('tabitomo-config:' + payload, password), migrated);
+});
+
+test('oversized level M configuration stays exportable as a file without a QR overflow', async () => {
+  const profile = { ...DEFAULT_SETTINGS, apiKey: 'k'.repeat(1200) };
+  const payload = await exportConfigPayload(profile, 'test');
+  assert.equal(CONFIG_QR_MAX_BYTES, 2331);
+  assert.ok(payload.length > CONFIG_QR_MAX_BYTES);
+  assert.equal((await importConfigPayload(payload, 'test')).apiKey, profile.apiKey);
+  await assert.rejects(generateConfigQRCode(profile, 'test'), /too large for QR/);
+});
+
+test('both exporters reject blank passwords without stripping significant whitespace', async () => {
+  for (const encrypt of [webEncrypt, exportConfigPayload]) {
+    await assert.rejects(encrypt(DEFAULT_SETTINGS, '  \t'), /password/i);
+  }
+  const password = ' two words ';
+  const payload = await webEncrypt(DEFAULT_SETTINGS, password);
+  assert.deepEqual(await importConfigPayload(payload, password), normalizeSettings(DEFAULT_SETTINGS));
+  await assert.rejects(importConfigPayload(payload, password.trim()), /password/i);
 });

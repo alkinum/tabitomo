@@ -8,6 +8,7 @@ const rootDir = path.resolve(scriptDir, '..');
 const sourcePath = path.join(rootDir, 'public/icon.png');
 const destinations = [
   path.join(rootDir, 'apps/mobile/assets/icon.png'),
+  path.join(rootDir, 'docs/app-store/assets/app-icon-1024.png'),
   path.join(rootDir, 'apps/mobile/ios/tabitomo/Images.xcassets/AppIcon.appiconset/App-Icon-1024x1024@1x.png'),
 ];
 const checkOnly = process.argv.includes('--check');
@@ -40,42 +41,39 @@ const expectedIcon = await sharp(extendedBackground)
   .png({ compressionLevel: 9, palette: false })
   .toBuffer();
 
-const expectedPixels = await sharp(expectedIcon).raw().toBuffer({ resolveWithObject: true });
-
-const matchesExpectedIcon = async (destination) => {
-  try {
-    await access(destination);
-  } catch {
-    return false;
-  }
-
-  const actualPixels = await sharp(await readFile(destination)).raw().toBuffer({ resolveWithObject: true });
-  return actualPixels.info.width === 1024
-    && actualPixels.info.height === 1024
-    && actualPixels.info.channels === 3
-    && actualPixels.data.equals(expectedPixels.data);
-};
+const buddySource = path.join(rootDir, 'artwork/buddy.png');
+const buddy = await sharp(buddySource).resize(320, 320).png({ compressionLevel: 9 }).toBuffer();
+const android = await sharp(buddySource).resize(616, 616).extend({
+  top: 204, bottom: 204, left: 204, right: 204, background: '#00000000',
+}).png({ compressionLevel: 9 }).toBuffer();
+const favicon = await sharp(expectedIcon).resize(64, 64).png().toBuffer();
+const files = [
+  ...destinations.map(destination => [destination, expectedIcon]),
+  [path.join(rootDir, 'public/icons/buddy.png'), buddy],
+  [path.join(rootDir, 'apps/mobile/assets/buddy.png'), buddy],
+  [path.join(rootDir, 'apps/mobile/assets/favicon.png'), favicon],
+  [path.join(rootDir, 'apps/mobile/assets/android-icon-foreground.png'), android],
+];
 
 if (checkOnly) {
   const mismatches = [];
-  for (const destination of destinations) {
-    if (!(await matchesExpectedIcon(destination))) {
-      mismatches.push(path.relative(rootDir, destination));
-    }
+  const pixels = buffer => sharp(buffer).raw().toBuffer({ resolveWithObject: true });
+  for (const [destination, expected] of files) {
+    try {
+      await access(destination);
+      const actual = await pixels(await readFile(destination));
+      const reference = await pixels(expected);
+      if (actual.info.width === reference.info.width && actual.info.height === reference.info.height
+        && actual.info.channels === reference.info.channels && actual.data.equals(reference.data)) continue;
+    } catch { /* Missing or invalid images are reported together. */ }
+    mismatches.push(path.relative(rootDir, destination));
   }
-
-  if (mismatches.length > 0) {
-    console.error(`Mobile app icon is out of sync with public/icon.png: ${mismatches.join(', ')}`);
-    console.error('Run pnpm icons:sync-mobile and regenerate the iOS project.');
+  if (mismatches.length) {
+    console.error('Run pnpm icons:sync-mobile to refresh ' + mismatches.join(', ') + '.');
     process.exit(1);
   }
-
-  console.log('Mobile and iOS app icons match the PWA artwork and contain no alpha channel.');
-  process.exit(0);
+  console.log('App, store, adaptive, Expo Web and Buddy images match the masters.');
+} else {
+  for (const [destination, expected] of files) await writeFile(destination, expected);
+  console.log('Synced app icons and Buddy artwork.');
 }
-
-for (const destination of destinations) {
-  await writeFile(destination, expectedIcon);
-}
-
-console.log('Synced the mobile and iOS app icons from public/icon.png.');

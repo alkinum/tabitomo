@@ -1,3 +1,4 @@
+import { reviewMobileTravel } from './travel-mobile-review.mjs';
 import { reviewTranslationModels } from './translation-model-mobile-smoke.mjs';
 import { reviewSetupLayout } from './setup-layout-review.mjs';
 import { createServer } from 'node:http';
@@ -18,6 +19,7 @@ const contentTypes = new Map([
   ['.json', 'application/json; charset=utf-8'],
   ['.ico', 'image/x-icon'],
   ['.png', 'image/png'],
+  ['.jpg', 'image/jpeg'],
   ['.svg', 'image/svg+xml'],
 ]);
 
@@ -189,9 +191,14 @@ try {
 
   browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  // Synthetic provider fixtures still go through the product consent UI.
-  page.on('dialog', (dialog) => dialog.message().startsWith('Send ') ? dialog.accept() : dialog.dismiss());
   const runtimeErrors = [];
+  page.on('dialog', dialog => {
+    if (/^(Send |Allow )/.test(dialog.message())) runtimeErrors.push('Unexpected request confirmation.');
+    void dialog.dismiss();
+  });
+  const reviewRoot = process.env.TABITOMO_REVIEW_DIR || path.join(rootDir, 'output');
+  const translator = () => page.getByRole('tab', { name: 'Translate', exact: true }).click();
+  const setup = () => page.getByRole('button', { name: 'Set up models', exact: true }).click();
   const expectedHTTPFailures = new Set();
   const providerRequests = [];
 
@@ -225,7 +232,7 @@ try {
     if (body?.stream) {
       const responseText = isImageRequest
         ? mockImageTranslation
-        : String(userContent).includes('Answer only')
+        : body.messages?.some(message => message.role === 'system' && message.content.includes('practical travel language assistant'))
         ? mockAnswer
         : mockExplanation;
 
@@ -307,18 +314,23 @@ try {
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'networkidle' });
 
-  await page.getByText('tabitomo').first().waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'New trip' }).waitFor({ state: 'visible' });
+  await reviewMobileTravel(page, path.join(reviewRoot, 'travel'));
+  await translator();
+  await setup();
   await page.getByText('Set up tabitomo').waitFor({ state: 'visible' });
-  await reviewSetupLayout(page, { mobile: true, screenshots: path.join(rootDir, 'output/landing-review/expo') });
+  await reviewSetupLayout(page, { mobile: true, screenshots: path.join(reviewRoot, 'landing-review/expo') });
   await page.getByText('Import config').click();
   await page.getByText('Import encrypted config').waitFor({ state: 'visible' });
   await page.getByPlaceholder('Required for import').fill(importPassword);
   await page.getByPlaceholder('Encrypted .ttconfig payload').fill(encryptedConfigPayload);
   await page.getByRole('button', { name: 'Import pasted payload' }).click();
   await page.getByTestId('setup-header').waitFor({ state: 'detached' });
+  await translator();
   await page.getByText('Source').waitFor({ state: 'visible' });
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByTestId('setup-header').waitFor({ state: 'detached' });
+  await translator();
   await page.getByText('Source').waitFor({ state: 'visible' });
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -341,12 +353,14 @@ try {
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'networkidle' });
 
-  await page.getByText('tabitomo').first().waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'New trip' }).waitFor({ state: 'visible' });
+  await translator();
+  await setup();
   await page.getByText('Set up tabitomo').waitFor({ state: 'visible' });
-  await page.getByText('Connect AI').waitFor({ state: 'visible' });
+  await page.getByTestId('setup-scroll').getByText('Connect AI').waitFor({ state: 'visible' });
   await page.getByText('Import config').waitFor({ state: 'visible' });
 
-  await page.getByText('Connect AI').click();
+  await page.getByTestId('setup-scroll').getByText('Connect AI').click();
   await page.getByText('Connect a model', { exact: true }).waitFor({ state: 'visible' });
   if (await page.getByText('OpenAI Chat', { exact: true }).count()) throw new Error('Legacy protocol picker remains.');
   await page.getByPlaceholder('https://api.openai.com/v1').waitFor({ state: 'visible' });
@@ -361,6 +375,7 @@ try {
 
   await page.getByText('Set up later').click();
   await page.getByTestId('setup-header').waitFor({ state: 'detached' });
+  await translator();
   await page.getByText('Source').waitFor({ state: 'visible' });
   await page.getByText('Translation', { exact: true }).waitFor({ state: 'visible' });
 
@@ -375,6 +390,17 @@ try {
   await page.getByRole('tab', { name: 'Q&A text mode' }).click();
   await page.getByRole('button', { name: 'Open Settings', exact: true }).waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Answer', exact: true }).waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Open in Guide', exact: true }).click();
+  const guideDraft = page.getByLabel('Ask your guide', { exact: true });
+  if (await guideDraft.inputValue() !== 'Where is the station?') throw new Error('The Q&A draft did not reach Guide.');
+  await guideDraft.fill('Keep my draft');
+  await translator();
+  await page.getByRole('button', { name: 'Open in Guide', exact: true }).click();
+  await page.getByText('Finish or clear your draft in Guide first.').waitFor({ state: 'visible' });
+  await page.getByRole('tab', { name: 'Guide', exact: true }).click();
+  if (await guideDraft.inputValue() !== 'Keep my draft') throw new Error('The previous Guide draft was lost.');
+  await guideDraft.clear();
+  await translator();
 
   await page.getByRole('tab', { name: 'Translate text mode' }).click();
   await page.getByRole('button', { name: 'Open Settings', exact: true }).waitFor({ state: 'visible' });
@@ -410,7 +436,17 @@ try {
   await page.getByPlaceholder('sk-...').fill('sk-tabitomo-smoke');
 
   await page.getByRole('tab', { name: 'Speech settings' }).click();
-  await page.getByRole('button', { name: 'Native' }).waitFor({ state: 'visible' });
+  const nativeSpeech = page.getByRole('button', { name: 'Native', exact: true });
+  await nativeSpeech.waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Local', exact: true }).click();
+  const whisperLanguage = page.getByRole('textbox', { name: 'Whisper language', exact: true });
+  await whisperLanguage.clear();
+  if (await whisperLanguage.inputValue()) throw new Error('Whisper did not let the user clear the language.');
+  await whisperLanguage.fill('unsupported');
+  await page.getByText(/Unknown language code/).waitFor({ state: 'visible' });
+  await whisperLanguage.fill('en-US');
+  await page.getByText('Whisper will use “en”.').waitFor({ state: 'visible' });
+  await nativeSpeech.click();
 
   await page.getByRole('tab', { name: 'Image settings' }).click();
   await page.getByText('Image OCR', { exact: true }).waitFor({ state: 'visible' });
@@ -427,8 +463,8 @@ try {
 
   await page.getByRole('tab', { name: 'Offline settings' }).click();
   await page.getByText('Local models', { exact: true }).waitFor({ state: 'visible' });
-  await page.getByText('Downloaded models', { exact: true }).waitFor({ state: 'visible' });
-  await page.getByText(/0 downloaded.*0 runtime-ready.*0 B/).waitFor({ state: 'visible' });
+  await page.getByText('Installed models', { exact: true }).waitFor({ state: 'visible' });
+  await page.getByText(/0 installed.*0 runtime-ready.*0 B/).waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Download Whisper Base' }).waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Download SenseVoice Small' }).waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Download PP-OCR v6 Small' }).waitFor({ state: 'visible' });
@@ -442,6 +478,7 @@ try {
   await page.getByText('Settings saved securely on this device.').waitFor({ state: 'visible' });
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByTestId('setup-header').waitFor({ state: 'detached' });
+  await translator();
   await page.getByText('Source').waitFor({ state: 'visible' });
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -473,10 +510,20 @@ try {
   await page.getByPlaceholder('Model ID', { exact: true }).fill('changed-model');
   await page.getByPlaceholder('sk-...').fill('sk-changed');
   await page.getByRole('tab', { name: 'Data settings' }).click();
-  await page.getByLabel('Encrypted config payload').fill(exportedSettingsPayload);
-  await page.getByRole('button', { name: 'Import pasted payload' }).click();
+  if (await page.getByText('Scan this from web or another device.').count()) {
+    throw new Error('Editing provider settings left a stale configuration QR on screen.');
+  }
+  const selectSettingsFile = async text => {
+    const picker = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Import file', exact: true }).click();
+    await (await picker).setFiles({ name: 'settings.ttconfig', mimeType: 'text/plain', buffer: Buffer.from(text) });
+  };
+  await selectSettingsFile('');
+  await page.getByText('The selected config file is empty.').waitFor({ state: 'visible' });
+  await selectSettingsFile(exportedSettingsPayload);
   await page.getByPlaceholder('https://api.openai.com/v1').waitFor({ state: 'detached' });
   await page.reload({ waitUntil: 'networkidle' });
+  await translator();
   await page.getByText('Source').waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByPlaceholder('https://api.openai.com/v1').waitFor({ state: 'visible' });
@@ -567,7 +614,7 @@ try {
   if (!providerRequests.some((request) => request.model === 'custom-vision')) throw new Error('Custom OCR did not use the selected model.');
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
 
-  const screenshots = path.join(rootDir, 'output/playwright');
+  const screenshots = path.join(reviewRoot, 'playwright');
   const reviewErrorStart = runtimeErrors.length;
   await reviewMobileInteractions(page, { endpoint: mockProviderEndpoint, imagePath: smokeImagePath });
   // Chromium logs our deliberate HTTP 503 recovery fixture as a resource error.
@@ -599,6 +646,7 @@ try {
   }
   await page.getByRole('button', { name: 'Save settings' }).click();
   await page.reload({ waitUntil: 'networkidle' });
+  await translator();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('tab', { name: 'Image settings' }).click();
   if (await page.getByLabel('Jina API key', { exact: true }).inputValue() !== 'jina-smoke-key') throw new Error('Jina settings did not persist.');
@@ -707,6 +755,7 @@ try {
   await page.screenshot({ path: path.join(screenshots, 'expo-connection-320.png'), fullPage: true });
   await page.getByRole('button', { name: 'Save settings' }).click();
   await page.reload({ waitUntil: 'networkidle' });
+  await translator();
   let chatCalls = 0;
   let responsesCalls = 0;
   expectedHTTPFailures.add('https://openrouter.ai/api/v1/chat/completions');
@@ -730,8 +779,14 @@ try {
   await page.getByRole('button', { name: 'Choose AI provider', exact: true }).click();
   await page.screenshot({ path: path.join(screenshots, 'expo-providers-320-light.png'), fullPage: true });
   await page.getByRole('button', { name: 'Local server', exact: true }).click();
-  await page.getByRole('button', { name: 'Local server', exact: true }).waitFor({ state: 'detached' });
+  if (await page.getByLabel('API key (optional)', { exact: true }).inputValue()) throw new Error('Local profile inherited a remote key.');
+  await page.getByRole('button', { name: 'Choose AI provider', exact: true }).click();
+  await page.getByRole('button', { name: 'Ollama', exact: true }).click();
   if (await page.getByRole('button', { name: 'Choose AI provider', exact: true }).getAttribute('aria-expanded') !== 'false') throw new Error('Provider picker did not close after selection.');
+  await page.getByRole('button', { name: 'Remote', exact: true }).click();
+  if (await page.getByPlaceholder('sk-...').inputValue() !== 'mock-direct-key') throw new Error('Saved remote key lost on profile switch.');
+  await page.getByRole('button', { name: 'Choose AI provider', exact: true }).click();
+  await page.getByRole('button', { name: 'DeepSeek', exact: true }).click();
   if (await page.getByPlaceholder('sk-...').inputValue()) throw new Error('Provider switch retained credentials.');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 
@@ -745,8 +800,8 @@ try {
 } catch (error) {
   const page = browser?.contexts()[0]?.pages()[0];
   if (page) {
-    await mkdir(path.join(rootDir, 'output/mobile-review'), { recursive: true });
-    await page.screenshot({ path: path.join(rootDir, 'output/mobile-review/smoke-failure.png') }).catch(() => {});
+    await mkdir(path.join(process.env.TABITOMO_REVIEW_DIR || path.join(rootDir, 'output'), 'mobile-review'), { recursive: true });
+    await page.screenshot({ path: path.join(process.env.TABITOMO_REVIEW_DIR || path.join(rootDir, 'output'), 'mobile-review/smoke-failure.png') }).catch(() => {});
   }
   throw error;
 } finally {

@@ -16,10 +16,22 @@ public final class TabitomoNativeCloudKitModule: Module {
   // isolated from the conditional-write/deletion protocol before first deploy.
   private let settingsRecordID = CKRecord.ID(recordName: "settings-v2")
   private let settingsRecordType = "TabitomoSettings"
+  private let journalRecordID = CKRecord.ID(recordName: "journeys-v1")
+  private let journalRecordType = "TabitomoJournal"
+  private let assetLimit = 32 * 1024 * 1024
+  // A terminated upload cannot run its completion handler. Clear only the
+  // app's staging directory, once per process, before starting new uploads.
+  private static let stagingDirectory: URL = {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("TabitomoJournalUploads", isDirectory: true)
+    try? FileManager.default.removeItem(at: directory)
+    return directory
+  }()
   private var database: CKDatabase { container.privateCloudDatabase }
 
   public func definition() -> ModuleDefinition {
     Name("TabitomoNativeCloudKit")
+    OnCreate { _ = TabitomoNativeCloudKitModule.stagingDirectory }
 
     AsyncFunction("getAccountStatusAsync") { (promise: Promise) in
       guard self.supportsCloudKit else { promise.resolve("could-not-determine"); return }
@@ -44,38 +56,95 @@ public final class TabitomoNativeCloudKitModule: Module {
     }
 
     AsyncFunction("loadSettingsAsync") { (expectedAccount: String, promise: Promise) in
+      self.load(self.settingsRecordID, account: expectedAccount, promise: promise)
+    }
+
+    AsyncFunction("saveSettingsAsync") { (payload: String, updatedAt: Double, expectedChangeTag: String?, expectedAccount: String, promise: Promise) in
+      self.save(self.settingsRecordID, payload, updatedAt, expectedChangeTag, expectedAccount, promise)
+    }
+
+    // Foreground refresh checks the tag without downloading the whole journal.
+    AsyncFunction("journalChangeTagAsync") { (expectedAccount: String, promise: Promise) in
       guard self.requireCloudKit(promise) else { return }
       self.withConfirmedAccount(expectedAccount, promise: promise) {
-        self.fetchRecord { record, error in
+        self.fetchRecord(self.journalRecordID, readAsset: false) { record, _, error in
           if let error { self.reject(error, promise: promise); return }
           self.withConfirmedAccount(expectedAccount, promise: promise) {
-            self.trace(record == nil ? "load: empty" : "load: record")
-            promise.resolve(record.map { self.snapshot($0) })
+            promise.resolve(record?.recordChangeTag)
           }
         }
       }
     }
 
-    AsyncFunction("saveSettingsAsync") { (payload: String, updatedAt: Double, expectedChangeTag: String?, expectedAccount: String, promise: Promise) in
-      guard self.requireCloudKit(promise) else { return }
-      guard updatedAt.isFinite && updatedAt >= 0 else {
-        promise.reject("ERR_CLOUDKIT_INVALID_TIMESTAMP", "Invalid settings timestamp.")
-        return
+    AsyncFunction("loadJournalAsync") { (expectedAccount: String, promise: Promise) in
+      self.load(self.journalRecordID, account: expectedAccount, promise: promise)
+    }
+
+    AsyncFunction("saveJournalAsync") { (payload: String, updatedAt: Double, expectedChangeTag: String?, expectedAccount: String, promise: Promise) in
+      self.save(self.journalRecordID, payload, updatedAt, expectedChangeTag, expectedAccount, promise)
+    }
+    // Each deletion conditionally replaces the record with a data-free marker.
+    // Physically removing the record would let offline copies revive it.
+  }
+
+  private func load(_ id: CKRecord.ID, account expectedAccount: String, promise: Promise) {
+    guard requireCloudKit(promise) else { return }
+    withConfirmedAccount(expectedAccount, promise: promise) {
+      self.fetchRecord(id, readAsset: id == self.journalRecordID) { record, contents, error in
+        if let error { self.reject(error, promise: promise); return }
+        self.withConfirmedAccount(expectedAccount, promise: promise) {
+          self.trace(record == nil ? "load: empty" : "load: record")
+          promise.resolve(record.map { self.snapshot($0, payload: contents) })
+        }
       }
-      self.withConfirmedAccount(expectedAccount, promise: promise) {
-        self.fetchRecord { existing, error in
-          if let error { self.reject(error, promise: promise); return }
+    }
+  }
+
+  private func save(_ id: CKRecord.ID, _ payload: String, _ updatedAt: Double,
+                    _ expectedChangeTag: String?, _ expectedAccount: String, _ promise: Promise) {
+    guard requireCloudKit(promise) else { return }
+    let journal = id == journalRecordID
+    if journal && payload.utf8.count > assetLimit {
+      promise.reject("ERR_CLOUDKIT_SIZE", "The travel file exceeds the sync limit.")
+      return
+    }
+    guard updatedAt.isFinite && updatedAt >= 0 else {
+      promise.reject("ERR_CLOUDKIT_INVALID", "Invalid iCloud document or timestamp.")
+      return
+    }
+    withConfirmedAccount(expectedAccount, promise: promise) {
+      self.fetchRecord(id, readAsset: false) { existing, _, error in
+        if let error { self.reject(error, promise: promise); return }
+        self.withConfirmedAccount(expectedAccount, promise: promise) {
           guard existing?.recordChangeTag == expectedChangeTag else {
-            self.resolveConflict(existing, promise: promise)
+            self.resolveConflict(journal ? nil : existing, promise: promise)
             return
           }
-          let record = existing ?? CKRecord(recordType: self.settingsRecordType, recordID: self.settingsRecordID)
-          record.encryptedValues["payload"] = payload as NSString
+          let type = journal ? self.journalRecordType : self.settingsRecordType
+          let record = existing ?? CKRecord(recordType: type, recordID: id)
+          let upload: URL?
+          if journal {
+            let directory = TabitomoNativeCloudKitModule.stagingDirectory
+            let file = directory.appendingPathComponent(UUID().uuidString)
+            do {
+              try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+              try Data(payload.utf8).write(to: file, options: [.atomic, .completeFileProtection])
+              record["contents"] = CKAsset(fileURL: file)
+              upload = file
+            } catch {
+              try? FileManager.default.removeItem(at: file)
+              promise.reject("ERR_CLOUDKIT_STAGING", "Could not prepare the protected travel file.")
+              return
+            }
+          } else {
+            record.encryptedValues["payload"] = payload as NSString
+            upload = nil
+          }
           record["updatedAt"] = NSNumber(value: updatedAt)
           let operation = CKModifyRecordsOperation(recordsToSave: [record], recordIDsToDelete: nil)
           operation.savePolicy = .ifServerRecordUnchanged
           operation.configuration.timeoutIntervalForRequest = 15
-          operation.configuration.timeoutIntervalForResource = 30
+          operation.configuration.timeoutIntervalForResource = journal ? 90 : 30
           var savedRecord: CKRecord?
           var recordSaveError: Error?
           operation.perRecordSaveBlock = { _, result in
@@ -85,6 +154,7 @@ public final class TabitomoNativeCloudKitModule: Module {
             }
           }
           operation.modifyRecordsResultBlock = { result in
+            defer { if let upload { try? FileManager.default.removeItem(at: upload) } }
             let operationError: Error?
             switch result {
             case .success: operationError = nil
@@ -93,28 +163,28 @@ public final class TabitomoNativeCloudKitModule: Module {
             if let error = recordSaveError ?? operationError {
               let cloudError = self.recordError(error)
               if cloudError?.code == .serverRecordChanged || cloudError?.code == .unknownItem {
+                // A server conflict does not include a usable CKAsset URL. Refetch.
                 let server = cloudError?.userInfo[CKRecordChangedErrorServerRecordKey] as? CKRecord
-                self.resolveConflict(server, promise: promise)
+                self.withConfirmedAccount(expectedAccount, promise: promise) {
+                  self.resolveConflict(journal ? nil : server, promise: promise)
+                }
               } else { self.reject(error, promise: promise) }
               return
             }
-            guard let savedRecord else {
-              promise.reject("ERR_CLOUDKIT_SAVE_FAILED", "iCloud returned no saved settings record.")
+            guard let savedRecord, savedRecord.recordChangeTag != nil else {
+              promise.reject("ERR_CLOUDKIT_SAVE_FAILED", "iCloud returned no saved record.")
               return
             }
             self.withConfirmedAccount(expectedAccount, promise: promise) {
               self.trace("save: confirmed")
-              promise.resolve(["status": "saved", "snapshot": self.snapshot(savedRecord)] as [String: Any])
+              let snapshot = self.snapshot(savedRecord, payload: journal ? payload : nil)
+              promise.resolve(["status": "saved", "snapshot": snapshot] as [String: Any])
             }
           }
-          self.withConfirmedAccount(expectedAccount, promise: promise) {
-            self.database.add(operation)
-          }
+          self.database.add(operation)
         }
       }
     }
-    // Deletion conditionally writes a credential-free encrypted tombstone.
-    // Physically removing the record would let offline copies revive it.
   }
 
   // JS pins the identity for the complete merge. Revalidate inside the native
@@ -123,22 +193,44 @@ public final class TabitomoNativeCloudKitModule: Module {
     container.fetchUserRecordID { recordID, error in
       if let error { self.reject(error, promise: promise); return }
       guard recordID?.recordName == expected else {
-        promise.reject("ERR_CLOUDKIT_ACCOUNT_CHANGED", "Your iCloud account changed during sync. Local settings were kept.")
+        promise.reject("ERR_CLOUDKIT_ACCOUNT_CHANGED", "Your iCloud account changed during sync. Local data was kept.")
         return
       }
       perform()
     }
   }
 
-  private func fetchRecord(completion: @escaping (CKRecord?, Error?) -> Void) {
-    let operation = CKFetchRecordsOperation(recordIDs: [settingsRecordID])
+  // CKAsset URLs are temporary. Read in the callback, and distinguish a
+  // missing record from a damaged or incomplete asset. Never treat the latter
+  // as permission to create a replacement.
+  private func fetchRecord(_ id: CKRecord.ID, readAsset: Bool,
+                           completion: @escaping (CKRecord?, String?, Error?) -> Void) {
+    let operation = CKFetchRecordsOperation(recordIDs: [id])
+    let journal = id == journalRecordID
+    if journal && !readAsset { operation.desiredKeys = ["updatedAt"] }
     operation.configuration.timeoutIntervalForRequest = 15
-    operation.configuration.timeoutIntervalForResource = 30
+    operation.configuration.timeoutIntervalForResource = readAsset ? 90 : 30
     var fetched: CKRecord?
+    var contents: String?
     var fetchError: Error?
     operation.perRecordResultBlock = { _, result in
       switch result {
-      case .success(let record): fetched = record
+      case .success(let record):
+        guard record.recordType == (journal ? self.journalRecordType : self.settingsRecordType),
+              record.recordChangeTag != nil else { fetchError = CocoaError(.fileReadCorruptFile); return }
+        if readAsset {
+          guard let file = (record["contents"] as? CKAsset)?.fileURL,
+                let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                size > 0, size <= self.assetLimit,
+                let data = try? Data(contentsOf: file, options: .mappedIfSafe),
+                data.count <= self.assetLimit,
+                let payload = String(data: data, encoding: .utf8) else {
+            fetchError = CocoaError(.fileReadCorruptFile)
+            return
+          }
+          contents = payload
+        }
+        fetched = record
       case .failure(let error): fetchError = error
       }
     }
@@ -149,9 +241,11 @@ public final class TabitomoNativeCloudKitModule: Module {
       case .failure(let error): operationError = error
       }
       if let error = fetchError ?? operationError {
-        if self.recordError(error)?.code == .unknownItem { completion(nil, nil) }
-        else { completion(nil, error) }
-      } else { completion(fetched, nil) }
+        if self.recordError(error)?.code == .unknownItem { completion(nil, nil, nil) }
+        else { completion(nil, nil, error) }
+      } else if let fetched {
+        completion(fetched, contents, nil)
+      } else { completion(nil, nil, CocoaError(.fileReadUnknown)) }
     }
     database.add(operation)
   }
@@ -167,7 +261,7 @@ public final class TabitomoNativeCloudKitModule: Module {
   private func recordError(_ error: Error) -> CKError? {
     guard let cloudError = error as? CKError else { return nil }
     if cloudError.code == .partialFailure,
-       let nested = cloudError.partialErrorsByItemID?[settingsRecordID] {
+       let nested = cloudError.partialErrorsByItemID?[settingsRecordID] ?? cloudError.partialErrorsByItemID?[journalRecordID] {
       return nested as? CKError
     }
     return cloudError
@@ -183,14 +277,22 @@ public final class TabitomoNativeCloudKitModule: Module {
 
   private func reject(_ error: Error, promise: Promise) {
     trace("error code: \(recordError(error)?.code.rawValue ?? -1)")
+    if (error as? CocoaError)?.code == .fileReadCorruptFile {
+      promise.reject("ERR_CLOUDKIT_CORRUPT", "Could not read the iCloud record.")
+      return
+    }
     switch recordError(error)?.code {
     case .networkFailure, .networkUnavailable, .serviceUnavailable, .requestRateLimited, .zoneBusy:
-      promise.reject("ERR_CLOUDKIT_RETRYABLE", "iCloud is temporarily unavailable. Local settings were kept.")
+      promise.reject("ERR_CLOUDKIT_RETRYABLE", "iCloud is temporarily unavailable. Local data was kept.")
     case .notAuthenticated:
-      promise.reject("ERR_CLOUDKIT_ACCOUNT", "Sign in to iCloud to sync settings.")
+      promise.reject("ERR_CLOUDKIT_ACCOUNT", "Sign in to iCloud to sync.")
+    case .quotaExceeded:
+      promise.reject("ERR_CLOUDKIT_QUOTA", "There is not enough iCloud storage.")
+    case .permissionFailure, .missingEntitlement, .badContainer, .badDatabase:
+      promise.reject("ERR_CLOUDKIT_ACCESS", "This app could not access the iCloud database.")
     default:
       // Never expose server descriptions, record payloads or CKError.userInfo.
-      promise.reject("ERR_CLOUDKIT_REQUEST_FAILED", "iCloud could not complete the request. Local settings were kept.")
+      promise.reject("ERR_CLOUDKIT_REQUEST_FAILED", "iCloud could not complete the request. Local data was kept.")
     }
   }
 
@@ -201,9 +303,9 @@ public final class TabitomoNativeCloudKitModule: Module {
     promise.resolve(["status": "conflict", "snapshot": value] as [String: Any])
   }
 
-  private func snapshot(_ record: CKRecord) -> [String: Any] {
+  private func snapshot(_ record: CKRecord, payload: String? = nil) -> [String: Any] {
     [
-      "payload": record.encryptedValues["payload"] as? String ?? record["payload"] as? String ?? "",
+      "payload": payload ?? (record.encryptedValues["payload"] as? String) ?? (record["payload"] as? String) ?? "",
       "updatedAt": (record["updatedAt"] as? NSNumber)?.doubleValue ?? 0,
       "changeTag": record.recordChangeTag ?? ""
     ]

@@ -1,56 +1,7 @@
-/**
- * Config Migration System
- * Handles upgrading config from older versions to the current schema
- */
+import { CURRENT_SCHEMA_VERSION, type AIConfigV1 } from './configSchema';
+import { parseStoredSettings } from './settings';
 
-import { AIConfigV1, CURRENT_SCHEMA_VERSION } from './configSchema';
-import { normalizeSpeechRecognitionProvider } from '../../../packages/tabitomo-core/src/settings';
-
-/**
- * Unknown record type for untyped data
- */
 type UnknownRecord = Record<string, unknown>;
-
-type LocalAsrEngine = 'whisper' | 'sensevoice';
-type LocalVadMode = 'silero' | 'energy' | 'off';
-type SenseVoiceLanguage = 'auto' | 'zh' | 'en' | 'ja' | 'ko' | 'yue';
-type WhisperTask = 'transcribe' | 'translate';
-
-const normalizeEnum = <T extends string>(value: unknown, values: readonly T[], fallback: T): T => (
-  values.includes(value as T) ? value as T : fallback
-);
-
-const normalizeSpeechRecognitionConfig = (speechRecognition: unknown): AIConfigV1['speechRecognition'] => {
-  const oldSpeechRecognition = (speechRecognition as UnknownRecord | undefined) || {};
-
-  return {
-    provider: normalizeSpeechRecognitionProvider(oldSpeechRecognition.provider),
-    endpoint: (oldSpeechRecognition.endpoint as string | undefined) || '',
-    modelName: (oldSpeechRecognition.modelName as string | undefined) || '',
-    enableRealtimeTranscription: (oldSpeechRecognition.enableRealtimeTranscription as boolean | undefined) ?? true,
-    localEngine: normalizeEnum<LocalAsrEngine>(oldSpeechRecognition.localEngine, ['whisper', 'sensevoice'], 'whisper'),
-    localModelPath: (oldSpeechRecognition.localModelPath as string | undefined) || '',
-    localAssetBaseUrl: (oldSpeechRecognition.localAssetBaseUrl as string | undefined) || '',
-    vadMode: normalizeEnum<LocalVadMode>(oldSpeechRecognition.vadMode, ['silero', 'energy', 'off'], 'silero'),
-    senseVoiceLanguage: normalizeEnum<SenseVoiceLanguage>(oldSpeechRecognition.senseVoiceLanguage, ['auto', 'zh', 'en', 'ja', 'ko', 'yue'], 'auto'),
-    senseVoiceUseItn: (oldSpeechRecognition.senseVoiceUseItn as boolean | undefined) ?? true,
-    whisperLanguage: (oldSpeechRecognition.whisperLanguage as string | undefined) || 'auto',
-    whisperTask: normalizeEnum<WhisperTask>(oldSpeechRecognition.whisperTask, ['transcribe', 'translate'], 'transcribe'),
-    whisperModel: (oldSpeechRecognition.whisperModel as 'tiny' | 'base' | 'small' | undefined) || 'base',
-    whisperModelDownloaded: (oldSpeechRecognition.whisperModelDownloaded as boolean | undefined) ?? false,
-    ...(oldSpeechRecognition.apiKey !== undefined && { apiKey: oldSpeechRecognition.apiKey as string }),
-  };
-};
-
-const normalizeCurrentConfig = (config: UnknownRecord): AIConfigV1 => ({
-  ...(config as AIConfigV1),
-  _version: CURRENT_SCHEMA_VERSION,
-  speechRecognition: normalizeSpeechRecognitionConfig(config.speechRecognition),
-  imageOCR: {
-    ...((config.imageOCR as AIConfigV1['imageOCR'] | undefined) || {}),
-    localModel: 'ppocr-v6-small',
-  } as AIConfigV1['imageOCR'],
-});
 
 /**
  * Migration function type
@@ -76,94 +27,10 @@ const migrateV0ToV1: Migration<UnknownRecord, AIConfigV1> = {
   fromVersion: 0,
   toVersion: 1,
   description: 'Initial versioning - adds _version field and ensures all required fields exist',
-  migrate: (oldConfig: UnknownRecord): AIConfigV1 => {
-    const oldGeneralAI = (oldConfig.generalAI as UnknownRecord | undefined) || {};
-    const oldTranslation = (oldConfig.translation as UnknownRecord | undefined) || {};
-    const oldImageOCR = (oldConfig.imageOCR as UnknownRecord | undefined) || {};
-    const oldVlm = (oldConfig.vlm as UnknownRecord | undefined) || {};
-
-    return {
-      ...oldConfig,
-      _version: 1,
-      // Ensure generalAI exists
-      generalAI: {
-        apiKey: (oldGeneralAI.apiKey as string | undefined) || '',
-        endpoint: (oldGeneralAI.endpoint as string | undefined) || '',
-        modelName: (oldGeneralAI.modelName as string | undefined) || '',
-      },
-      // Ensure translation exists with defaults
-      translation: {
-        outputMode: (oldTranslation.outputMode as 'plain' | 'structured' | undefined) || 'structured',
-      },
-      // Ensure speechRecognition exists with defaults
-      speechRecognition: normalizeSpeechRecognitionConfig(oldConfig.speechRecognition),
-      // Ensure imageOCR exists with defaults
-      imageOCR: {
-        provider: (oldImageOCR.provider as 'local-ppocr' | 'qwen' | 'jina' | 'custom' | undefined) || 'local-ppocr',
-        useGeneralAI: (oldImageOCR.useGeneralAI as boolean | undefined) ?? false,
-        localModel: 'ppocr-v6-small',
-        apiKey: (oldImageOCR.apiKey as string | undefined) || '',
-        endpoint: (oldImageOCR.endpoint as string | undefined) || '',
-        modelName: (oldImageOCR.modelName as string | undefined) || (oldImageOCR.provider === 'qwen' ? 'qwen3.5-ocr' : ''),
-      },
-      // Ensure vlm exists with defaults
-      vlm: {
-        useGeneralAI: (oldVlm.useGeneralAI as boolean | undefined) ?? true,
-        useCustom: (oldVlm.useCustom as boolean | undefined) ?? false,
-        enableThinking: (oldVlm.enableThinking as boolean | undefined) ?? false,
-        ...(oldVlm.apiKey !== undefined && { apiKey: oldVlm.apiKey as string }),
-        ...(oldVlm.endpoint !== undefined && { endpoint: oldVlm.endpoint as string }),
-        ...(oldVlm.modelName !== undefined && { modelName: oldVlm.modelName as string }),
-      },
-      // Preserve legacy fields
-      provider: (oldConfig.provider as 'openai' | 'custom' | undefined) || 'openai',
-      endpoint: (oldConfig.endpoint as string | undefined) || '',
-      modelName: (oldConfig.modelName as string | undefined) || '',
-      apiKey: (oldConfig.apiKey as string | undefined) || '',
-    };
-  },
+  migrate: oldConfig => ({ ...parseStoredSettings(oldConfig), _version: CURRENT_SCHEMA_VERSION }),
 };
 
-/**
- * Example migration for future schema changes
- * This shows how to add new migrations when you update the schema
- */
-/*
-const migrateV1ToV2: Migration<AIConfigV1, AIConfigV2> = {
-  fromVersion: 1,
-  toVersion: 2,
-  description: 'Add new feature X config',
-  migrate: (oldConfig: AIConfigV1): AIConfigV2 => {
-    return {
-      ...oldConfig,
-      _version: 2,
-      // Add new fields with defaults
-      newFeature: {
-        enabled: false,
-        option: 'default',
-      },
-      // Transform existing fields if needed
-      speechRecognition: {
-        ...oldConfig.speechRecognition,
-        // Add new speech recognition options
-        newOption: 'value',
-      },
-    };
-  },
-};
-*/
-
-/**
- * Registry of all migrations, ordered by version
- * Add new migrations here when creating new schema versions
- */
-export const MIGRATIONS: Migration[] = [
-  migrateV0ToV1,
-  // Future migrations go here:
-  // migrateV1ToV2,
-  // migrateV2ToV3,
-  // etc.
-];
+const MIGRATIONS = [migrateV0ToV1];
 
 /**
  * Get the version of a config object
@@ -184,7 +51,7 @@ export function migrateConfig(config: UnknownRecord): AIConfigV1 {
 
   // If already at current version, return as-is
   if (currentVersion === CURRENT_SCHEMA_VERSION) {
-    return normalizeCurrentConfig(migratedConfig);
+    return { ...parseStoredSettings(migratedConfig), _version: CURRENT_SCHEMA_VERSION };
   }
 
   // If version is higher than current, this is from a newer version
@@ -206,12 +73,11 @@ export function migrateConfig(config: UnknownRecord): AIConfigV1 {
       );
     }
 
-    console.log(`Migrating config: ${migration.description}`);
-    migratedConfig = migration.migrate(migratedConfig);
+    migratedConfig = { ...migration.migrate(migratedConfig) };
     currentVersion = migration.toVersion;
   }
 
-  return normalizeCurrentConfig(migratedConfig);
+  return { ...parseStoredSettings(migratedConfig), _version: CURRENT_SCHEMA_VERSION };
 }
 
 /**

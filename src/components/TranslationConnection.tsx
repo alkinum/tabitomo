@@ -12,7 +12,7 @@ export function TranslationConnection({ settings, onChange }: { settings: AISett
     <AIConnection purpose="translation" value={connection} onChange={value => onChange(updateTranslationConnection(settings, value))}>
       <div className="translation-connection-field">
         <label htmlFor="translation-endpoint">Endpoint</label>
-        <input id="translation-endpoint" value={connection.endpoint} onChange={e => update({ endpoint: e.target.value })} placeholder="https://api.example.com/v1" autoCapitalize="none" autoCorrect="off" />
+        <input id="translation-endpoint" value={connection.endpoint} onChange={e => update({ endpoint: e.target.value, apiKey: '' })} placeholder="https://api.example.com/v1" autoCapitalize="none" autoCorrect="off" />
       </div>
       <div className="translation-connection-field">
         <label htmlFor="translation-key">API key</label>
@@ -23,6 +23,7 @@ export function TranslationConnection({ settings, onChange }: { settings: AISett
         <input id="translation-model" value={connection.modelName} onChange={e => update({ modelName: e.target.value })} placeholder="Model ID" autoCapitalize="none" autoCorrect="off" />
       </div>
     </AIConnection>
+    <p className="connection-message">For a dedicated model, try Hy-MT3 or TranslateGemma on a compatible server. Select its exact model ID. Specialized prompts are applied automatically.</p>
     <button type="button" className="ocr-settings-link" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>{advanced ? 'Fewer options' : 'More options'}</button>
     {advanced && <div className="space-y-2">
       <span className="text-sm font-medium">Output</span>

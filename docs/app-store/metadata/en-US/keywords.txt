@@ -1,1 +1,1 @@
-language,travel,translate,photo,voice,OCR,Japanese,Chinese,Korean,English,phrase,reading
+planner,trip,route,transit,guide,language,translator,voice,photo,Japanese,phrasebook,OCR

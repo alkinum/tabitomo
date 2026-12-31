@@ -1,6 +1,11 @@
 {
-  "noticeGroups": 336,
+  "noticeGroups": 366,
   "resolvedFromPinnedUpstream": [
+    {
+      "name": "@ai-sdk/provider-utils",
+      "version": "5.0.5",
+      "source": "https://raw.githubusercontent.com/vercel/ai/c73f2efb30f30de2774dc0d12f4fe5f74811ae05/LICENSE"
+    },
     {
       "name": "@paddleocr/paddleocr-js",
       "version": "0.4.2",
@@ -65,6 +70,11 @@
       "name": "babel-plugin-react-compiler",
       "version": "1.0.0",
       "source": "https://raw.githubusercontent.com/facebook/react/5c15c1cd3442f28044217703b5625f98c40042ee/LICENSE"
+    },
+    {
+      "name": "fast-base64-decode",
+      "version": "1.0.0",
+      "source": "https://raw.githubusercontent.com/LinusU/fast-base64-decode/06252ff4e56417a8417710a81a176ae46027dbb1/LICENSE"
     },
     {
       "name": "hermes-compiler",
@@ -147,31 +157,44 @@
       "source": "https://raw.githubusercontent.com/facebook/metro/f15550573c17e0ef19774547458baa185d11b56a/LICENSE"
     },
     {
+      "name": "onnxruntime-common",
+      "version": "1.27.0",
+      "source": "https://raw.githubusercontent.com/microsoft/onnxruntime/8f0278c77bf44b0cc83c098c6c722b92a36ac4b5/LICENSE"
+    },
+    {
+      "name": "onnxruntime-web",
+      "version": "1.27.0",
+      "source": "https://raw.githubusercontent.com/microsoft/onnxruntime/8f0278c77bf44b0cc83c098c6c722b92a36ac4b5/LICENSE"
+    },
+    {
       "name": "react-devtools-core",
       "version": "6.1.5",
       "source": "https://raw.githubusercontent.com/facebook/react/5d87cd224452c68d09bef99656b6261e9772a210/LICENSE"
+    },
+    {
+      "name": "fb-dotslash",
+      "version": "0.5.8",
+      "source": "https://raw.githubusercontent.com/facebook/dotslash/8060e2dec764bceba5809cf6a15906644aad0078/LICENSE-MIT"
+    },
+    {
+      "name": "clipper-lib",
+      "version": "6.4.2",
+      "source": "https://raw.githubusercontent.com/junmer/clipper-lib/97a4d5e79671973b457c13432d8e8c4107f8a51d/clipper.js"
     }
   ],
   "packagesWithoutVerifiedPrimaryNotice": [
-    "@ai-sdk/provider-utils 5.0.5",
     "bser 2.1.1",
     "fb-watchman 2.0.2",
     "@expo/devcert 1.2.1",
     "@expo/sdk-runtime-versions 1.0.0",
     "@expo/ws-tunnel 2.0.0",
-    "fast-base64-decode 1.0.0",
     "jimp-compact 0.16.1",
-    "onnxruntime-common 1.27.0",
-    "onnxruntime-web 1.27.0",
-    "react-remove-scroll-bar 2.3.8",
     "speech-asr 1.1.6",
     "structured-headers 0.4.1",
     "tr46 0.0.3",
     "@expo/xcpretty 4.4.4",
     "boolbase 1.0.0",
-    "guid-typescript 1.0.9",
-    "clipper-lib 6.4.2",
-    "fb-dotslash 0.5.8"
+    "guid-typescript 1.0.9"
   ],
   "note": "Inventory includes the production workspace graph, including Web-only packages and build tools. Embedded notices and pinned upstream primary licenses are included; unresolved packages still need review against the final bundle and upstream sources."
 }

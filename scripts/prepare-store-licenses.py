@@ -1,4 +1,5 @@
 """Generate redistributable notices from installed packages and CocoaPods."""
+import hashlib
 import json
 import plistlib
 import subprocess
@@ -24,6 +25,10 @@ for packages in inventory.values():
                     if text and text not in texts:
                         texts.append(text)
             # These published packages include their own full notice outside the root.
+            if package['name'] == 'murmurhash-js':
+                text = (directory / 'README.md').read_text().split('## License (MIT)', 1)[1].strip()
+                if text not in texts:
+                    texts.append(text)
             if package['name'] == 'bplist-parser':
                 text = (directory / 'README.md').read_text().split('## License', 1)[1].strip()
                 if text not in texts:
@@ -57,8 +62,31 @@ pods = root / 'apps/mobile/ios/Pods/Target Support Files/Pods-tabitomo/Pods-tabi
 for item in plistlib.loads(pods.read_bytes())['PreferenceSpecifiers']:
     if item.get('Title') and item.get('FooterText'):
         entries.append({'title': item['Title'] + ' (iOS)', 'text': item['FooterText']})
-url = 'https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.4/LICENSE'
-entries.append({'title': 'sherpa-onnx 1.13.4', 'text': urllib.request.urlopen(url).read().decode()})
+# Keep notices in the app even for Files imports, which contain only runtime files.
+def upstream_notice(title, url, sha256, credit=''):
+    with urllib.request.urlopen(url, timeout=30) as response:
+        raw = response.read()
+    if hashlib.sha256(raw).hexdigest() != sha256:
+        raise ValueError(f'Unexpected notice for {title}')
+    entries.append({'title': title, 'text': credit + raw.decode('utf-8')})
+
+upstream_notice('sherpa-onnx 1.13.4',
+                'https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.4/LICENSE',
+                'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30')
+upstream_notice('Whisper Base (OpenAI, sherpa-onnx INT8)',
+                'https://raw.githubusercontent.com/openai/whisper/6e3be77e1a105e59086e3e21ff5f609fd6fa89a5/LICENSE',
+                'b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d')
+upstream_notice('PaddleOCR PP-OCRv6 Small',
+                'https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/b9da97bea9db53ea5cbb1c32bf5c53b9d09be7b1/LICENSE',
+                '3840c5c0c61c294264d2dd77b8777be6ddd90121ef4e0e64abcd22edea581d6e')
+upstream_notice('FunASR code',
+                'https://raw.githubusercontent.com/modelscope/FunASR/8c336fed790bffa6805357ad3f439fac7a3c1e6a/LICENSE',
+                'f382b62dcc61fc566b9215b1e3b604b539bfd96ed52ae1eeff5090f6dc176057')
+upstream_notice('SenseVoiceSmall weights · FunAudioLLM / FunASR, Alibaba Group',
+                'https://huggingface.co/FunAudioLLM/SenseVoiceSmall/raw/3199c999659c4c8ebc379e58ac0855ef11a6c676/MODEL_LICENSE.md',
+                '43e61671aac902b3b60ca4f86f66c0e2b682f1326140ff3a7a7f602b184d8f91',
+                'Original model https://huggingface.co/FunAudioLLM/SenseVoiceSmall\n'
+                'sherpa-onnx INT8 conversion https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17\n\n')
 entries.append({'title': 'tabitomo', 'text': (root / 'LICENSE').read_text() + '\n\n' + (root / 'NOTICE').read_text()})
 # CocoaPods and JS dependencies share notices. Keep one copy of each exact text.
 grouped = {}

@@ -18,9 +18,42 @@ type PaddleOCRInstance = Awaited<ReturnType<typeof PaddleOCR.create>>;
 let ocrPromise: Promise<PaddleOCRInstance> | null = null;
 let requestQueue: Promise<void> = Promise.resolve();
 
+// These two official archives contain the very same ONNX files as the
+// pinned iOS pack. Verify before use, including after an offline restart.
+const archives = {
+  'PP-OCRv6_small_det_onnx_infer.tar': 'd218f6fbf0f1c23d2161bd6ac7f5eaa6104fa89955c09290497e31008e2618e4',
+  'PP-OCRv6_small_rec_onnx_infer.tar': 'd267ab077a44a0eedb1ea8f8c542d263f211de8e9d7a029bf9fcfff7e5a88fb1',
+};
+const modelFetch: typeof fetch = async input => {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  const name = url.pathname.split('/').pop() as keyof typeof archives;
+  if (url.origin !== 'https://paddle-model-ecology.bj.bcebos.com' || !Object.prototype.hasOwnProperty.call(archives, name)) {
+    throw new Error('Unknown local OCR model.');
+  }
+  const cache = await globalThis.caches?.open('tabitomo.ppocr.v6').catch(() => undefined);
+  const cached = await cache?.match(url).catch(() => undefined);
+  const verified = async (response: Response) => {
+    const bytes = await response.arrayBuffer();
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    const hex = Array.from(digest, x => x.toString(16).padStart(2, '0')).join('');
+    return hex === archives[name] ? new Response(bytes) : null;
+  };
+  if (cached) {
+    const hit = await verified(cached);
+    if (hit) return hit;
+    await cache?.delete(url).catch(() => {});
+  }
+  const response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' });
+  const model = response.ok && await verified(response);
+  if (!model) throw new Error('Local OCR model verification failed. Try again after checking for updates.');
+  await cache?.put(url, model.clone()).catch(() => {});
+  return model;
+};
+
 const getLocalOCR = (): Promise<PaddleOCRInstance> => {
   if (!ocrPromise) {
     ocrPromise = PaddleOCR.create({
+      fetch: modelFetch,
       textDetectionModelName: 'PP-OCRv6_small_det',
       textRecognitionModelName: 'PP-OCRv6_small_rec',
       textRecognitionBatchSize: 6,
@@ -76,8 +109,6 @@ const performLocalPpocrInWorker = async (imageData: ImageData): Promise<OCRTextL
     return [];
   }
 
-  console.log('[Local PP-OCR] Recognition metrics:', result.metrics);
-
   return result.items
     .filter((item) => item.text.trim().length > 0)
     .map((item) => ({
@@ -88,8 +119,6 @@ const performLocalPpocrInWorker = async (imageData: ImageData): Promise<OCRTextL
 };
 
 const handleRequest = async ({ id, imageData }: LocalPpocrWorkerRequest) => {
-  console.log('[Local PP-OCR] Running local OCR request');
-
   try {
     const result = await performLocalPpocrInWorker(imageData);
     self.postMessage({ id, result } satisfies LocalPpocrWorkerResponse);

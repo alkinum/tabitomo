@@ -9,7 +9,7 @@ Pod::Spec.new do |s|
   s.description    = 'Expo module using sherpa-onnx for Whisper/SenseVoice and ONNX Runtime for PP-OCR v6 Small.'
   s.license        = 'Apache-2.0'
   s.author         = 'tabitomo'
-  s.homepage       = 'https://tabitomo.alkinum.io'
+  s.homepage       = 'https://github.com/alkinum/tabitomo'
   s.platforms      = { :ios => '16.4' }
   s.source         = { :path => '.' }
   s.static_framework = true

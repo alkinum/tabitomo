@@ -1,70 +1,9 @@
-import type { AISettings, LocalAsrEngine, SenseVoiceLanguage } from '../config/settings';
+import asr from 'speech-asr/dist/lib/sherpa-onnx-asr.js?url&no-inline';
+import vad from 'speech-asr/dist/lib/sherpa-onnx-vad.js?url&no-inline';
+import glue from 'speech-asr/dist/lib/sherpa-onnx-wasm-main-asr.js?url&no-inline';
+import wasm from 'speech-asr/dist/lib/sherpa-onnx-wasm-main-asr.wasm?url&no-inline';
+import { isLocalProviderEndpoint, normalizeWhisperLanguage, type AISettings, type SenseVoiceLanguage } from '../config/settings';
 import type { LanguageCode } from '../translation/translation';
-
-export type SherpaModule = {
-  FS?: {
-    analyzePath?: (path: string) => { exists: boolean };
-    mkdir?: (path: string) => void;
-    unlink?: (path: string) => void;
-  };
-  FS_createDataFile?: (
-    parent: string,
-    name: string,
-    data: Uint8Array,
-    canRead: boolean,
-    canWrite: boolean,
-    canOwn: boolean
-  ) => void;
-  _malloc: (size: number) => number;
-  _free: (ptr: number) => void;
-  _SherpaOnnxCreateOfflineRecognizer?: (ptr: number) => number;
-  _SherpaOnnxCreateVoiceActivityDetector?: (ptr: number, bufferSizeInSeconds: number) => number;
-};
-
-type OfflineRecognizerResult = { text?: string };
-
-type OfflineStream = {
-  acceptWaveform: (sampleRate: number, samples: Float32Array) => void;
-  free?: () => void;
-};
-
-type OfflineRecognizer = {
-  createStream: () => OfflineStream;
-  decode: (stream: OfflineStream) => void;
-  getResult: (stream: OfflineStream) => OfflineRecognizerResult;
-  free?: () => void;
-};
-
-type OfflineRecognizerConstructor = new (config: SherpaOfflineRecognizerConfig, module: SherpaModule) => OfflineRecognizer;
-
-interface SherpaWindow extends Window {
-  AudioContext: typeof AudioContext;
-  Module?: SherpaModule;
-  OfflineRecognizer?: OfflineRecognizerConstructor;
-  webkitAudioContext?: typeof AudioContext;
-}
-
-export interface SherpaModelPaths {
-  modelBaseUrl: string;
-  runtimeBaseUrl: string;
-  data: string;
-  wasmJs: string;
-  wasm: string;
-  asrJs: string;
-  vadJs: string;
-}
-
-export interface SherpaLocalModelInfo {
-  engine: LocalAsrEngine;
-  label: string;
-  description: string;
-  runtimeFiles: string[];
-  modelFiles: string[];
-  requiredFiles: string[];
-  configured: boolean;
-  modelPath: string;
-  runtimePath: string;
-}
 
 export interface SherpaOfflineRecognizerConfig {
   featConfig: {
@@ -93,112 +32,40 @@ export interface SherpaOfflineRecognizerConfig {
   maxActivePaths: number;
 }
 
-export interface SherpaRuntimeInstance {
-  module: SherpaModule;
-  recognizer: OfflineRecognizer;
-  paths: SherpaModelPaths;
-  decode: (samples: Float32Array, sampleRate?: number) => string;
-  destroy: () => void;
+type Boot = {
+  kind: 'open';
+  config: SherpaOfflineRecognizerConfig;
+  mount: string;
+  library: { asr: string; vad: string; glue: string; wasm: string };
+  files: Record<string, ArrayBuffer>;
+};
+export type SpeechRequest = Boot | { kind: 'decode' | 'push'; samples: Float32Array } | { kind: 'flush' };
+export type SpeechReply = { id: number; texts: string[]; silero: boolean; error?: string };
+
+const SHERPA_SAMPLE_RATE = 16000;
+const SHERPA_MOUNT_DIR = '/tabitomo-local-asr';
+const toSherpaMountedPath = (name: string) => SHERPA_MOUNT_DIR + '/' + name;
+
+export function getSherpaModelInfo(settings: AISettings) {
+  const speech = settings.speechRecognition;
+  const sense = speech.localEngine === 'sensevoice';
+  const files = sense ? ['tokens.txt', 'model.onnx'] : ['tokens.txt', 'encoder.onnx', 'decoder.onnx'];
+  const silero = speech.enableRealtimeTranscription !== false && (speech.vadMode ?? 'silero') === 'silero';
+  return {
+    label: sense ? 'SenseVoice' : 'Whisper',
+    files, silero,
+    description: 'Provide ' + files.join(', ') + '. ' + (silero
+      ? 'Add silero_vad.onnx for Silero, or energy detection will be used.' : 'Recognition runs in this browser.'),
+  };
 }
-
-export const SHERPA_SAMPLE_RATE = 16000;
-export const SHERPA_MOUNT_DIR = '/tabitomo-local-asr';
-
-const trimTrailingSlash = (value: string): string => value.replace(/\/+$/, '');
-
-const joinUrl = (base: string, file: string): string => {
-  const normalizedBase = trimTrailingSlash(base.trim());
-  const normalizedFile = file.replace(/^\/+/, '');
-  return normalizedBase ? `${normalizedBase}/${normalizedFile}` : normalizedFile;
-};
-
-export const toSherpaMountedPath = (file: string): string => `${SHERPA_MOUNT_DIR}/${file.replace(/^\/+/, '')}`;
-
-const getRuntimeBaseUrl = (settings: AISettings): string => {
-  const runtimeBaseUrl = settings.speechRecognition.localAssetBaseUrl?.trim();
-  const modelBaseUrl = settings.speechRecognition.localModelPath?.trim() || '';
-  return trimTrailingSlash(runtimeBaseUrl || modelBaseUrl);
-};
-
-export const getSherpaModelInfo = (settings: AISettings): SherpaLocalModelInfo => {
-  const engine = settings.speechRecognition.localEngine || 'whisper';
-  const modelPath = settings.speechRecognition.localModelPath?.trim() || '';
-  const runtimePath = getRuntimeBaseUrl(settings);
-  const runtimeFiles = [
-    'sherpa-onnx-wasm-main-asr.js',
-    'sherpa-onnx-wasm-main-asr.wasm',
-    'sherpa-onnx-wasm-main-asr.data',
-    'sherpa-onnx-asr.js',
-    ...(settings.speechRecognition.vadMode === 'silero' ? ['sherpa-onnx-vad.js'] : []),
-  ];
-
-  if (engine === 'sensevoice') {
-    const modelFiles = [
-      'tokens.txt',
-      'model.onnx',
-      ...(settings.speechRecognition.vadMode === 'silero' ? ['silero_vad.onnx'] : []),
-    ];
-    return {
-      engine,
-      label: 'SenseVoice',
-      description: 'Sherpa-ONNX SenseVoice for Chinese, Cantonese, English, Japanese, and Korean.',
-      runtimeFiles,
-      modelFiles,
-      requiredFiles: [...runtimeFiles, ...modelFiles],
-      configured: modelPath.length > 0,
-      modelPath,
-      runtimePath,
-    };
-  }
-
-  const modelFiles = [
-    'tokens.txt',
-    'encoder.onnx',
-    'decoder.onnx',
-    ...(settings.speechRecognition.vadMode === 'silero' ? ['silero_vad.onnx'] : []),
-  ];
-  return {
-    engine,
-    label: 'Whisper',
-    description: 'Sherpa-ONNX Whisper offline transcription using encoder/decoder ONNX files.',
-    runtimeFiles,
-    modelFiles,
-    requiredFiles: [...runtimeFiles, ...modelFiles],
-    configured: modelPath.length > 0,
-    modelPath,
-    runtimePath,
-  };
-};
-
-export const resolveSherpaModelPaths = (settings: AISettings): SherpaModelPaths => {
-  const modelBaseUrl = settings.speechRecognition.localModelPath?.trim();
-
-  if (!modelBaseUrl) {
-    throw new Error('Local ASR model directory is not configured. Open Settings > Speech and set a sherpa-onnx model directory URL.');
-  }
-
-  const modelBase = trimTrailingSlash(modelBaseUrl);
-  const runtimeBase = getRuntimeBaseUrl(settings);
-
-  return {
-    modelBaseUrl: modelBase,
-    runtimeBaseUrl: runtimeBase,
-    data: joinUrl(runtimeBase, 'sherpa-onnx-wasm-main-asr.data'),
-    wasmJs: joinUrl(runtimeBase, 'sherpa-onnx-wasm-main-asr.js'),
-    wasm: joinUrl(runtimeBase, 'sherpa-onnx-wasm-main-asr.wasm'),
-    asrJs: joinUrl(runtimeBase, 'sherpa-onnx-asr.js'),
-    vadJs: joinUrl(runtimeBase, 'sherpa-onnx-vad.js'),
-  };
-};
 
 export const getSenseVoiceLanguage = (settings: AISettings): SenseVoiceLanguage => (
   settings.speechRecognition.senseVoiceLanguage || 'auto'
 );
 
 const mapWhisperLanguage = (settings: AISettings, sourceLang?: LanguageCode): string => {
-  const selected = settings.speechRecognition.whisperLanguage || sourceLang || 'auto';
-  if (selected === 'zh-Hant') return 'zh';
-  return selected;
+  const selected = normalizeWhisperLanguage(settings.speechRecognition.whisperLanguage ?? sourceLang);
+  return selected === 'auto' ? '' : selected;
 };
 
 export const buildSherpaOfflineRecognizerConfig = (
@@ -240,127 +107,6 @@ export const buildSherpaOfflineRecognizerConfig = (
   };
 };
 
-const loadScript = (src: string, forceReload = false): Promise<void> => {
-  const target = new URL(src, window.location.href).href;
-  const existing = Array.from(document.scripts || []).find((script) => script.src === target);
-  if (existing && !forceReload) return Promise.resolve();
-
-  return new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = forceReload ? `${src}${src.includes('?') ? '&' : '?'}reload=${Date.now()}` : src;
-    script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error(`Failed to load sherpa runtime script: ${script.src}`));
-    document.head.appendChild(script);
-  });
-};
-
-export const loadSherpaScript = loadScript;
-
-export const fetchSherpaBytes = async (url: string): Promise<Uint8Array> => {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Failed to fetch ${url} (${response.status})`);
-  }
-  return new Uint8Array(await response.arrayBuffer());
-};
-
-const removeMountedFile = (module: SherpaModule, fullPath: string): void => {
-  try {
-    if (module.FS?.analyzePath?.(fullPath)?.exists) {
-      module.FS.unlink?.(fullPath);
-    }
-  } catch {
-    // Missing files are fine; mounting is idempotent per runtime instance.
-  }
-};
-
-const ensureMountDir = (module: SherpaModule): void => {
-  try {
-    if (!module.FS?.analyzePath?.(SHERPA_MOUNT_DIR)?.exists) {
-      module.FS?.mkdir?.(SHERPA_MOUNT_DIR);
-    }
-  } catch {
-    // Some sherpa bundles create paths lazily. FS_createDataFile will surface real failures.
-  }
-};
-
-export const mountSherpaFile = (module: SherpaModule, file: string, data: Uint8Array): void => {
-  if (!module.FS_createDataFile) {
-    throw new Error('Sherpa runtime does not expose FS_createDataFile; cannot mount external model files.');
-  }
-
-  ensureMountDir(module);
-  const cleanFile = file.replace(/^\/+/, '');
-  removeMountedFile(module, toSherpaMountedPath(cleanFile));
-  module.FS_createDataFile(SHERPA_MOUNT_DIR, cleanFile, data, true, false, true);
-};
-
-export const mountSherpaFileFromUrl = async (module: SherpaModule, file: string, baseUrl: string): Promise<void> => {
-  mountSherpaFile(module, file, await fetchSherpaBytes(joinUrl(baseUrl, file)));
-};
-
-const mountModelFiles = async (module: SherpaModule, settings: AISettings, paths: SherpaModelPaths): Promise<void> => {
-  const info = getSherpaModelInfo(settings);
-
-  if (!module.FS_createDataFile) {
-    throw new Error('Sherpa runtime does not expose FS_createDataFile; cannot mount external local ASR model files.');
-  }
-
-  ensureMountDir(module);
-
-  for (const file of info.modelFiles.filter((file) => file !== 'silero_vad.onnx')) {
-    await mountSherpaFileFromUrl(module, file, paths.modelBaseUrl);
-  }
-};
-
-export const getSherpaGlobal = <T>(name: string): T | undefined => {
-  try {
-    return new Function(`return typeof ${name} !== "undefined" ? ${name} : undefined;`)() as T | undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-const loadSherpaModule = (paths: SherpaModelPaths): Promise<SherpaModule> => {
-  const sherpaWindow = window as SherpaWindow;
-
-  return new Promise((resolve, reject) => {
-    const timeoutId = window.setTimeout(() => {
-      reject(new Error('Sherpa WASM runtime load timeout (30s).'));
-    }, 30000);
-
-    sherpaWindow.Module = {
-      locateFile: (file: string) => {
-        if (file.endsWith('.wasm')) return paths.wasm;
-        if (file.endsWith('.data')) return paths.data;
-        return file;
-      },
-      print: (...args: unknown[]) => console.log('[Sherpa WASM]', ...args),
-      printErr: (...args: unknown[]) => console.error('[Sherpa WASM]', ...args),
-      onAbort: (reason: unknown) => {
-        window.clearTimeout(timeoutId);
-        reject(new Error(`Sherpa WASM aborted: ${String(reason)}`));
-      },
-      onRuntimeInitialized: () => {
-        window.clearTimeout(timeoutId);
-        const module = sherpaWindow.Module;
-        if (!module?._malloc || !module._SherpaOnnxCreateOfflineRecognizer) {
-          reject(new Error('Sherpa WASM loaded, but offline recognizer exports were not found.'));
-          return;
-        }
-        resolve(module);
-      },
-    // Emscripten adds native exports before onRuntimeInitialized runs.
-    } as unknown as SherpaModule;
-
-    loadScript(paths.wasmJs, true).catch((error) => {
-      window.clearTimeout(timeoutId);
-      reject(error);
-    });
-  });
-};
-
 export const resampleTo16Khz = (
   samples: Float32Array,
   sourceRate: number,
@@ -386,7 +132,7 @@ export const resampleTo16Khz = (
 };
 
 export async function decodeAudioBlobTo16Khz(blob: Blob): Promise<Float32Array> {
-  const sherpaWindow = window as SherpaWindow;
+  const sherpaWindow = window as Window & { AudioContext: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
   const AudioContextConstructor = sherpaWindow.AudioContext || sherpaWindow.webkitAudioContext;
   if (!AudioContextConstructor) {
     throw new Error('Web Audio API is not available in this browser.');
@@ -401,87 +147,139 @@ export async function decodeAudioBlobTo16Khz(blob: Blob): Promise<Float32Array> 
   }
 }
 
-export async function createSherpaRuntime(
-  settings: AISettings,
-  sourceLang?: LanguageCode
-): Promise<SherpaRuntimeInstance> {
-  const paths = resolveSherpaModelPaths(settings);
-  const sherpaWindow = window as SherpaWindow;
-
-  if (!getSherpaGlobal<OfflineRecognizerConstructor>('OfflineRecognizer')) {
-    await loadScript(paths.asrJs);
+function modelDirectory(settings: AISettings) {
+  const path = settings.speechRecognition.localModelPath?.trim();
+  if (!path) throw new Error('Choose a local speech model directory in Speech settings.');
+  const url = new URL(path, location.href);
+  if ((url.protocol !== 'https:' && !isLocalProviderEndpoint(url.href) && url.origin !== location.origin)
+    || url.username || url.password || url.search || url.hash) {
+    throw new Error('Use a secure model directory URL without credentials, query or fragment.');
   }
-  const module = await loadSherpaModule(paths);
-  await mountModelFiles(module, settings, paths);
-
-  const OfflineRecognizer = getSherpaGlobal<OfflineRecognizerConstructor>('OfflineRecognizer') || sherpaWindow.OfflineRecognizer;
-  if (!OfflineRecognizer) {
-    throw new Error('Sherpa OfflineRecognizer helper was not loaded. Check sherpa-onnx-asr.js in the runtime directory.');
-  }
-
-  const recognizer = new OfflineRecognizer(buildSherpaOfflineRecognizerConfig(settings, sourceLang), module);
-
-  return {
-    module,
-    recognizer,
-    paths,
-    decode(samples: Float32Array, sampleRate = SHERPA_SAMPLE_RATE): string {
-      const input = sampleRate === SHERPA_SAMPLE_RATE ? samples : resampleTo16Khz(samples, sampleRate);
-      if (!input.length) return '';
-
-      const stream = recognizer.createStream();
-      try {
-        stream.acceptWaveform(SHERPA_SAMPLE_RATE, input);
-        recognizer.decode(stream);
-        return (recognizer.getResult(stream).text || '').trim();
-      } finally {
-        stream.free?.();
-      }
-    },
-    destroy() {
-      recognizer.free?.();
-    },
-  };
+  if (!url.pathname.endsWith('/')) url.pathname += '/';
+  return url;
 }
 
-const checkUrl = async (url: string): Promise<boolean> => {
-  try {
-    const head = await fetch(url, { method: 'HEAD' });
-    if (head.ok) return true;
-  } catch {
-    // Some static hosts do not support HEAD.
+async function modelFile(directory: URL, name: string, signal: AbortSignal, probe = false) {
+  const response = await fetch(new URL(name, directory), {
+    signal, credentials: 'omit', referrerPolicy: 'no-referrer',
+    ...(probe && navigator.onLine !== false && { headers: { Range: 'bytes=0-255' }, cache: 'no-store' }),
+  });
+  const unavailable = new Error('Missing or unreadable local speech file: ' + name);
+  if (!(response.status === 200 || (probe && response.status === 206))
+    || /\b(?:html|json|xml)\b/i.test(response.headers.get('Content-Type') || '')) {
+    void response.body?.cancel().catch(() => {});
+    throw unavailable;
   }
-
-  try {
-    const response = await fetch(url, { method: 'GET', headers: { Range: 'bytes=0-0' } });
-    return response.ok || response.status === 206;
-  } catch {
-    return false;
+  // Some SPA hosts return a 200 HTML fallback for missing model files.
+  let bytes: ArrayBuffer;
+  if (probe && response.body) {
+    const reader = response.body.getReader();
+    try { bytes = (await reader.read()).value?.slice(0, 256).buffer ?? new ArrayBuffer(0); }
+    finally { void reader.cancel().catch(() => {}); }
+  } else bytes = await response.arrayBuffer();
+  if (!bytes.byteLength || /^\s*<(?:!doctype|html|head|body)\b/i.test(new TextDecoder().decode(bytes.slice(0, 256)))) {
+    throw unavailable;
   }
-};
+  return bytes;
+}
 
-export async function checkSherpaModelDirectory(settings: AISettings): Promise<void> {
+export async function checkSherpaModelDirectory(settings: AISettings, signal?: AbortSignal) {
+  const directory = modelDirectory(settings);
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener('abort', cancel, { once: true });
+  const timeout = window.setTimeout(() => controller.abort(), 15000);
+  try {
+    await Promise.all(getSherpaModelInfo(settings).files.map(name => modelFile(directory, name, controller.signal, true)));
+  } catch (error) {
+    if (controller.signal.aborted && !signal?.aborted) throw new Error('Model check timed out. Try again.');
+    throw error;
+  } finally {
+    controller.abort();
+    signal?.removeEventListener('abort', cancel);
+    window.clearTimeout(timeout);
+  }
+}
+
+function speechWorker(signal: AbortSignal) {
+  const worker = new Worker(new URL('./sherpaWorker.ts', import.meta.url), { type: 'classic' });
+  const pending = new Map<number, { resolve: (data: SpeechReply) => void; reject: (reason: Error) => void; timer: number }>();
+  let closed = false;
+  let next = 0;
+  const abort = () => destroy();
+  function destroy(reason: Error = new DOMException('Cancelled', 'AbortError')) {
+    if (closed) return;
+    closed = true;
+    worker.terminate();
+    signal.removeEventListener('abort', abort);
+    for (const item of pending.values()) {
+      window.clearTimeout(item.timer);
+      item.reject(reason);
+    }
+    pending.clear();
+  }
+  signal.addEventListener('abort', abort, { once: true });
+  worker.onerror = worker.onmessageerror = () => destroy(new Error('Local speech worker failed. Reload the app and try again.'));
+  worker.onmessage = ({ data }: MessageEvent<SpeechReply>) => {
+    const item = pending.get(data.id);
+    if (!item) return;
+    pending.delete(data.id);
+    window.clearTimeout(item.timer);
+    if (data.error) item.reject(new Error(data.error));
+    else item.resolve(data);
+  };
+  function send(message: SpeechRequest, transfer: Transferable[] = []) {
+    return new Promise<SpeechReply>((resolve, reject) => {
+      if (closed) return reject(new DOMException('Cancelled', 'AbortError'));
+      if (pending.size > 500) return reject(new Error('Local speech recognition is falling behind. Try a shorter recording.'));
+      const id = ++next;
+      worker.postMessage({ ...message, id }, transfer);
+      const timer = window.setTimeout(() => destroy(new Error('Local speech recognition timed out.')), 90000);
+      pending.set(id, { resolve, reject, timer });
+    });
+  }
+  return { send, destroy };
+}
+
+export async function createSherpaRuntime(
+  settings: AISettings, sourceLang: LanguageCode | undefined, signal: AbortSignal, realtime = false
+) {
+  signal.throwIfAborted();
+  const directory = modelDirectory(settings);
   const info = getSherpaModelInfo(settings);
-
-  if (!info.configured) {
-    throw new Error('Model directory URL is empty.');
+  const files: Record<string, ArrayBuffer> = {};
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal.addEventListener('abort', abort, { once: true });
+  const timeout = window.setTimeout(() => controller.abort(new Error('Speech model download timed out.')), 180000);
+  try {
+    await Promise.all(info.files.map(async name => { files[name] = await modelFile(directory, name, controller.signal); }));
+    if (realtime && info.silero) {
+      try { files['silero_vad.onnx'] = await modelFile(directory, 'silero_vad.onnx', controller.signal); }
+      catch { controller.signal.throwIfAborted(); } // Energy detection uses the same local recognizer.
+    }
+  } finally {
+    controller.abort();
+    window.clearTimeout(timeout);
+    signal.removeEventListener('abort', abort);
   }
-
-  const failures: string[] = [];
-  const runtimeBase = info.runtimePath || info.modelPath;
-
-  await Promise.all([
-    ...info.runtimeFiles.map(async (file) => {
-      const ok = await checkUrl(joinUrl(runtimeBase, file));
-      if (!ok) failures.push(`${file} (runtime)`);
-    }),
-    ...info.modelFiles.map(async (file) => {
-      const ok = await checkUrl(joinUrl(info.modelPath, file));
-      if (!ok) failures.push(`${file} (model)`);
-    }),
-  ]);
-
-  if (failures.length > 0) {
-    throw new Error(`Missing or unreachable local ASR assets: ${failures.join(', ')}`);
+  signal.throwIfAborted();
+  const worker = speechWorker(signal);
+  const asset = (url: string) => new URL(url, location.href).href;
+  try {
+    const { silero } = await worker.send({
+      kind: 'open', files, config: buildSherpaOfflineRecognizerConfig(settings, sourceLang), mount: SHERPA_MOUNT_DIR,
+      library: { asr: asset(asr), vad: asset(vad), wasm: asset(wasm), glue: asset(glue) },
+    }, Object.values(files));
+    return {
+      silero, destroy: worker.destroy,
+      decode: async (samples: Float32Array) => (await worker.send({ kind: 'decode', samples })).texts[0] || '',
+      push: async (samples: Float32Array) => (await worker.send({ kind: 'push', samples })).texts,
+      flush: async () => (await worker.send({ kind: 'flush' })).texts,
+    };
+  } catch (error) {
+    worker.destroy();
+    throw error;
   }
 }

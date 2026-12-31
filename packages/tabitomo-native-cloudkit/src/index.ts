@@ -38,3 +38,23 @@ export async function saveCloudKitSettingsAsync(
   }
   return TabitomoNativeCloudKitModule.saveSettingsAsync(payload, updatedAt, expectedChangeTag, expectedAccount);
 }
+
+export async function getCloudKitJournalChangeTagAsync(expectedAccount: string): Promise<string | null> {
+  if (!TabitomoNativeCloudKitModule?.journalChangeTagAsync) throw new Error('Travel sync requires an updated iOS build.');
+  return TabitomoNativeCloudKitModule.journalChangeTagAsync(expectedAccount);
+}
+
+export async function loadCloudKitJournalAsync(expectedAccount: string): Promise<NativeCloudKitSettingsSnapshot | null> {
+  if (!TabitomoNativeCloudKitModule?.loadJournalAsync) throw new Error('Travel sync requires an updated iOS build.');
+  return TabitomoNativeCloudKitModule.loadJournalAsync(expectedAccount);
+}
+
+export async function saveCloudKitJournalAsync(
+  payload: string,
+  updatedAt: number,
+  expectedChangeTag: string | null,
+  expectedAccount: string,
+): Promise<NativeCloudKitWriteResult> {
+  if (!TabitomoNativeCloudKitModule?.saveJournalAsync) throw new Error('Travel sync requires an updated iOS build.');
+  return TabitomoNativeCloudKitModule.saveJournalAsync(payload, updatedAt, expectedChangeTag, expectedAccount);
+}

@@ -1,5 +1,3 @@
-import { setSharingConsentHandler } from './privacy';
-setSharingConsentHandler(async () => true);
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { fetchAvailableModels, OPENROUTER_ENDPOINT } from './connections';

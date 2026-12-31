@@ -16,6 +16,9 @@ if (typeof workerGlobal.document === 'undefined') {
       return {};
     },
     getElementById: () => null,
+    // The development module loader checks for CSP meta tags and preload links.
+    querySelector: () => null,
+    querySelectorAll: () => [],
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   };

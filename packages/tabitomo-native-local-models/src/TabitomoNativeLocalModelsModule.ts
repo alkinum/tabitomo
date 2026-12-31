@@ -36,6 +36,7 @@ export interface NativeLocalModelValidationResult {
 }
 
 export class TabitomoNativeLocalModelsModule extends NativeModule {
+  fileDigestAsync?: (fileUri: string) => Promise<string>;
   isAvailableAsync!: () => Promise<boolean>;
   validateModelPackAsync!: (
     modelId: NativeLocalModelId,

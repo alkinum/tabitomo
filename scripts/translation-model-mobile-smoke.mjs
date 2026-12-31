@@ -30,6 +30,7 @@ export async function reviewTranslationModels(page, rootDir, expectedHTTPFailure
   await page.getByRole('button', { name: 'Fewer options', exact: true }).click();
   await page.getByRole('button', { name: 'Save settings', exact: true }).click();
   await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('tab', { name: 'Translate', exact: true }).click();
   let calls = 0;
   await page.route('https://openrouter.ai/api/v1/chat/completions', route => {
     calls++;
@@ -48,7 +49,7 @@ export async function reviewTranslationModels(page, rootDir, expectedHTTPFailure
   if (await page.getByPlaceholder('sk-...').inputValue() !== 'mock-direct-key') throw new Error('Translation changed the General AI key.');
   await page.getByRole('tab', { name: 'Translate settings' }).click();
   if (await page.getByPlaceholder('Model ID', { exact: true }).inputValue() !== model) throw new Error('MT2 selection did not persist.');
-  const out = path.join(rootDir, 'output/translation-model-review');
+  const out = path.join(process.env.TABITOMO_REVIEW_DIR || path.join(rootDir, 'output'), 'translation-model-review');
   await mkdir(out, { recursive: true });
   for (const width of [320, 390]) for (const colorScheme of ['light', 'dark']) {
     await page.setViewportSize({ width, height: width === 320 ? 720 : 844 });
@@ -62,10 +63,26 @@ export async function reviewTranslationModels(page, rootDir, expectedHTTPFailure
   if (await page.getByPlaceholder('Provider API key').inputValue() || await page.getByPlaceholder('Model ID', { exact: true }).inputValue()) throw new Error('Provider change retained credentials/model.');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 
+  // Saving a new connection must leave the previous text available for editing,
+  // without implicitly sending it to that connection, even after a tab switch.
+  const sentBeforeSettings = calls;
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Translate settings' }).click();
+  await page.getByPlaceholder('Model ID', { exact: true }).fill('another-model');
+  await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Plan', exact: true }).click();
+  await page.getByRole('tab', { name: 'Translate', exact: true }).click();
+  await page.waitForTimeout(950);
+  if (await page.getByLabel('Source text').inputValue() !== '你好' || calls !== sentBeforeSettings) {
+    throw new Error('Changing model discarded or resubmitted the previous draft.');
+  }
+
   // The same compact form must work during first-run setup with an unlisted model.
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: 'Connect AI', exact: true }).click();
+  await page.getByRole('tab', { name: 'Translate', exact: true }).click();
+  await page.getByRole('button', { name: 'Set up models', exact: true }).click();
+  await page.getByTestId('setup-scroll').getByRole('button', { name: 'Connect AI', exact: true }).click();
   await page.getByRole('button', { name: 'Translation only', exact: true }).click();
   await page.getByPlaceholder('https://api.example.com/v1', { exact: true }).fill('https://custom.example/v1');
   await page.getByPlaceholder('Provider API key').fill('custom-test-key');
@@ -74,7 +91,7 @@ export async function reviewTranslationModels(page, rootDir, expectedHTTPFailure
   await page.getByRole('button', { name: 'Load available models' }).click();
   await page.getByText('Could not load models (404). You can enter a model ID manually.').waitFor({ state: 'visible' });
   await page.getByPlaceholder('Model ID', { exact: true }).fill('vendor/custom-translator');
-  await page.getByRole('button', { name: 'Start translating', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish setup', exact: true }).click();
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('tab', { name: 'Translate settings' }).click();

@@ -19,14 +19,20 @@ args = parser.parse_args()
 app = json.loads((ROOT / "apps/mobile/app.json").read_text())["expo"]
 output = ROOT / "docs/app-store/screenshots"
 entries = []
-scenes = [("translation", "01-translation"), ("explanation", "02-explanation"), ("qa", "03-language-question")]
+scenes = [
+    ("travel-home", "01-day-trips"),
+    ("travel-plan", "02-itinerary"),
+    ("travel-map", "03-map"),
+    ("travel-phrases", "04-phrases"),
+    ("store-translation", "05-translation"),
+]
 for family, directory, size in [
     ("iphone", args.iphone_artifacts, (1320, 2868)),
     ("ipad", args.ipad_artifacts, (2064, 2752)),
 ]:
     (output / family).mkdir(parents=True, exist_ok=True)
     for scene, filename in scenes:
-        source = directory / f"smoke-store-{scene}.png"
+        source = directory / f"smoke-{scene}.png"
         target = output / family / f"{filename}.png"
         with Image.open(source) as screenshot:
             if screenshot.size != size:
@@ -42,10 +48,10 @@ for family, directory, size in [
 manifest = {
     "preparedAt": datetime.now(timezone.utc).isoformat(),
     "version": app["version"], "buildNumber": app["ios"]["buildNumber"],
-    "runtime": "Native iOS 27 Release simulator; iPhone 17 Pro Max / iPad Pro 13-inch (M5)",
-    "content": "Handwritten, non-sensitive representative examples rendered by the actual native app. Simulator-only store scenes; no live provider inference or quality claim.",
-    "processing": "System status bar set to 9:41 / full battery before capture. Removed entirely opaque alpha channel; no resizing, compositing or content retouching.",
-    "status": "Visually reviewed submission candidates; recheck against the final release candidate and real provider behavior before uploading.",
+    "runtime": "Native iOS 27.2 Release simulator, iPhone 17 Pro Max and iPad Pro 13-inch (M5)",
+    "content": "Actual app UI with editable Kyoto sample, Apple MapKit, offline starter dialogue and a handwritten translation for a demonstration profile. No real trip, credential or provider inference in these screenshots.",
+    "processing": "Simulator status bar set to 9:41 and full battery. Removed opaque alpha channel only. Native pixel sizes retained.",
+    "status": "Development candidates. Recheck against the signed final build and real provider behavior before submission.",
     "screenshots": entries,
 }
 (output / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")

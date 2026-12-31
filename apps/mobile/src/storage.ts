@@ -6,6 +6,9 @@ import {
   getCloudKitAccountIdentityAsync,
   isNativeCloudKitModuleAvailable,
   loadCloudKitSettingsAsync,
+  getCloudKitJournalChangeTagAsync,
+  loadCloudKitJournalAsync,
+  saveCloudKitJournalAsync,
   saveCloudKitSettingsAsync,
 } from '@tabitomo/native-cloudkit';
 import {
@@ -15,6 +18,7 @@ import {
   type AISettings,
   type InstalledModelPack,
   type SettingsSyncStatus,
+  type TravelSyncPorts,
 } from '@tabitomo/core';
 
 const SETTINGS_KEY = 'tabitomo.mobile.settings.v1';
@@ -39,6 +43,29 @@ const write = async (key: string, value: string) => {
   else await SecureStore.setItemAsync(key, value, secureStoreOptions);
 };
 
+async function cloudAccount() {
+  if (!isNativeCloudKitModuleAvailable()) return { status: 'missing-module' };
+  const status = await getCloudKitAccountStatusAsync();
+  return status === 'available'
+    ? { status, identity: await getCloudKitAccountIdentityAsync() }
+    : { status };
+}
+
+const TRAVEL_SYNC_KEY = 'tabitomo.mobile.journeys-sync.v1';
+export function travelSyncPorts(device: boolean): TravelSyncPorts {
+  const signedDevice = Platform.OS === 'ios' && device;
+  return {
+    readPreference: async () => signedDevice ? JSON.parse(await read(TRAVEL_SYNC_KEY) ?? 'null') : null,
+    writePreference: async value => { if (signedDevice) await write(TRAVEL_SYNC_KEY, JSON.stringify(value)); },
+    cloud: {
+      account: signedDevice ? cloudAccount : async () => ({ status: 'simulator' }),
+      changeTag: getCloudKitJournalChangeTagAsync,
+      load: loadCloudKitJournalAsync,
+      save: saveCloudKitJournalAsync,
+    },
+  };
+}
+
 const settingsStore = createSettingsSyncStore({
   readLocal: () => read(SETTINGS_KEY),
   writeLocal: value => write(SETTINGS_KEY, value),
@@ -61,18 +88,14 @@ const settingsStore = createSettingsSyncStore({
   },
   writeDeletion: receipt => write(SETTINGS_SYNC_DELETION_KEY, JSON.stringify(receipt)),
   cloud: Platform.OS === 'ios' ? {
-    account: async () => {
-      if (!isNativeCloudKitModuleAvailable()) return { status: 'missing-module' };
-      const status = await getCloudKitAccountStatusAsync();
-      return status === 'available'
-        ? { status, identity: await getCloudKitAccountIdentityAsync() }
-        : { status };
-    },
+    account: cloudAccount,
     load: loadCloudKitSettingsAsync,
     save: saveCloudKitSettingsAsync,
   } : undefined,
 });
 
+export const loadMobileSettingsFromDevice = () => settingsStore.loadLocal();
+export const saveMobileSettingsOnDevice = (settings: AISettings, baseline: AISettings) => settingsStore.saveLocal(settings, baseline);
 export const loadMobileSettings = () => settingsStore.load();
 export const syncMobileSettings = () => settingsStore.sync();
 export const saveMobileSettings = (settings: AISettings, baseline?: AISettings) => settingsStore.save(settings, baseline);

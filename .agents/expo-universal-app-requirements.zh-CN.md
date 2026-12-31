@@ -1,5 +1,23 @@
 # tabitomo Expo Universal App 需求跟进文档
 
+## 2026-12-31 旅行助手
+
+当前产品以 Plan、Guide、Phrases、Translate 为四个入口。启动后可直接手排旅行、打开示例行程或进入翻译。无需事先配置模型。下文旧版的启动顺序、逐项联网授权和模型下载地址均以本节及[两端能力表](app-capability-requirements.zh-CN.md)为准。
+
+- 界面参考 [Apple HIG](https://developer.apple.com/design/human-interface-guidelines/)，使用系统标题、分组列表和克制的强调色。行程页点地点编辑，点交通段比较出行方式，点「更多」可导航、提问、练习会话或调整顺序。iOS 系统标签栏和弹出式菜单由 UIKit 实现。Web 保留键盘菜单和宽屏双栏。
+- 切换标签保留阅读位置、展开的路线和草稿，切换行程或日期时重置。iOS 使用原生设置菜单和表单工具栏，iPad 宽屏双栏，辅助字号回到单栏。Web 表单按键盘上方可见区域排版。两端响应系统增强对比度，Web 强制配色时区分选中项和键盘焦点。
+- 行程可以完全手动管理。可在原生地图上选点，按日安排或跨日移动，逐段手填或比较交通方式。按距离重排和 AI 建议都先预览，再由用户应用。
+- 可更改首站、指定插入位置、跨天移动，标记到访、跳过和恢复。进度随站点保存。从连续到访的最后一站调整出发时间时可选当天或次日，预览余下时间与预约冲突。“现在”取同一时刻的日期和时间。自动排序不能移动已到访站点。
+- 临近预约和顺路提醒按设备日期与时间计算。设备时钟变化后更新“今天”，保留选中的行程日期。定位由用户开启，行程页可见时更新，离开后停止。仅主动查估时或附近店铺时提供当前位置给地图服务，不保存定位轨迹，不自动打卡。导航起点由系统地图提供。
+- iOS 负责 MapKit、系统日期时间选择、前台定位和受支持的系统语言模型。Web 默认用 MapLibre 和 OpenFreeMap 看图与手动选点，配置同源 Geoapify 服务后支持地点搜索、交通估时和附近问答，也可单独改用 MapKit JS。两端都能在图上查看经核验的问答候选。班次与换乘进入 Apple 地图核对。
+- 问答和场景会话共享用户可见的地点。翻译页的问答可以带入向导，保留向导中未发出的草稿，用户确认后再提交地理问答。本地服务器、端侧与远程模型分别可选。联网服务使用时发送相关数据，无额外逐次确认。系统权限按需申请。
+- Web 更新只重载确认更新的标签页，保留其他页面的草稿。旧版入口缺失时，空页面只自动重试一次。iOS 更新沿用 App Store 与 TestFlight。
+- **Travel history** 支持按年月、关键字查找过去的计划、已完成的旅行和到访记录。**Footprints** 合并已确认到访的站点和独立补记，可点地图标记编辑。仅主动保存的地点才记录坐标，不采集轨迹。
+- iOS 可选[私有 CloudKit 旅行同步](../schemas/cloudkit/README.md)，默认关闭。Web 使用本地旅行记录。收藏对话仅在本机，设备与云端删除分开处理。签名真机双设备验收待完成。
+- 设置同步、设备行程、离线模型互相独立。文件、二维码和云端配置先经共享校验。iOS 先读写本机，前台合并云端分组。Web 同步其他标签页的删除并阻止过期编辑覆盖行程。旧 R2 已撤下，识别模型从[固定上游或本地文件](mobile-model-assets.md)安装。见[架构和截图](../docs/travel-assistant.md)及[实机清单](ios-real-device-qa.md)。
+
+- 浏览器只执行打包的本地识别代码，配置路径只提供模型数据。通过 `pnpm test:web:local-media` 验证语音、图片识别和离线重启。iOS 根视图安全区按实际 UIKit 窗口检查，带 Home 键的机型可以没有底部留白。
+
 ## 2026-09-20 Safe Area 修正
 
 主页面、设置等原生弹层、全屏预览分别处理系统安全区，sheet 键盘避让改用 UIKit 屏幕坐标。Web 同步保护固定弹窗、相机控制和通知；共享配置与 provider 契约不变。旧截图遗漏了状态栏重叠，安全区验收以 [当前修正记录](safe-area-review-2026-09-20.md) 为准。
@@ -110,9 +128,9 @@ This supersedes older ledger statements that cloud OCR only accepts Qwen, or tha
 | 首次设置 | 手动配置、快速填充、文件导入、QR 导入 | 初版完成；Expo web first-run/manual/import smoke 通过；iOS simulator 已覆盖 setup choice、manual translation setup、import setup 三个首次设置视觉场景，且 QR import 已覆盖 scanner callback/import/save 链路 | 真 iPhone 文件/真实相机 QR 解码验证 |
 | 音频 | 麦克风权限、录音、cloud ASR、Apple Speech/on-device Speech | 初版完成；iOS Release simulator mock speech-provider smoke 已覆盖 cloud ASR FileBlob multipart 上传链路；Device QA 已新增 Provider speech，用当前 speech settings 发送有效短 WAV fixture 做真 provider upload 检查；Web realtime/VAD 配置在 mobile 中保留兼容但禁用，iOS 当前明确使用 record-then-transcribe/native Speech baseline | 真 iPhone 麦克风/Apple Speech/真实云 ASR；custom native streaming ASR 另行决策 |
 | 图片 | 相机、相册、从文本进入图片时自动反转语言方向、压缩、OCR overlay、图片全屏 lightbox、VLM markdown | 初版完成；mobile Camera/Album 进入图片上下文时会像 Web text→image 一样交换源/目标语言，清空或离开图片上下文时恢复；Expo web mock provider 和 iOS Release simulator mock image-provider smoke 均已覆盖 VLM/OCR/OCR-line translation 核心链路；`image-lightbox` 已进入全量 iOS smoke 并覆盖全屏图片预览 | 真图片 OCR/VLM/overlay 对照 Web + 真 provider 验证 |
-| 本地 OCR | 下载的 PP-OCR v6 Small 通过 ONNX Runtime 执行；缺失/失效时 Apple Vision fallback | 固定 R2 资产已发布；iOS Release 模拟器下载后通过 ONNX Runtime 返回 1 行，PP-OCR v5 已从 R2 移除 | 真机菜单、招牌、收据、旋转、低光、小字、内存和延迟 QA |
+| 本地 OCR | 下载的 PP-OCR v6 Small 通过 ONNX Runtime 执行；缺失/失效时 Apple Vision fallback | iOS Release 模拟器已验证从上游下载和从本地文件导入，ONNX Runtime 处理单行测试图 | 真机菜单、招牌、收据、旋转、低光、小字、内存和延迟 QA |
 | 本地 ASR | 下载的 Whisper Base/SenseVoice Small 通过 sherpa-onnx 执行；缺失/失效时 Apple on-device Speech fallback | 初版完成；iOS Release 模拟器完整模型 smoke 已分别执行 Whisper Base 和 SenseVoice Small | 真机多语言、噪声、内存/延迟/离线 QA |
-| 本地模型 | 固定 R2 manifest、下载、校验、native load 验证、安装、替换、unload/delete、兼容性状态、确定性激活选择 | 初版完成；Mobile 不暴露 path/manifest URL；当前三个固定模型通过 125 项远端资产检查和 iOS Release runtime smoke | 签名真机完整下载/重启/离线/推理 QA |
+| 本地模型 | 随应用提供固定文件清单，下载或从 Files 导入，校验、原生加载、替换、卸载、兼容性检查 | 三个固定模型已完成上游文件和 iOS Release 模拟器验证，旧清单仅供历史比对 | 签名真机完整下载/重启/离线/推理 QA |
 | Expo web | 不拖慢 iOS 的 universal web export/smoke | 初版完成；最新 `pnpm test:mobile:web-smoke` 通过 | 保持 smoke 跟随核心功能变化 |
 
 ## 关键缺口

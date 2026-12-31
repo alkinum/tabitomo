@@ -1,13 +1,26 @@
 # tabitomo App 全能力需求文档
 
-## 2026-09-23 App Store privacy and website entry
+## 2026-12-31 智能旅行助手
 
-Shared-core now guards every hosted AI/OCR/ASR/catalog request with session-only, recipient/data-type consent. Web and native include the same offline privacy policy, revocation and saved-settings deletion; iOS separately deletes the CloudKit copy regardless of opt-out. Permission text, manifests and unused audio background modes were corrected. Release physical devices reject smoke deep links; signed development QA and matching TestFlight manual QA remain distinct. Standard encryption in `.ttconfig` needs the ASC questionnaire, so the prior unverified exemption flag was removed.
+本节取代历史记录中以翻译为启动页、首次必须配置、逐项弹窗授权、旧官网和 R2 分发的说明。历史验证结果保留原日期。详见[架构说明](../docs/travel-assistant.md)。
 
-Web-only platform exception: `/` is a product landing; `/app` remains the translator and PWA start URL; a local visit flag makes later home visits open `/app`. `/welcome` deliberately shows product information. Native still launches directly into the translator. The visit flag is browser-local and is not a shared settings/import field. Third-party consent also never crosses device/config boundaries.
+| 编号 | 优先级 | 需求 | 实现与验证边界 |
+| --- | --- | --- | --- |
+| APP-TRIP-001 | P0 | 无账号、无模型、无定位时也能手排 | 两端均可新建多日行程、增删改站点、跨天移动、上下调整、填预约和交通时间。可指定插入位置，变更站点或交通方式只清除失效的路程时长。时间冲突和未计算耗时需可见。 |
+| APP-TRIP-002 | P0 | 交通方式与路线 | 每站支持从当前位置出发。相邻两站选择步行、驾车、公交和骑行。iOS MapKit 支持查地点、时间比较、绘制可用线路。公交仅估时，详细班次和换乘交给地图。Web 默认用 MapLibre 和 OpenFreeMap 选点与看图。可启用 Geoapify 路线或 MapKit JS，公交近似值需标注。缺少服务时保留手填和外部地图链接。 |
+| APP-TRIP-003 | P1 | 地理问答、景点和行程建议 | 翻译页问答可带入向导，保留已有草稿，确认后提问。行程、地点、自填区域或一次性定位作为明确上下文。可选 DeepSeek 搜索并显示来源。Web 配置 Geoapify 后可用 MCP 查真实候选和步行绕行时间，iOS 走 MapKit。顺路建议默认插在估算绕行的两站间。推荐地点和重排结果确认后才更改行程。 |
+| APP-TRIP-004 | P1 | 场景会话 | 支持选择当地语言或英语，多组对话、发音、复制和本机收藏。内置常用对话可离线查看。 |
+| APP-TRIP-005 | P0 | 本地与远程 | 远程、自建局域网和可用的端侧模型分开配置。保留专用翻译、语音和图片服务。线上功能使用时发送请求，无额外逐次授权弹窗。系统权限按需申请。 |
+| APP-TRIP-006 | P0 | 存储和隐私 | Web 同步其他标签页的删除并防止旧表单覆盖新行程。行程和足迹优先在本机保存，与配置迁移和设置同步分离。收藏会话仅保存在本机。文件、二维码和云同步导入使用共享校验。iOS 启动和保存先读写本机，前台同步按实际修改的设置分组合并。系统语言模型、实机存储和签名设备同步需实机验收。 |
+| APP-TRIP-007 | P1 | 遵循 Apple HIG 的交互层级 | 四个固定分区，内容使用系统字体和分组列表。点站点编辑，点「更多」可查路线、问导览、练对话或调整顺序。交通段可直接操作。两端支持增强对比度。模型入口随使用场景出现，标明生成内容。保留两端的设置、迁移与存储契约。 |
+| APP-TRIP-008 | P0 | 途中调整与进度 | 可随时改到首站、其他站之后或跨天移动。待去、已到访、跳过可撤销，进度跟随站点 ID。跳过退出路线，恢复不误用绕行耗时。可从连续到访的最后一站按当天或次日的出发时间预览余下日程，保留预约。模型和离线排序保留到访位置。 |
+| APP-TRIP-009 | P1 | 行中提示与导航 | 按手机或浏览器本地时钟关注临近预约。用户开启后仅在前台行程页定期取位置，附近提示本地计算。主动查耗时或搜店才使用地图服务。位置失效时保留手动行程和导航，不自动打卡，不存轨迹。 |
+| APP-TRIP-010 | P0 | 旅行记录与足迹 | Web 和 iOS 通过 Travel history 按年月与关键字查找，支持跨月、跨年、补记旅行和修改到访时间。已到访站点和手动足迹统一展示，可选单次定位或地图选点。 |
+| APP-TRIP-011 | P0 | 可选的旅行同步 | iOS 通过私有 CloudKit 的独立记录同步行程、站点和足迹。默认关闭。账号切换和云端删除后暂停，离线修改可在重连后合并。Web 仅本地。签名真机双设备和生产环境验收待完成。 |
 
-See [App Store audit and materials](../docs/app-store/README.zh-CN.md) and [validation](../docs/app-store/validation.zh-CN.md). Public URLs, real providers, signed-device/CloudKit Production, final screenshots, export classification and ASC metadata are not implied by automated success.
+Web 更新只重载用户确认的标签页，其他标签页保留草稿。旧入口脚本缺失时，空页面最多自动重载一次。iOS 更新由 App Store 或 TestFlight 处理。
 
+Web 的首次介绍页与回访跳转、iOS 的原生地图与日期选择器属于平台差异。Expo Web 负责交互测试。非 iOS 环境不提供不可用的原生控件。静态网站、DNS 和 R2 保持下线。模型改用[固定上游文件或用户选择的校验文件](mobile-model-assets.md)。
 
 ## 2026-09-20 Safe Area 修正
 
@@ -166,7 +179,7 @@ tabitomo 是面向旅行者、语言学习者和跨语言沟通场景的 AI 翻�
 | APP-IMAGE-003 | P0 | Cloud OCR 使用已适配的阿里云 Model Studio Qwen-OCR 识别文本与绝对坐标，并逐行覆盖翻译；不把通用 VLM/custom endpoint 宣称为坐标 OCR | 已实现初版；默认 `qwen3.5-ocr`，兼容 `qwen-vl-ocr-latest` | shared core `advanced_recognition` tests、Expo Web/iOS mock image-provider；真实 Qwen OCR/iPhone 图片 QA 待完成 |
 | APP-IMAGE-004 | P0 | VLM 直接图片翻译支持流式 markdown 结果 | 已实现初版 | iOS mock image-provider；真实 VLM 待完成 |
 | APP-IMAGE-005 | P1 | OCR overlay 显示译文标签，并支持全屏 translated image lightbox | 已实现初版 | iOS `image-lightbox` smoke；真实图片对照 Web 待完成 |
-| APP-IMAGE-006 | P1 | local OCR 优先运行下载的 PP-OCR v6 Small，模型缺失/失效时使用 Apple Vision | 固定 R2 资产已发布；Release 模拟器完整下载和原生推理通过 | native Pod build；R2 asset checks；真图菜单/招牌/收据 QA 待完成 |
+| APP-IMAGE-006 | P1 | local OCR 优先运行下载的 PP-OCR v6 Small，模型缺失/失效时使用 Apple Vision | 内置清单固定上游文件；Release 模拟器完整下载和原生推理通过 | native Pod build；上游文件校验；真图菜单/招牌/收据 QA 待完成 |
 | APP-IMAGE-007 | P1 | 旋转、低光、小字、长图失败时有可恢复提示 | 待真机验证 | 真实图片 QA |
 | APP-IMAGE-008 | P1 | 从文本工作台进入图片翻译时，iOS 要像 Web 图片模式一样自动反转语言方向；离开图片上下文时恢复，避免默认 `zh → ja` 误用于拍摄日文菜单/招牌 | 已实现初版；新增 image language context | parity audit 265 checks；聚焦 `main,image` iOS simulator smoke |
 
@@ -178,7 +191,7 @@ tabitomo 是面向旅行者、语言学习者和跨语言沟通场景的 AI 翻�
 | APP-SETTINGS-002 | P0 | API key 必须进入 iOS SecureStore 或同等级安全存储 | 已实现初版 | 签名真机 kill/relaunch 待完成 |
 | APP-SETTINGS-003 | P1 | 首次启动支持跳过、手动配置、快速填充、文件导入、QR 导入 | 已实现初版 | iOS setup scenes；真机文件/相机 QR 待完成 |
 | APP-SETTINGS-004 | P1 | `.ttconfig` 加密导入导出与 Web 兼容 | 已实现初版 | config round-trip smoke；真机导入导出待完成 |
-| APP-SETTINGS-005 | P1 | QR export/import 可用，报告和日志不得泄漏 payload/password/key | 已实现初版 | QR import callback smoke；真机相机 QR 解码待完成 |
+| APP-SETTINGS-005 | P1 | QR export/import 可用，报告和日志不得泄漏 payload/password/key | 已实现初版 | Web 模拟摄像头与 iOS 明暗主题截图跨端解码、移动端回调验证；真机相机 QR 解码待完成 |
 | APP-SETTINGS-006 | P1 | 保存、导入、迁移 legacy settings 后字段归一化与 Web 一致 | 已实现初版 | core tests；真机导入 legacy config 待完成 |
 | APP-SETTINGS-007 | P1 | 设置表单在移动端分组清晰，advanced 字段不阻断核心配置 | 已实现初版 | 视觉/可用性 QA 待完成 |
 | APP-SETTINGS-008 | P1 | 移动端 Settings 需要提供接近 Web tab/group 的快速分组导航，避免长表单滚动成本过高 | 已实现初版；新增横向 section jump bar，可跳到 General、Translation、Speech、Image、Local、Config | parity audit 265 checks；聚焦 `settings` iOS simulator smoke |
@@ -192,13 +205,13 @@ tabitomo 是面向旅行者、语言学习者和跨语言沟通场景的 AI 翻�
 | ID | 优先级 | 需求 | 当前状态 | 验收证据 |
 | --- | --- | --- | --- | --- |
 | APP-LOCAL-001 | P1 | iOS local ASR 按设置确定性运行 sherpa-onnx Whisper Base 或 SenseVoice Small，缺失/失效时使用 Apple on-device Speech | 已实现初版 | native Pod build；Mobile typecheck；真机语言/性能 QA 待完成 |
-| APP-LOCAL-002 | P1 | iOS local OCR 运行 ONNX Runtime PP-OCR v6 Small，缺失/失效时使用 Apple Vision | 固定 R2 资产、native adapter 和 Release 模拟器完整模型 smoke 已通过 | native Pod build；R2 asset checks；真图 OCR QA 待完成 |
+| APP-LOCAL-002 | P1 | iOS local OCR 运行 ONNX Runtime PP-OCR v6 Small，缺失/失效时使用 Apple Vision | 固定上游文件、native adapter 和 Release 模拟器完整模型 smoke 已通过 | native Pod build；上游文件校验；真图 OCR QA 待完成 |
 | APP-LOCAL-003 | P1 | Settings 显示 Active ASR / Active OCR，并提供 Whisper Base、SenseVoice Small、PP-OCR v6 Small 的下载、更新、删除和状态 | UI/配置已切换；Mobile 不再暴露 path/manifest URL | mobile parity audit；`settings-local` 与 `local-model-runtime-smoke` iOS smoke |
-| APP-LOCAL-004 | P1 | 固定模型资产支持下载、字节数校验、SHA-256、staging、native load 验证、替换、unload 后删除 | 已实现并自动化通过 | simulator tiny-model smoke；R2 远端资产 125 checks；真机 storage QA 待完成 |
+| APP-LOCAL-004 | P1 | 固定模型资产支持下载、字节数校验、SHA-256、staging、native load 验证、替换、unload 后删除 | 已实现并自动化通过 | simulator tiny-model smoke；上游文件和 SHA-256 校验；真机 storage QA 待完成 |
 | APP-LOCAL-005 | P1 | model-pack 元数据不得占用 SecureStore，非秘密状态写 Documents | 已实现初版 | simulator smoke；真机 QA 待完成 |
 | APP-LOCAL-006 | P1 | sherpa-onnx iOS runtime 消费 Whisper/SenseVoice 下载文件并执行离线 ASR | 已实现初版 | isolated native build；签名 iPhone 推理/内存/延迟 QA 待完成 |
 | APP-LOCAL-007 | P1 | ONNX Runtime Mobile 消费 PP-OCR det/rec/dict 并执行离线 OCR | 已实现初版 | isolated native build；签名 iPhone 旋转/低光/小字 QA 待完成 |
-| APP-LOCAL-008 | P1 | Mobile 模型只从 `assets.tabitomo.alkinum.io` 固定目录下载，不允许用户输入本地 path 或任意 manifest；manifest 内文件也必须保持同源；模型文件不得进入 iCloud/settings export | 已实现并自动化通过；`tabitomo-assets` R2 bucket 和 TLS custom domain active，三组 int8/ONNX 资产已发布 | `pnpm test:mobile:model-assets` 125 checks；发布工具 `pnpm models:publish-mobile` |
+| APP-LOCAL-008 | P1 | Mobile 使用内置清单中固定的上游文件或本机 Files 导入，二者按同一组字节数和 SHA-256 验证，模型文件不进入 iCloud 和设置导出 | 3 个识别包、8 个运行时文件 | `pnpm test:mobile:model-assets` 和原生安装及回滚测试 |
 
 ### 5.7 Universal 与 Web parity
 

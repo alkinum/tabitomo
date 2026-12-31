@@ -6,6 +6,7 @@ export async function reviewMobileInteractions(page, { endpoint, imagePath }) {
   const pending = [];
   let holdNext = false;
   let failNext = false;
+  let interruptNext = false;
   const handler = async (route) => {
     const body = route.request().postDataJSON();
     const delayed = holdNext;
@@ -13,7 +14,13 @@ export async function reviewMobileInteractions(page, { endpoint, imagePath }) {
     if (delayed) await new Promise((resolve) => pending.push(resolve));
     const result = delayed ? 'Stale review result' : 'Fresh review result';
     try {
-      if (failNext) {
+      if (interruptNext && body.stream) {
+        interruptNext = false;
+        const partial = { choices: [{ delta: { content: 'Partial review result' } }] };
+        const stopped = { choices: [{ delta: {}, finish_reason: 'length' }] };
+        await route.fulfill({ contentType: 'text/event-stream', body:
+          'data: ' + JSON.stringify(partial) + '\n\ndata: ' + JSON.stringify(stopped) + '\n\n' });
+      } else if (failNext) {
         failNext = false;
         await route.fulfill({ status: 503, body: 'Review provider unavailable' });
       } else if (body.stream) {
@@ -69,7 +76,12 @@ export async function reviewMobileInteractions(page, { endpoint, imagePath }) {
     await page.getByRole('button', { name: 'Explain', exact: true }).click();
     await expect(page.getByText('Fresh review result', { exact: true })).toBeVisible();
     await page.getByRole('tab', { name: 'Q&A text mode' }).click();
+    interruptNext = true;
     await source.fill('Review answer in English');
+    await page.getByRole('button', { name: 'Answer', exact: true }).click();
+    await expect(page.getByText(/answer was cut short/).first()).toBeVisible();
+    await expect(page.getByText('Partial review result', { exact: true })).toHaveCount(0);
+    await expect(source).toHaveValue('Review answer in English');
     await page.getByRole('button', { name: 'Answer', exact: true }).click();
     await expect(page.getByText('Fresh review result', { exact: true })).toBeVisible();
     await clear();

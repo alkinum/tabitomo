@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import ExpoModulesCore
 
 public final class TabitomoNativeLocalModelsModule: Module {
@@ -7,6 +8,28 @@ public final class TabitomoNativeLocalModelsModule: Module {
 
     AsyncFunction("isAvailableAsync") { () -> Bool in
       TabitomoLocalModelsBridge.isAvailable()
+    }
+
+    // Keep hundreds of MB of model weights out of the JS heap. The caller only
+    // receives the digest, and compares it with the catalog bundled in the app.
+    AsyncFunction("fileDigestAsync") { (fileUri: String, promise: Promise) in
+      DispatchQueue.global(qos: .utility).async {
+        do {
+          let url = URL(fileURLWithPath: try self.filePath(fileUri)).resolvingSymlinksInPath()
+          let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("tabitomo-model-pack-downloads", isDirectory: true).resolvingSymlinksInPath()
+          guard url.path.hasPrefix(cache.path + "/") else { throw LocalModelError.invalidPath }
+          let handle = try FileHandle(forReadingFrom: url)
+          defer { try? handle.close() }
+          var hash = SHA256()
+          while let chunk = try autoreleasepool(invoking: { try handle.read(upToCount: 1 << 20) }), !chunk.isEmpty {
+            hash.update(data: chunk)
+          }
+          promise.resolve(hash.finalize().map { String(format: "%02x", $0) }.joined())
+        } catch {
+          promise.reject("ERR_MODEL_INTEGRITY", "Could not verify model data. Retry the installation.")
+        }
+      }
     }
 
     AsyncFunction("validateModelPackAsync") { (modelId: String, modelRootUri: String, promise: Promise) in

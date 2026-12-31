@@ -3,6 +3,12 @@ export interface AppTheme {
   name: 'light' | 'dark';
   gradient: readonly [string, string, string];
   statusBarStyle: 'light' | 'dark';
+  travelCanvas: string;
+  travelInk: string;
+  travelMuted: string;
+  travelCoral: string;
+  travelDanger: string;
+  travelOutline: string;
   accent: string;
   accentStrong: string;
   accentDeep: string;
@@ -36,7 +42,6 @@ export interface AppTheme {
   footerBorder: string;
   scanFrame: string;
   switchTrackOff: string;
-  switchTrackOn: string;
   switchThumbOff: string;
   placeholder: string;
   sourcePlaceholder: string;
@@ -46,16 +51,22 @@ export interface AppTheme {
 
 export const lightTheme: AppTheme = {
   name: 'light',
+  travelCanvas: '#f2f2f7',
+  travelInk: '#1c1c1e',
+  travelMuted: '#636366',
+  travelCoral: '#ed705c',
+  travelDanger: '#b63536',
+  travelOutline: '#d8d8dc',
   gradient: ['#eef2ff', '#f7f7fc', '#faf7fc'],
   statusBarStyle: 'dark',
   accent: '#5856d6',
-  accentStrong: '#4f46e5',
+  accentStrong: '#4b49c5',
   accentDeep: '#312e81',
   secondaryAccent: '#7c3aed',
   text: '#1c1c1e',
   inverseText: '#ffffff',
   mutedText: '#636366',
-  subtleText: '#7c8197',
+  subtleText: '#636366',
   disabledIcon: '#7c8197',
   card: '#ffffff',
   panel: '#ffffff',
@@ -63,10 +74,10 @@ export const lightTheme: AppTheme = {
   chip: 'rgba(255,255,255,0.74)',
   miniSurface: 'rgba(255,255,255,0.86)',
   field: '#f5f5f7',
-  fieldBorder: '#e5e7eb',
-  border: '#e8eaf3',
+  fieldBorder: '#dedee3',
+  border: '#d9d9de',
   resultBorder: '#e3e5f5',
-  activeSurface: '#eef2ff',
+  activeSurface: '#efeffc',
   activeBorder: '#a5b4fc',
   choice: '#e9e9ed',
   choiceBorder: '#e4e4e7',
@@ -80,8 +91,7 @@ export const lightTheme: AppTheme = {
   busyBackground: 'rgba(79,70,229,0.92)',
   footerBorder: '#f1f5f9',
   scanFrame: '#a5b4fc',
-  switchTrackOff: '#d4d4d8',
-  switchTrackOn: '#c7d2fe',
+  switchTrackOff: '#76767c',
   switchThumbOff: '#ffffff',
   placeholder: '#636366',
   sourcePlaceholder: '#636366',
@@ -91,15 +101,21 @@ export const lightTheme: AppTheme = {
 
 export const darkTheme: AppTheme = {
   name: 'dark',
+  travelCanvas: '#000000',
+  travelInk: '#f5f5f7',
+  travelMuted: '#aeaeb2',
+  travelCoral: '#ff9987',
+  travelDanger: '#ffaca6',
+  travelOutline: '#38383a',
   gradient: ['#111827', '#1b1b34', '#252036'],
   statusBarStyle: 'light',
   accent: '#5856d6',
-  accentStrong: '#a5b4fc',
+  accentStrong: '#b0afff',
   accentDeep: '#f1f0ff',
   secondaryAccent: '#a78bfa',
   text: '#f7f5fa',
   inverseText: '#ffffff',
-  mutedText: '#b1b5ca',
+  mutedText: '#aeaeb2',
   subtleText: '#aaa6b2',
   disabledIcon: '#7f7c87',
   card: '#1c1c1e',
@@ -111,7 +127,7 @@ export const darkTheme: AppTheme = {
   fieldBorder: '#3a3a3c',
   border: '#38383a',
   resultBorder: '#38383a',
-  activeSurface: '#2a3055',
+  activeSurface: '#2c2b45',
   activeBorder: '#818cf8',
   choice: '#2c2c2e',
   choiceBorder: '#3a3a3c',
@@ -125,8 +141,7 @@ export const darkTheme: AppTheme = {
   busyBackground: 'rgba(79,70,229,0.92)',
   footerBorder: '#333b5a',
   scanFrame: '#d8d5ed',
-  switchTrackOff: '#585a64',
-  switchTrackOn: '#818cf8',
+  switchTrackOff: '#76767c',
   switchThumbOff: '#f1eff5',
   placeholder: '#a29eaa',
   sourcePlaceholder: '#aaa6b2',
@@ -134,5 +149,33 @@ export const darkTheme: AppTheme = {
   qrDark: '#20243d',
 };
 
+
+// Keep primary button text white and preserve the same hierarchy when the
+// user increases contrast. System controls follow the OS independently.
+function increasedContrast(base: AppTheme): AppTheme {
+  const dark = base.name === 'dark';
+  const ink = dark ? '#ffffff' : '#000000';
+  const secondary = dark ? '#e5e5ea' : '#39393d';
+  const edge = dark ? '#98989f' : '#747478';
+  const action = dark ? '#d5d4ff' : '#312e99';
+  return {
+    ...base,
+    text: ink, travelInk: ink,
+    mutedText: secondary, travelMuted: secondary, subtleText: secondary,
+    placeholder: secondary, sourcePlaceholder: secondary,
+    accent: dark ? '#5e5cda' : '#3936ac', accentStrong: action, activeBorder: action,
+    fieldBorder: edge, choiceBorder: edge, border: edge, travelOutline: edge,
+    resultBorder: edge, footerBorder: edge,
+    travelDanger: dark ? '#ffceca' : '#8a1818',
+  };
+}
+
+const highContrastLight = increasedContrast(lightTheme);
+const highContrastDark = increasedContrast(darkTheme);
+
+export function displayTheme(dark: boolean, increaseContrast: boolean): AppTheme {
+  if (increaseContrast) return dark ? highContrastDark : highContrastLight;
+  return dark ? darkTheme : lightTheme;
+}
 
 export const DESIGN_METRICS = { controlHeight: 44, radius: 16, panelRadius: 24, motionMs: 220 } as const;

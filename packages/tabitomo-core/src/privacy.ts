@@ -1,63 +1,90 @@
 import { isLocalProviderEndpoint } from './settings';
 
-export type SharedDataKind = 'text' | 'image' | 'audio' | 'credentials';
-export interface SharingRequest { recipient: string; kind: SharedDataKind; message: string }
-type ConsentHandler = (request: SharingRequest) => Promise<boolean>;
-let handler: ConsentHandler | undefined;
+export type SharedDataKind = 'text' | 'image' | 'audio' | 'credentials' | 'travel' | 'search';
+type RequestPolicy = (request: { recipient: string; kind: SharedDataKind }) => Promise<boolean>;
+let policy: RequestPolicy | undefined;
 let transport: typeof fetch | undefined;
-let revision = 0;
-let queue: Promise<unknown> = Promise.resolve();
-const decisions = new Map<string, boolean>();
 
-/** Session-only, device-local decisions; never imported, exported or synced. */
-export function setSharingConsentHandler(next: ConsentHandler): void { handler = next; }
+/** Optional restriction for a non-interactive provider test harness. No permission UI in the app. */
+export function setProviderPolicy(next?: RequestPolicy): void { policy = next; }
 /** Native Expo fetch enforces redirect:error; React Native's XHR fetch does not. */
 export function setProviderTransport(next: typeof fetch): void { transport = next; }
-export function revokeSharingConsent(): void { revision++; decisions.clear(); }
 
-export function sharingRequest(endpoint: string, kind: SharedDataKind): SharingRequest {
-  const service = endpoint === 'apple-speech' ? 'Apple Speech' : endpoint === 'browser-speech' ? 'your browser’s speech recognition service' : null;
-  let recipient = service || '';
-  if (!service) {
-    const url = new URL(endpoint);
-    if (url.username || url.password || !['https:', 'http:'].includes(url.protocol)
-      || (url.protocol === 'http:' && !isLocalProviderEndpoint(endpoint))) {
-      throw new Error('Use HTTPS for cloud providers. HTTP is allowed only for local network models.');
-    }
-    recipient = url.origin;
+export function providerOrigin(endpoint: string) {
+  const url = new URL(endpoint);
+  if (url.username || url.password || !['https:', 'http:'].includes(url.protocol)
+    || (url.protocol === 'http:' && !isLocalProviderEndpoint(endpoint))) {
+    throw new Error('Use HTTPS for cloud providers. HTTP is allowed only for local network models.');
   }
-  const data = { text: 'the text you enter, recognized text and language instructions', image: 'the selected image and language instructions', audio: 'your recorded audio', credentials: 'your API key and a model-list request' }[kind];
-  const routing = recipient === 'https://openrouter.ai' ? ' OpenRouter also routes requests to the model provider selected in your OpenRouter account; that provider receives the content.' : '';
-  return { recipient, kind, message: `Send ${data} to ${recipient}?${service ? '' : ' Your configured API key is also sent for authentication.'}${routing} The recipient processes this data to provide the feature and may retain it under its own privacy policy. Only continue if you trust this service. Allow applies to this data type and recipient for this session. You can revoke it in Settings → Data → Privacy. Cancel keeps this data on your device.` };
+  return url.origin;
 }
 
-export async function requestSharingConsent(endpoint: string, kind: SharedDataKind, signal?: AbortSignal): Promise<void> {
-  const request = sharingRequest(endpoint, kind);
-  const key = `${request.recipient}|${kind}`;
-  const started = revision;
-  const cancelled = () => {
-    if (signal?.aborted || started !== revision) throw Object.assign(new Error('Request cancelled'), { name: 'AbortError' });
-  };
-  const task = queue.then(async () => {
-    cancelled();
-    if (!decisions.has(key)) {
-      if (!handler) throw new Error('Data sharing consent is not available. No data was sent.');
-      const allowed = await handler(request);
-      cancelled();
-      decisions.set(key, allowed);
-    }
-    if (!decisions.get(key)) throw new Error('Data sharing was declined. To ask again, reset sharing permissions in Settings → Data → Privacy.');
-    cancelled();
-  });
-  queue = task.catch(() => undefined);
-  await task;
-}
-
-/** A single boundary for all hosted AI, OCR, ASR and model-catalog requests. */
+/** Choosing a provider authorizes its use. Never follow redirects or attach ambient credentials. */
 export async function privateProviderFetch(kind: SharedDataKind, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const endpoint = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   const signal = init?.signal || (typeof input === 'object' && 'signal' in input ? input.signal : undefined);
-  await requestSharingConsent(endpoint, kind, signal || undefined);
-  // Block redirects from silently changing the recipient approved by the user.
+  const recipient = providerOrigin(endpoint);
+  if (policy && !await policy({ recipient, kind })) throw new Error('Data sharing was declined by provider policy.');
+  if (signal?.aborted) throw Object.assign(new Error('Request cancelled'), { name: 'AbortError' });
   return (transport || fetch)(input, { ...init, redirect: 'error', credentials: 'omit' });
+}
+
+// One child signal covers the request, any protocol fallback and the body.
+// Reset only the timer when a stream makes progress. A transport that ignores
+// abort must not keep the UI waiting. Never cancel the caller's signal.
+function providerRequest(parent: AbortSignal | undefined, ms: number, message: string) {
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const cancel = () => controller.abort();
+  const error = () => parent?.aborted
+    ? Object.assign(new Error('Request cancelled'), { name: 'AbortError' })
+    : new Error(message);
+  if (parent?.aborted) cancel();
+  else parent?.addEventListener('abort', cancel, { once: true });
+
+  async function waitFor<T>(request: () => Promise<T>) {
+    if (signal.aborted) throw error();
+    let onAbort = () => {};
+    const stopped = new Promise<never>((_, reject) => { onAbort = () => reject(error()); });
+    signal.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(cancel, ms);
+    try {
+      return await Promise.race([stopped, request()]);
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  const close = () => parent?.removeEventListener('abort', cancel);
+  return { signal, cancel, waitFor, close };
+}
+
+export function withProviderTimeout<T>(
+  parent: AbortSignal | undefined, ms: number, message: string, request: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const operation = providerRequest(parent, ms, message);
+  return operation.waitFor(() => request(operation.signal)).finally(operation.close);
+}
+
+export async function* withProviderStreamTimeout<T>(
+  parent: AbortSignal | undefined, ms: number, message: string, request: (signal: AbortSignal) => AsyncGenerator<T, void>,
+): AsyncGenerator<T, void> {
+  const operation = providerRequest(parent, ms, message);
+  const stream = request(operation.signal);
+  let finished = false;
+  try {
+    while (true) {
+      const next = await operation.waitFor(() => stream.next());
+      if (next.done) { finished = true; return; }
+      yield next.value;
+    }
+  } finally {
+    operation.close();
+    if (!finished) {
+      operation.cancel();
+      // Calling return() on a generator stuck in next() can itself hang.
+      void stream.return().catch(() => {});
+    }
+  }
 }

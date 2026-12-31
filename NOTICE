@@ -1,4 +1,4 @@
-tabitomo - AI-Powered Translator
+tabitomo - Travel Companion
 Copyright 2025 tabitomo
 
 This product includes software developed at tabitomo.
@@ -21,7 +21,7 @@ PROPRIETARY ASSETS
 
 The following assets are proprietary and NOT covered by the Apache 2.0 License:
 
-1. Buddy Icon (public/icons/buddy.png, public/icon.png)
+1. Buddy Icon (artwork/buddy.png, public/icons/buddy.png, public/icon.png and generated app icons)
    © 2025 tabitomo. All Rights Reserved.
 
    The "Buddy" mascot character design and related imagery are proprietary

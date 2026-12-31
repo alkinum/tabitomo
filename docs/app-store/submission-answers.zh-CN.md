@@ -12,9 +12,9 @@
 
 填写更新后的 App Store Connect 问卷。Apple 根据答案计算分级，不能自行声称 4+。
 
-固定功能：Parental Controls / Age Assurance = No；Advertising = No；User-generated broad distribution / social feed = No；user-to-user Messaging and Chat = No；Unrestricted Web Access = No（没有任意网页浏览器，系统外部打开固定支持链接不等于内嵌浏览器）。无赌博、竞赛、战利品箱。
+固定功能：Parental Controls / Age Assurance = No；Advertising = No；User-generated broad distribution / social feed = No；user-to-user Messaging and Chat = No；Unrestricted Web Access = No（没有任意网页浏览器，地图、帮助和联网搜索来源使用系统外部链接）。无赌博、竞赛、战利品箱。
 
-Q&A 为 AI 语言助手，支持任意用户模型和内容，没有经验证的儿童内容过滤。**建议首发使用 18+ 的手动最低年龄覆盖，不进入 Kids 类别**，并如实回答粗俗语言、成熟主题、医疗信息等生成内容问题；不能把“没有内置成人素材”等同于任意模型不可能生成相关内容。此建议不是已经完成的 ASC 分级。若希望低分级，应先明确模型范围及适龄保障并进行实际测试。
+Guide、日程建议、场景会话和翻译问答使用 AI，支持任意用户模型和内容，没有经验证的儿童内容过滤。**建议首发使用 18+ 的手动最低年龄覆盖，不进入 Kids 类别**，并如实回答粗俗语言、成熟主题、医疗信息等生成内容问题；不能把“没有内置成人素材”等同于任意模型不可能生成相关内容。此建议不是已经完成的 ASC 分级。若希望低分级，应先明确模型范围及适龄保障并进行实际测试。
 
 ## 加密与出口
 
@@ -25,10 +25,10 @@ Q&A 为 AI 语言助手，支持任意用户模型和内容，没有经验证的
 ## 地区、权利、辅助功能
 
 - 中国大陆分发可能需要 APP 备案及当地内容/AI 服务要求；当前没有备案证据，不在材料中承诺直接上架。欧盟 DSA 身份信息、主体资质暂按要求跳过。
-- App Content Rights：自有 Buddy 图标在仓库 NOTICE 中明确为专有素材，勿将其当成第三方免版权图；提交主体应确认持有相应权利。模型许可证和软件声明随产品提供。API 服务使用仍须符合服务商条款。
+- App Content Rights：自有 Buddy 图标在仓库 NOTICE 中明确为专有素材，提交前也要复核重新制作的图标和三幅目的地插画；提交主体应确认持有相应权利。模型许可证和软件声明随产品提供。API 服务使用仍须符合服务商条款。
 - Accessibility Nutrition Labels：未完成 VoiceOver / Voice Control / 更大文字等真机验收前，不宣称支持对应标签。本轮响应式布局和 accessibilityLabel 不是整项证据。
 - Privacy Manifest 与第三方 SDK 签名：用最终 Archive 的隐私报告和 Organizer Validate 验证，不能用 node_modules 源文件存在代替。
-- 同步：CloudKit `TabitomoSettings` record type 与 encrypted payload / updatedAt 必须部署到 Production schema。签名包的 iCloud container / entitlements 在设备上验证；不要在无授权情况下改账号配置。
+- 同步使用同一私有 CloudKit 容器，设置默认开启，旅行同步单独选择开启。提交前将 `TabitomoSettings` 的加密 payload 与 updatedAt、`TabitomoJournal` 的 contents 资产与 updatedAt 核对到 [Production schema](../../schemas/cloudkit/README.md)，并用签名设备核对容器授权、实际同步和分开删除两份数据的行为。
 - EULA：当前可采用 Apple 标准 EULA；无订阅条款需求。隐私政策不代替 EULA。
 
 主体、版权持有人姓名、电话、邮件、税务、银行、合同与地区贸易商信息不在本轮材料内填写。

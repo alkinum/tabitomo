@@ -4,23 +4,36 @@ import path from 'node:path';
 
 // Browser geometry verifies density and navigation. Actual software-keyboard
 // insets are verified separately by the iOS Release simulator scenes.
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {{ mobile?: boolean, screenshots: string }} options
+ */
 export async function reviewSetupLayout(page, { mobile = false, screenshots }) {
   await mkdir(screenshots, { recursive: true });
   const header = mobile ? page.getByTestId('setup-header') : page.locator('.setup-header');
   const panel = header.locator('..');
   const scroll = mobile ? page.getByTestId('setup-scroll') : page.locator('.setup-content');
-  const manual = page.getByRole('button', { name: /Connect AI/ });
+  const manual = panel.getByRole('button', { name: /Connect AI/ });
   const back = page.getByRole('button', { name: 'Back', exact: true });
   for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 720 }]) {
     await page.setViewportSize(viewport);
     for (const colorScheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme });
       await expect(manual).toBeVisible();
-      await expect.poll(() => manual.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(88, 86, 214)');
-      // Wait for the system-theme transition on a neutral surface as the
-      // primary action intentionally uses the same indigo in both themes.
       const importChoice = page.getByRole('button', { name: 'Import config', exact: true });
-      await expect.poll(() => importChoice.evaluate(element => getComputedStyle(element).backgroundColor)).toBe(colorScheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(28, 28, 30)');
+      // The two choices form a single grouped list of full-width rows.
+      for (const choice of [manual, importChoice]) {
+        await expect.poll(() => choice.evaluate(element => getComputedStyle(element).backgroundColor))
+          .toBe(colorScheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(28, 28, 30)');
+        expect((await choice.boundingBox()).height).toBeGreaterThanOrEqual(44);
+      }
+      // Both rows move with the presenting sheet. Measure them in the same
+      // frame so the transition cannot be mistaken for a gap between rows.
+      const rows = manual.or(importChoice);
+      await expect(rows).toHaveCount(2);
+      const gap = await rows.evaluateAll(([top, bottom]) =>
+        Math.abs(top.getBoundingClientRect().bottom - bottom.getBoundingClientRect().top));
+      expect(gap).toBeLessThan(1.5);
       await expect.poll(async () => (await panel.boundingBox()).height).toBeLessThan(viewport.height * 0.65);
       const compact = await panel.boundingBox();
       const prefix = `${mobile ? 'expo' : 'web'}-${viewport.width}-${colorScheme}`;

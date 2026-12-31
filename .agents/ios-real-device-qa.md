@@ -2,7 +2,7 @@
 
 Status: pending real iPhone execution; redacted in-app QA report export implemented
 Primary target: iPhone running a signed native Expo dev-client/TestFlight/local Xcode build
-Companion in-app surface: `tabitomo://smoke?scene=device-qa`
+Development build QA surface: `tabitomo://smoke?scene=device-qa`. Physical Release builds reject smoke links. Use ordinary app controls for TestFlight checks.
 Companion report artifact: redacted JSON copied/shared from the Device QA surface
 Companion report validator: `pnpm test:mobile:device-qa-report /path/to/tabitomo-ios-device-qa-report.json`
 Companion release evidence manifest: `pnpm test:mobile:release-evidence -- --device-report /path/to/tabitomo-ios-device-qa-report.json --out output/tabitomo-ios-release-evidence.json`
@@ -31,6 +31,9 @@ The simulator `settings-config-roundtrip` scene may record `skipped-secure-store
 8. Generate the release evidence manifest with `pnpm test:mobile:release-evidence -- --device-report /path/to/tabitomo-ios-device-qa-report.json --out output/tabitomo-ios-release-evidence.json`. For a release candidate, add `--strict` and set `TABITOMO_IOS_RELEASE_PATH=local-xcode` or `TABITOMO_IOS_RELEASE_PATH=eas`.
 
 ## Required Evidence
+
+- Check Chinese, Japanese and Korean in an editable question and a saved conversation at normal and accessibility text sizes. An isolated UIKit app also rendered boxes for Chinese and Japanese on one iOS 26.2 simulator. Verify on a physical device and record OS, locale and font size.
+- With private sync enabled, open a saved trip during a slow network request. Save a speech change while offline on a second device and confirm that reconnecting preserves the first device’s OCR profile. Recheck the toggle after account changes or a remote deletion.
 
 Record device model, iOS version, build source, bundle identifier, provider endpoints/models, and result for every item.
 
@@ -61,7 +64,22 @@ Each check record must include:
 
 | Area | Action | Pass evidence | Result |
 | --- | --- | --- | --- |
-| Startup | Launch app cold and warm | Translator first screen renders, no blank surface, no layout overlap | Pending |
+| Startup | Launch app cold and warm, no credentials | Plan opens immediately. Guide, Phrases and Translate are reachable and respect safe areas. | Pending |
+| Travel history | Record a trip across New Year, search either month, check in at a stop, change the actual date, add a standalone footprint and relaunch | Trip appears once per filter, visits use actual dates, the same stop never produces duplicate footprints | Pending |
+| Footprint pin | Deny location, add a manual place, pick a precise map pin, then try a one-time device pin and cancel the draft | Manual entry works without permission. Cancelled drafts leave no pin. No automatic track | Pending |
+| iCloud travel | Use two signed devices on a dedicated test account. Enable travel sync separately on both. Change a stop on one and log its visit offline on the other. Reconnect and use Sync travel now | Both edits survive, saved dialogues stay local and settings are unaffected. Verify restart and reinstall | Pending |
+| Travel restoration | With a dedicated test account, verify a synced trip and a manual footprint on both devices, then reinstall on one. Verify the switch state, reconnect to the same account and re-enable if needed. | Each trip, stop and footprint is restored once with the correct dates, notes and pins. Local-only conversations never appear on the other device. | Pending |
+| Travel erasure | Delete an entry offline. On a separate run, delete the iCloud travel copy while another device is offline, recreate it, then reconnect that device. Also switch accounts | No deleted entry returns. Generation or account change pauses travel sync. Local erasure disables it on that device. No silent cross-account upload | Pending |
+| Manual trip | Go offline, create a trip with two days, move a stop, add a booking and manual duration, relaunch | Dates stay local. Missing durations and delays are clear. Edits survive a cold start. | Pending |
+| Manual ordering | Move a Kyoto sample stop, enter travel time, preview Group nearby stops | Cancel preserves order and durations. Apply warns when a changed connection would lose a duration. | Pending |
+| Map locations | Type a place, search, move the map under the center pin, save, edit and remove the pin | Search and hand placement work without granting GPS. Map markers reopen the correct stop. | Pending |
+| Trip progress | Mark a visit, skip and restore a stop, move one across days and relaunch. Adjust the departure date across midnight, tap Now and check an upcoming booking. | Saved visit times survive, skipped stops do not affect directions and restored stops have the correct transfers. Preview matches the applied schedule, including the next date. | Pending |
+| Foreground reminders | Open today’s plan, try full, reduced and denied location, walk toward a pin, open a sheet, lock and resume. Tap Navigate. | No request before opting in. Accurate fixes update nearby hints without checking in. No readings in background or under a sheet. On return from Maps, the same day is visible. | Pending |
+| Directions | Check a route in a supported region. Compare a leg and use Go here with precise, approximate and denied location | Current-time estimates are labeled. Transit is ETA only. Maps handoff works. A denied fix leaves the plan editable. | Pending |
+| Guide and Phrases | Select a stop, ask a question with and without search, practice three local exchanges and bookmark one | Source links match results. Only reviewed places enter the day. The saved dialogue plays after relaunch with a local voice. | Pending |
+| AI ordering | Review a proposal with a fixed booking, discard it, apply another | Existing stops and bookings survive. No new stops are added without selection. | Pending |
+| Device and server models | Try a supported Apple Intelligence device, an unavailable device and a reachable LAN model. Stop the LAN service during a request. | No silent remote fallback. Speech, translation, vision and optional search follow their separate profiles. | Pending |
+| Travel data separation | Leave travel sync off. Sync settings and import an encrypted configuration on a second device. Delete travel data on the first. | Trips, pins, saved dialogues and location do not migrate. Deleting the journal leaves provider settings in place. | Pending |
 | Settings storage | Run Device QA Settings storage, then save real/provider settings, kill app, relaunch | Device QA storage check passes; signed build persists keys/settings through SecureStore after relaunch; no entitlement error; API key is not shown in logs/report | Pending |
 | iCloud settings | Run Device QA iCloud settings while signed into iCloud; repeat offline, on a second device, and after reinstall | Private CloudKit round-trip passes; newer timestamp wins; offline saves stay local and later recover; no API key or payload appears in logs/report | Pending |
 | Provider text | Configure real General AI/translation settings, then run Device QA Provider text | Translation, Explanation, Quick Q&A, and furigana pass; report includes timings/lengths but no API keys, endpoints, or provider response bodies | Pending |

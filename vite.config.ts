@@ -1,3 +1,4 @@
+import { geoPlugin } from './server/geoPlugin';
 import path from "path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
@@ -6,11 +7,24 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { visualizer } from 'rollup-plugin-visualizer';
 import type { PluginOption } from 'vite';
 
+// Missing static files can return the SPA shell with status 200. Validate
+// both reads (including old installations) and writes. Workbox serializes
+// each callback into the service worker, so keep each one self-contained.
+const runtimeFiles = [{
+  cacheWillUpdate: async ({ response }: { response: Response }) =>
+    response.status === 200 && !/\b(?:html|json|xml)\b/i.test(response.headers.get('Content-Type') ?? '')
+      && !/\bno-store\b/i.test(response.headers.get('Cache-Control') ?? '') ? response : null,
+  cachedResponseWillBeUsed: async ({ cachedResponse }: { cachedResponse?: Response }) =>
+    cachedResponse?.status === 200 && !/\b(?:html|json|xml)\b/i.test(cachedResponse.headers.get('Content-Type') ?? '')
+      && !/\bno-store\b/i.test(cachedResponse.headers.get('Cache-Control') ?? '') ? cachedResponse : null,
+}];
+
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     UnoCSS(),
+    geoPlugin(),
     {
       name: 'kuromoji-browser-loader',
       enforce: 'pre',
@@ -72,20 +86,20 @@ export default defineConfig(({ mode }) => ({
         overrideManifestIcons: true,
       },
       manifest: {
-        name: 'tabitomo - AI-Powered Translation Companion',
+        name: 'tabitomo · Travel Companion',
         short_name: 'tabitomo',
-        description: 'Your AI-powered travel companion for instant translation. Support text, voice, and image translation with OCR.',
-        theme_color: 'transparent',
-        background_color: '#eef2ff',
+        description: 'Plan a day, explore nearby places and practice local conversations with your travel companion.',
+        theme_color: '#f2f2f7',
+        background_color: '#f2f2f7',
         display: 'standalone',
         orientation: 'portrait',
         scope: '/',
         start_url: '/app',
       },
       workbox: {
-        skipWaiting: true,
+        skipWaiting: false,
         clientsClaim: true,
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,wasm}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2,wasm}'],
         globIgnores: [
           // Local PP-OCR pulls large ONNX/OpenCV assets. Keep them lazy and cache on demand.
           '**/vendor-ocr-*.js',
@@ -93,9 +107,9 @@ export default defineConfig(({ mode }) => ({
           '**/worker-entry-*.js',
           '**/ort.bundle.min-*.js',
           '**/ort-*.wasm',
-          // Local ASR pulls sherpa runtime/model assets lazily from a user-configured directory.
-          '**/vendor-asr-*.js',
-          '**/easy-asr*.js',
+          // Keep the optional map renderer out of the first install. Tiles are never precached.
+          '**/openMap-*.{js,css}',
+          // The app provides the speech library. Only model data comes from the configured directory.
           '**/sherpa-onnx-*.js',
           '**/sherpa-onnx-*.wasm',
           '**/sherpa-onnx-*.data',
@@ -104,29 +118,55 @@ export default defineConfig(({ mode }) => ({
         ],
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => /\.(?:wasm|js|data|onnx|txt)$/i.test(url.pathname) && (
-              url.pathname.includes('sherpa') ||
-              url.pathname.includes('sensevoice') ||
-              url.pathname.includes('sense-voice') ||
-              url.pathname.includes('whisper') ||
-              url.pathname.endsWith('/tokens.txt') ||
-              url.pathname.endsWith('.onnx')
-            ),
+            // The old translator can reload its cached HTML before the new
+            // worker takes control. The new entry is already in the precache.
+            urlPattern: ({ sameOrigin, url, request }) => sameOrigin && !url.search
+              && request.destination === 'script' && !request.headers.has('Authorization')
+              && !request.headers.has('Range') && /^\/assets\/index-[\w-]+\.js$/.test(url.pathname),
+            handler: 'NetworkOnly',
+            options: {
+              plugins: [{
+                fetchDidSucceed: async ({ response }: { response: Response }) => {
+                  if (!response.ok || /\bhtml\b/i.test(response.headers.get('Content-Type') ?? '')) {
+                    throw new Error('App entry is no longer available');
+                  }
+                  return response;
+                },
+              }],
+              precacheFallback: { fallbackURL: '/recover-entry.js' },
+            },
+          },
+          {
+            urlPattern: ({ sameOrigin, url, request }) => sameOrigin && !url.search
+              && !request.headers.has('Authorization') && !request.headers.has('Range')
+              && /^\/assets\/openMap-[\w-]+\.(?:js|css)$/.test(url.pathname),
             handler: 'CacheFirst',
             options: {
-              cacheName: 'local-asr-runtime-cache',
+              cacheName: 'map-renderer',
+              expiration: { maxEntries: 4, maxAgeSeconds: 30 * 24 * 60 * 60 },
+              plugins: runtimeFiles,
+            },
+          },
+          {
+            urlPattern: ({ url, request, sameOrigin }) => !request.headers.has('Range')
+              && !request.headers.has('Authorization') && !url.search && (
+                (sameOrigin && /^\/assets\/sherpa-onnx-[\w-]+\.(?:wasm|js)$/.test(url.pathname))
+                || (request.credentials === 'omit' && /\/(?:tokens\.txt|(?:encoder|decoder|model|silero_vad)\.onnx)$/.test(url.pathname))
+              ),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'local-asr-runtime-cache-v2',
               expiration: {
                 maxEntries: 24,
                 maxAgeSeconds: 30 * 24 * 60 * 60 // 30 days
               },
-              cacheableResponse: {
-                statuses: [0, 200, 206]
-              },
-              rangeRequests: true
+              plugins: runtimeFiles,
             }
           },
           {
-            urlPattern: /\/assets\/(?:vendor-ocr|localPpocrWorker|worker-entry|ort\.bundle\.min)-.*\.js$/,
+            urlPattern: ({ sameOrigin, url, request }) => sameOrigin && !url.search
+              && !request.headers.has('Authorization') && !request.headers.has('Range')
+              && /^\/assets\/(?:vendor-ocr|localPpocrWorker|worker-entry|ort\.bundle\.min)-[\w-]+\.js$/.test(url.pathname),
             handler: 'CacheFirst',
             options: {
               cacheName: 'ocr-runtime-cache',
@@ -134,13 +174,13 @@ export default defineConfig(({ mode }) => ({
                 maxEntries: 8,
                 maxAgeSeconds: 365 * 24 * 60 * 60 // 1 year
               },
-              cacheableResponse: {
-                statuses: [0, 200]
-              }
+              plugins: runtimeFiles,
             }
           },
           {
-            urlPattern: /\/kuromoji\/dict\/.*\.gz$/,
+            urlPattern: ({ sameOrigin, url, request }) => sameOrigin && !url.search
+              && !request.headers.has('Authorization') && !request.headers.has('Range')
+              && /^\/kuromoji\/dict\/[\w.-]+\.gz$/.test(url.pathname),
             handler: 'CacheFirst',
             options: {
               cacheName: 'kuromoji-dict-cache',
@@ -148,14 +188,14 @@ export default defineConfig(({ mode }) => ({
                 maxEntries: 50,
                 maxAgeSeconds: 365 * 24 * 60 * 60 // 1 year
               },
-              cacheableResponse: {
-                statuses: [0, 200]
-              }
+              plugins: runtimeFiles,
             }
           },
           {
-            // Cache WASM files (mozjpeg encoder from @jsquash/jpeg)
-            urlPattern: /.*\.wasm$/,
+            // Only tabitomo's lazy WebAssembly binaries are eligible.
+            urlPattern: ({ sameOrigin, url, request }) => sameOrigin && !url.search
+              && !request.headers.has('Authorization') && !request.headers.has('Range')
+              && /^\/assets\/(?:ort-wasm-|mozjpeg_enc-|zxing_reader-)[\w-]+\.wasm$/.test(url.pathname),
             handler: 'CacheFirst',
             options: {
               cacheName: 'wasm-cache',
@@ -163,14 +203,12 @@ export default defineConfig(({ mode }) => ({
                 maxEntries: 10,
                 maxAgeSeconds: 365 * 24 * 60 * 60 // 1 year
               },
-              cacheableResponse: {
-                statuses: [0, 200]
-              }
+              plugins: runtimeFiles,
             }
           }
         ],
         navigateFallback: '/index.html',
-        navigateFallbackAllowlist: [/^\/(?:app(?:\/.*)?|welcome)?$/]
+        navigateFallbackAllowlist: [/^\/(?:app(?:\/[^?]*)?|welcome)?(?:\?.*)?$/]
       }
     }),
     // Bundle analyzer - only in analyze mode
@@ -205,38 +243,10 @@ export default defineConfig(({ mode }) => ({
     copyPublicDir: true,
     rollupOptions: {
       output: {
-        manualChunks: (id, { getModuleInfo }) => {
-          // Check if this module imports React (including transitive dependencies)
-          const hasReactImport = (id: string): boolean => {
-            if (!id.includes('node_modules/')) return false;
-            if (id.includes('node_modules/react/') ||
-                id.includes('node_modules/react-dom/') ||
-                id.includes('node_modules/scheduler/')) {
-              return true;
-            }
-
-            const info = getModuleInfo(id);
-            if (!info) return false;
-
-            // Check if any imports include react
-            return info.importedIds.some(importId =>
-              importId.includes('/react/') ||
-              importId.includes('/react-dom/') ||
-              importId.includes('/scheduler/')
-            );
-          };
-
-          // Bundle ALL React and React-dependent modules together
-          if (id.includes('node_modules/react') ||
-              id.includes('node_modules/scheduler') ||
-              id.includes('node_modules/@radix-ui/') ||
-              id.includes('lucide-react') ||
-              id.includes('react-router') ||
-              id.includes('@remix-run') ||
-              id.includes('react-dropzone') ||
-              id.includes('react-markdown') ||
-              id.includes('streamdown') ||
-              hasReactImport(id)) {
+        manualChunks: (id) => {
+          // Keep the runtime stable across routes. Leave secondary React components
+          // (translation, Markdown and image tools) in their lazy import graphs.
+          if (/\/node_modules\/(?:react|react-dom|scheduler)\//.test(id)) {
             return 'vendor-react';
           }
 
@@ -245,11 +255,6 @@ export default defineConfig(({ mode }) => ({
               id.includes('@ai-sdk/') ||
               id.includes('node_modules/openai/')) {
             return 'vendor-ai';
-          }
-
-          // Local ASR wrapper/runtime entry stays lazy and separate from the app shell.
-          if (id.includes('node_modules/speech-asr/')) {
-            return 'vendor-asr';
           }
 
           // Local PP-OCR dependencies are large and are only needed for image OCR.
@@ -270,7 +275,6 @@ export default defineConfig(({ mode }) => ({
           }
 
           // Let Vite auto-bundle everything else, including:
-          // - local ASR runtime (configured externally and loaded lazily)
           // - QR libraries (dynamically imported)
           // - Japanese libs (dynamically imported)
           // - Image processing (dynamically imported)

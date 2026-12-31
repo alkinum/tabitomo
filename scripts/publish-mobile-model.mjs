@@ -3,8 +3,8 @@ import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const ASSET_ORIGIN = 'https://assets.tabitomo.alkinum.io';
-const DEFAULT_BUCKET = 'tabitomo-assets';
+// Optional tooling for operators who maintain their own mirror. The app uses
+// its bundled file pins and never discovers an uploaded manifest automatically.
 const APP_VERSION = '0.1.0';
 const MIN_IOS = '16.4';
 
@@ -26,14 +26,20 @@ const modelId = args[0];
 const sourceDirectory = args[1] ? path.resolve(args[1]) : null;
 const version = readOption('--version');
 const license = readOption('--license');
-const bucket = readOption('--bucket') || DEFAULT_BUCKET;
+const bucket = readOption('--bucket') || process.env.TABITOMO_MODEL_BUCKET;
+const origin = readOption('--origin') || process.env.TABITOMO_MODEL_ASSET_ORIGIN;
+const ASSET_ORIGIN = origin?.replace(/\/+$/, '');
 const accountId = readOption('--account-id') || process.env.TABITOMO_R2_ACCOUNT_ID || process.env.CLOUDFLARE_ACCOUNT_ID;
 const dryRun = args.includes('--dry-run');
 const model = MODELS[modelId];
 
-if (!model || !sourceDirectory || !version || !license) {
-  console.error('Usage: pnpm models:publish-mobile <model-id> <flat-source-directory> --version <version> --license <SPDX-or-license-name> [--bucket tabitomo-assets] [--account-id id] [--dry-run]');
+if (!model || !sourceDirectory || !version || !license || !ASSET_ORIGIN || (!dryRun && !bucket)) {
+  console.error('Usage: pnpm models:publish-mobile <model-id> <flat-source-directory> --version <version> --license <SPDX-or-license-name> --origin <https-origin> [--bucket <mirror-bucket>] [--account-id id] [--dry-run]');
   console.error(`Supported model IDs: ${Object.keys(MODELS).join(', ')}`);
+  process.exit(1);
+}
+if (!URL.canParse(ASSET_ORIGIN) || !ASSET_ORIGIN.startsWith('https://') || new URL(ASSET_ORIGIN).origin !== ASSET_ORIGIN) {
+  console.error('Use a public HTTPS origin without a path or credentials.');
   process.exit(1);
 }
 if (!dryRun && !accountId) {
@@ -89,8 +95,8 @@ const manifest = {
   }],
 };
 
-await mkdir(path.resolve('output/model-manifests'), { recursive: true });
-const manifestPath = path.resolve('output/model-manifests', `${modelId}.json`);
+await mkdir(path.resolve('output/mirror-manifests'), { recursive: true });
+const manifestPath = path.resolve('output/mirror-manifests', `${modelId}.json`);
 await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
 if (dryRun) {

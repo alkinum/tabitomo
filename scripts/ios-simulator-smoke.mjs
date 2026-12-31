@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
+import { spokenFixture } from './spoken-fixture.mjs';
 import { ensureDistinctScreenshots } from './ios-screenshot-check.mjs';
 
 const rootDir = path.resolve(new URL('..', import.meta.url).pathname);
@@ -30,8 +31,9 @@ const speechProviderSmokeResultFileName = 'tabitomo-speech-provider-smoke-result
 const localModelRuntimeSmokeResultFileName = 'tabitomo-local-model-runtime-smoke-result.json';
 const qrImportSmokeResultFileName = 'tabitomo-qr-import-smoke-result.json';
 
+const requestedRuntime = process.env.IOS_SMOKE_OS_VERSION?.trim();
+const requestedDevice = process.env.IOS_SMOKE_DEVICE_TYPE?.trim();
 const preferredDeviceTypes = [
-  ...(process.env.IOS_SMOKE_DEVICE_TYPE ? [process.env.IOS_SMOKE_DEVICE_TYPE] : []),
   'com.apple.CoreSimulator.SimDeviceType.iPhone-16',
   'com.apple.CoreSimulator.SimDeviceType.iPhone-15',
   'com.apple.CoreSimulator.SimDeviceType.iPhone-14',
@@ -89,13 +91,15 @@ const compareVersionsDesc = (left, right) => {
 const selectRuntimeAndDevice = () => {
   const { runtimes = [] } = parseJsonCommand('xcrun', ['simctl', 'list', 'runtimes', '-j']);
   const iosRuntimes = runtimes
-    .filter((runtime) => runtime.isAvailable && runtime.platform === 'iOS')
+    .filter((runtime) => runtime.isAvailable && runtime.platform === 'iOS'
+      && (!requestedRuntime || runtime.version === requestedRuntime))
     .sort((left, right) => compareVersionsDesc(left.version, right.version));
 
   for (const runtime of iosRuntimes) {
     const supportedDeviceTypes = runtime.supportedDeviceTypes || [];
     const supportedIdentifiers = new Set(supportedDeviceTypes.map((deviceType) => deviceType.identifier));
-    const preferredIdentifier = preferredDeviceTypes.find((identifier) => supportedIdentifiers.has(identifier));
+    // Never attribute a fallback device's result to a requested form factor.
+    const preferredIdentifier = requestedDevice || preferredDeviceTypes.find((identifier) => supportedIdentifiers.has(identifier));
     const fallback = supportedDeviceTypes.find((deviceType) => deviceType.productFamily === 'iPhone');
     const deviceType = preferredIdentifier
       ? supportedDeviceTypes.find((candidate) => candidate.identifier === preferredIdentifier)
@@ -109,7 +113,7 @@ const selectRuntimeAndDevice = () => {
     }
   }
 
-  throw new Error('No available iOS Simulator runtime with an iPhone device type was found.');
+  throw new Error('No available iOS simulator for ' + (requestedDevice || 'iPhone') + ' on ' + (requestedRuntime || 'an installed runtime') + '.');
 };
 
 const findApps = async (directory) => {
@@ -267,12 +271,12 @@ const startTinyModelPackServer = async () => {
       }
 
       providerRequests.push(body);
-      const userContent = JSON.stringify((body.messages || []).filter((message) => message?.role === 'user'));
+      const isQuestion = body.messages?.some(message => message.role === 'system' && message.content.includes('practical travel language assistant'));
 
       if (body.stream) {
         const responseText = body.model === 'tabitomo-native-image-vlm-smoke'
           ? mockImageTranslation
-          : userContent.includes('Answer only')
+          : isQuestion
           ? mockAnswer
           : mockExplanation;
         response.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -467,6 +471,10 @@ try {
   run('xcrun', ['simctl', '--set', deviceSetPath, 'boot', deviceId]);
   run('xcrun', ['simctl', '--set', deviceSetPath, 'bootstatus', deviceId, '-b']);
   run('xcrun', ['simctl', '--set', deviceSetPath, 'ui', deviceId, 'appearance', 'light']);
+  if (process.env.IOS_SMOKE_INCREASE_CONTRAST === '1') {
+    run('xcrun', ['simctl', '--set', deviceSetPath, 'ui', deviceId, 'increase_contrast', 'enabled']);
+    console.log('Increase Contrast enabled.');
+  }
   if (preferredContentSize) {
     run('xcrun', ['simctl', '--set', deviceSetPath, 'ui', deviceId, 'content_size', preferredContentSize]);
     console.log(`Dynamic Type: ${preferredContentSize}`);
@@ -519,22 +527,6 @@ try {
   await waitForJsonFile(smokeSceneAckFile, 60000, (candidate) => candidate?.scene === 'main');
   await new Promise((resolve) => setTimeout(resolve, 1500));
 
-  const checkSafeArea = async (scene, surface = 'workspace', suffix = scene) => {
-    const file = path.join(dataContainer, 'Documents', `tabitomo-safe-area-${surface}.json`);
-    const requiresKeyboard = scene === 'main-keyboard' || scene === 'settings-keyboard' || scene === 'setup-keyboard';
-    const result = await waitForJsonFile(file, 20000, value => value?.scene === scene && value.passed === true && (!requiresKeyboard || value.keyboardVisible) && (!scene.endsWith('keyboard-dismiss') || !value.keyboardVisible)).catch(async error => {
-      const latest = await readFile(file, 'utf8').catch(() => '{}');
-      await writeFile(path.join(artifactsDir, `safe-area-${suffix}-failure.json`), latest);
-      console.error(`Failed native geometry: ${latest}`);
-      throw error;
-    });
-    if (result.passed !== true) throw new Error(`Unsafe native layout: ${JSON.stringify(result)}`);
-    await writeFile(path.join(artifactsDir, `safe-area-${suffix}.json`), JSON.stringify(result, null, 2));
-    console.log(`Safe Area passed: ${suffix}; top=${result.insets.top}, bottom=${result.insets.bottom}, contentY=${result.inner.y}.`);
-  };
-  await checkSafeArea('main', 'workspace', 'first-screen-light');
-
-  if (requestedSmokeScenes.some(scene => scene.startsWith('store-'))) run('xcrun', ['simctl', '--set', deviceSetPath, 'status_bar', deviceId, 'override', '--time', '9:41', '--batteryState', 'discharging', '--batteryLevel', '100']);
   const capturedScreenshots = [];
   const captureScreenshot = async (name) => {
     const screenshotPath = path.join(artifactsDir, `${name}.png`);
@@ -545,6 +537,23 @@ try {
     return size;
   };
 
+  const checkSafeArea = async (scene, surface = 'workspace', suffix = scene) => {
+    const file = path.join(dataContainer, 'Documents', `tabitomo-safe-area-${surface}.json`);
+    const requiresKeyboard = scene === 'main-keyboard' || scene === 'settings-keyboard' || scene === 'setup-keyboard';
+    const result = await waitForJsonFile(file, 20000, value => value?.scene === scene && value.passed === true && (!requiresKeyboard || value.keyboardVisible) && (!scene.endsWith('keyboard-dismiss') || !value.keyboardVisible)).catch(async error => {
+      const latest = await readFile(file, 'utf8').catch(() => '{}');
+      await writeFile(path.join(artifactsDir, `safe-area-${suffix}-failure.json`), latest);
+      console.error(`Failed native geometry: ${latest}`);
+      await captureScreenshot(`safe-area-${suffix}-failure`).catch(() => {});
+      throw error;
+    });
+    if (result.passed !== true) throw new Error(`Unsafe native layout: ${JSON.stringify(result)}`);
+    await writeFile(path.join(artifactsDir, `safe-area-${suffix}.json`), JSON.stringify(result, null, 2));
+    console.log(`Safe Area passed: ${suffix}; top=${result.insets.top}, bottom=${result.insets.bottom}, contentY=${result.inner.y}.`);
+  };
+  await checkSafeArea('main', 'workspace', 'first-screen-light');
+
+  if (requestedSmokeScenes.some(scene => scene.startsWith('store-'))) run('xcrun', ['simctl', '--set', deviceSetPath, 'status_bar', deviceId, 'override', '--time', '9:41', '--batteryState', 'discharging', '--batteryLevel', '100']);
   const lightSize = await captureScreenshot('first-screen-light');
 
   run('xcrun', ['simctl', '--set', deviceSetPath, 'ui', deviceId, 'appearance', 'dark']);
@@ -556,6 +565,7 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 1000));
 
   const allSmokeScenes = [
+    'travel-home', 'travel-plan', 'travel-history', 'travel-footprints', 'travel-log', 'travel-atlas', 'travel-sync', 'travel-progress', 'travel-adjust', 'travel-guide', 'travel-phrases', 'travel-stop', 'travel-map', 'travel-leg', 'travel-here', 'travel-pin', 'travel-nearby',
     'main',
     'main-keyboard',
     'main-keyboard-dismiss',
@@ -575,7 +585,6 @@ try {
     'settings-image',
     'settings-jina',
     'settings-config',
-    'privacy-consent',
     'store-translation',
     'store-explanation',
     'store-qa',
@@ -600,6 +609,10 @@ try {
     'setup-image',
     'setup-import',
   ];
+  // Opt in to real Apple requests. The normal suite also works without a network.
+  for (const scene of ['travel-live', 'travel-live-options']) {
+    if (requestedSmokeScenes.includes(scene)) allSmokeScenes.push(scene);
+  }
   const invalidRequestedScenes = requestedSmokeScenes.filter((scene) => !allSmokeScenes.includes(scene));
   if (invalidRequestedScenes.length > 0) {
     throw new Error(`Unknown iOS smoke scene(s): ${invalidRequestedScenes.join(', ')}`);
@@ -609,6 +622,11 @@ try {
 
   for (const scene of smokeScenes) {
     console.log(`Opening smoke scene: ${scene}...`);
+    if (scene.startsWith('travel-live')) {
+      run('xcrun', ['simctl', '--set', deviceSetPath, 'privacy', deviceId, 'grant', 'location', bundleId]);
+      run('xcrun', ['simctl', '--set', deviceSetPath, 'location', deviceId, 'set', '39.9087,116.3975']);
+      await rm(path.join(dataContainer, 'Documents', 'tabitomo-travel-services.json'), { force: true });
+    }
     const payload = scene === 'settings-model-pack-install'
       ? { scene, modelPackManifestUrl: tinyModelPackServer.manifestUrl }
       : scene === 'text-provider-smoke'
@@ -637,6 +655,7 @@ try {
       await rm(speechProviderSmokeResultFile, { force: true });
     }
     if (scene === 'local-model-runtime-smoke') {
+      await writeFile(path.join(dataContainer, 'Documents', 'tabitomo-local-model-airport.wav'), await spokenFixture(tempRoot));
       await rm(localModelRuntimeSmokeResultFile, { force: true });
     }
     await rm(smokeSceneAckFile, { force: true });
@@ -655,6 +674,18 @@ try {
       20000,
       (candidate) => candidate?.scene === scene,
     );
+    if (scene.startsWith('travel-live')) {
+      const result = await waitForJsonFile(path.join(dataContainer, 'Documents', 'tabitomo-travel-services.json'),
+        150000, candidate => candidate?.status === 'finished');
+      console.log('MapKit integration', JSON.stringify(result));
+      await writeFile(path.join(artifactsDir, 'travel-services.json'), JSON.stringify(result, null, 2));
+      if (!result.location || !result.progress || result.journal !== 'passed' || (result.region === 'Beijing' && !result.fromHere)) {
+        throw new Error('Foreground location, from-here routing or journal check failed. See travel-services.json.');
+      }
+      if (!result.places || !result.legs || !result.modes.walking?.vertices) {
+        throw new Error('MapKit landmark search or directions unavailable. See travel-services.json for mode status.');
+      }
+    }
     if (!keyboardWarmed && (scene === 'main-keyboard' || scene === 'settings-keyboard' || scene === 'setup-keyboard')) {
       // A fresh simulator presents the one-time QuickPath introduction instead
       // of keys. Reopen after that first presentation to capture the keyboard.
@@ -667,13 +698,23 @@ try {
     // native sheet presentation finish even when cold startup exceeded waitMs.
     await new Promise((resolve) => setTimeout(resolve, 1500));
     await captureScreenshot(`smoke-${scene}`);
+    if (scene === 'settings-qr') {
+      run('pnpm', ['--dir', 'packages/tabitomo-core', 'exec', 'tsx', '../../scripts/read-ios-config-qr.ts',
+        path.join(artifactsDir, 'smoke-settings-qr.png')]);
+    }
+    if (scene.startsWith('travel-')) await checkSafeArea(scene, ['travel-history', 'travel-footprints', 'travel-log', 'travel-atlas', 'travel-sync', 'travel-stop', 'travel-adjust', 'travel-leg', 'travel-here', 'travel-pin', 'travel-nearby', 'travel-live-options'].includes(scene) ? 'sheet' : 'workspace');
     if (['main', 'main-keyboard', 'main-keyboard-dismiss', 'config-guidance', 'safe-area-return'].includes(scene)) await checkSafeArea(scene);
     if (['settings', 'settings-keyboard', 'settings-hymt2', 'settings-speech', 'settings-image', 'settings-jina', 'settings-config', 'settings-qr', 'settings-local', 'settings-model-packs', 'setup-import', 'setup-speech', 'setup-image', 'setup-choice', 'setup-manual', 'setup-keyboard', 'setup-keyboard-dismiss', 'setup-expand', 'setup-collapse', 'language-picker', 'qr-scanner', 'device-qa'].includes(scene)) await checkSafeArea(scene, 'sheet');
     if (scene === 'image-lightbox') await checkSafeArea(scene, 'lightbox');
     if (captureAllThemes) {
       run('xcrun', ['simctl', '--set', deviceSetPath, 'ui', deviceId, 'appearance', 'dark']);
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      // Let both the native map and the React Native theme finish the appearance transition.
+      await new Promise(resolve => setTimeout(resolve, scene.startsWith('travel-') ? 2200 : 1000));
       await captureScreenshot(`smoke-${scene}-dark`);
+      if (scene === 'settings-qr') {
+        run('pnpm', ['--dir', 'packages/tabitomo-core', 'exec', 'tsx', '../../scripts/read-ios-config-qr.ts',
+          path.join(artifactsDir, 'smoke-settings-qr-dark.png')]);
+      }
       run('xcrun', ['simctl', '--set', deviceSetPath, 'ui', deviceId, 'appearance', 'light']);
     }
     if (scene === 'settings-qr-import') {
@@ -850,6 +891,9 @@ try {
         if (result.models?.[key]?.modelId !== modelId || result.models?.[key]?.runtime !== runtime) {
           throw new Error(`Local-model runtime smoke returned an unexpected ${key} result: ${JSON.stringify(result.models?.[key])}`);
         }
+      }
+      if (!result.models?.whisper?.matched || !result.models?.senseVoice?.matched) {
+        throw new Error('Local speech did not recognize both expected words in the airport sample.');
       }
       if (!(result.models?.ppocr?.lines > 0)) {
         throw new Error(`Local-model runtime smoke PP-OCR detected no lines: ${JSON.stringify(result.models?.ppocr)}`);

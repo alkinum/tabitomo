@@ -1,28 +1,20 @@
-# App Review notes
+# App Review notes · working draft
 
-The following description can be copied to Review Notes after the dedicated review connection has been provisioned. Do not paste this preparation heading or leave a placeholder credential in App Store Connect.
+Use the following instructions after a dedicated, limited-scope review profile has been provided privately through App Store Connect. Do not commit credentials, QR payloads, live itineraries or personal information to this repository.
 
-tabitomo is a native React Native translation client for iPhone and iPad. It supports text translation, language explanations, quick language questions, speech recognition, photo OCR and image translation. There is no tabitomo account, in-app purchase, subscription, advertising, public content feed or user-to-user messaging. Users supply an existing compatible AI service connection; third-party service charges are separate. The app does not sell API credits or direct users to purchase them.
+tabitomo is an iPhone and iPad travel companion. The native app combines a manual itinerary, Apple Maps, an optional AI guide, a phrasebook and a translator. No tabitomo account is required. The app does not sell an AI service or include a subscription. Some optional providers require separate accounts and may charge for use.
 
-For full review access, we provide a dedicated, limited-scope test connection through the App Review Information field or attachment. Open Manual setup → General AI and enter the provided endpoint, API key and model, then save. The connection must support both text and image input. Where OCR or transcription use a separate service, the supplied configuration includes those connections as well. The reviewers should not need to purchase an account or create a personal provider key. No secret is embedded in the app or public repository.
+## Review paths
 
-Suggested review steps:
+1. Launch the app. Choose **New trip** or tap **Kyoto** under **Day trips**. Add a stop, change its length of stay, set a fixed time and change its position. Tap the date under the destination to add another day. Confirm with the checkmark. Edit a stop to move it there. Manual scheduling, editing and starter conversations work without credentials or location access.
+2. Tap a connection between two stops. Choose a mode or enter a duration. For pinned places, **Compare travel times** requests current estimates. **Route & maps** shows the day's map and route options. Transit offers an ETA where available. Use Apple Maps for departures. Coverage varies by region. A stop’s **… → Directions** action can compare directions using a single location fix. A typed area or manually chosen pin works when permission is denied. In today’s sample trip, tap the circle to record a visit and **Adjust times** to preview a later departure. Try **Skip stop** and **Restore**. **Use location** updates nearby reminders while Plan is visible. **Navigate** opens Apple Maps.
+3. Tap the gear. The **Settings** title opens a menu of sections. In **AI**, select the supplied review connection. Saving enables use of that provider. Selecting a service or using an online tool sends the relevant request to the service without a separate in-app confirmation. The bundled privacy policy describes data recipients. System permissions are requested when needed.
+4. Use **Plan with AI** to preview new stops or reorder existing ones. Try **Guide** at a stop or in a typed neighborhood. Use optional **Web Search** with a DeepSeek review credential. Only selected recommendations change the itinerary.
+5. Choose **… → Phrases** at a market stop. Use a starter dialogue or customize a situation and generate conversations in the local language. Play, copy or save a line or conversation. Saved conversations are available locally.
+6. In **Translate**, try Japanese to English text, explanation and Q&A. Speech, photos and camera are optional. Standard iOS Speech can contact Apple. On-device recognition and Vision do not by themselves enable translation. **Settings → Offline** offers additional recognition models. A general text model can be remote, served locally or provided by Apple on supported devices.
+7. In **Settings → Data**, inspect the privacy policy. Delete travel data separately from local provider profiles. Optional private iCloud settings sync is on by default. It includes credentials in an encrypted field and excludes trips, saved conversations and downloaded models. The private cloud copy has its own deletion control.
+8. In **Plan → Travel history**, try **Record trip** and **Footprints → Add footprint**. Choose a year and month and open a pin. In **Settings → Data → iCloud for travel**, the independent **Sync trips and footprints** switch starts off. With the same iCloud account on two devices, enable it on both and try **Sync travel now**. The switch covers trips, stops, visit details, pins and notes. Saved conversations stay on each device. **Delete iCloud travel copy** keeps local copies and pauses travel sync.
 
-1. On launch, open Privacy policy in setup to read the bundled policy without signing in. Set up later opens the workspace; Settings is always available.
-2. Configure the supplied review connection. Select English and Japanese, enter “Where is the station?”, and explicitly allow data sharing when prompted. Permission is scoped to the displayed recipient and data type for this app session. Cancel results in no provider request.
-3. Use Explain for a phrase and Q&A for a language question. Copy or listen to the result. Verify the selected AI service is used.
-4. Select a photo or photograph a sign; approve camera access only when prompted. Image sending needs separate permission. Switch between direct image translation and OCR as appropriate to the supplied configuration.
-5. Use Speech for a short phrase. Standard Apple Speech may contact Apple and requires sharing consent and system permission. Local recognition stays on device where supported; recognized text needs a separate consent before translation. No background audio entitlement is requested.
-6. In Settings → Data, open the privacy controls, reset sharing permissions, and retry a request. Delete saved settings removes local keys and turns off iCloud settings sync. Delete iCloud copy removes the remote settings even when sync is off, with a visible error if the network/account is unavailable. Other signed-in devices must also disable sync to prevent re-upload.
-7. Private iCloud settings sync is enabled by default, including API keys in a CloudKit encrypted field; it can be disabled before saving. Downloaded models are stored locally and are not synced. Settings may be transferred in a password-encrypted file or QR code.
+## Internal release checks
 
-Translation requires a configured provider. Downloadable local OCR/speech recognition does not imply a fully offline translator. AI output can be inaccurate. The interface is currently English. The native app is not a website wrapper. The website product page is separate at /welcome and the Web app at /app.
-
-## Internal preparation — exclude from the submitted notes
-
-- Provision a revocable review-only key and working text/vision model, with enough quota and no IP restriction that blocks Apple. Provide endpoint/model/key privately in App Store Connect. If importing an encrypted `.ttconfig`, provide its password privately as well.
-- Verify the same submitted binary with these connections; provide any network/region restrictions explicitly. Review access must remain available throughout review.
-- Run synthetic live probes only in a controlled credentials environment:
-  `TABITOMO_PROVIDER_SMOKE_CONSENT=1 TABITOMO_PROVIDER_SMOKE_REQUIRED=all pnpm test:provider-smoke`.
-- Use `.agents/ios-real-device-qa.md` and the report validator. Simulator mock data and a recording of the app do not replace functional review access. Physical Release builds no longer accept QA smoke links; use signed development QA for automated diagnostics and manually test the matching TestFlight build.
-- Review name, phone and email are intentionally omitted per the current task scope.
+Before submission, verify the URLs, review access, actual credentials, final language support, cloud configuration, system permission text, AI data-sharing permission, retention disclosures and signed-device behavior. The captured translation is a sample and does not demonstrate live inference.

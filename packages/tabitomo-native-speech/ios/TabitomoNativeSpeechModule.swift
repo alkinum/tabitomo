@@ -13,6 +13,8 @@ public final class TabitomoNativeSpeechModule: Module {
   private var recognizer: SFSpeechRecognizer?
   private var latestTranscript = ""
   private var isRecording = false
+  private var audioSessionActive = false
+  private var pendingStops: [Promise] = []
   private var recognitionGeneration = 0
 
   public func definition() -> ModuleDefinition {
@@ -51,16 +53,22 @@ public final class TabitomoNativeSpeechModule: Module {
     }
 
     AsyncFunction("stopRecognitionAsync") { (promise: Promise) in
+      DispatchQueue.main.async { self.finishRecognition(promise) }
+    }
+
+    AsyncFunction("cancelRecognitionAsync") { (promise: Promise) in
       DispatchQueue.main.async {
-        let text = self.stopRecognition(cancel: false)
-        promise.resolve(["text": text])
+        self.completeRecognition(cancel: true)
+        promise.resolve(nil)
       }
     }
 
-    AsyncFunction("cancelRecognitionAsync") {
-      DispatchQueue.main.async {
-        _ = self.stopRecognition(cancel: true)
-      }
+    OnAppEntersBackground {
+      DispatchQueue.main.async { self.completeRecognition(cancel: true) }
+    }
+
+    OnDestroy {
+      DispatchQueue.main.async { self.completeRecognition(cancel: true) }
     }
   }
 
@@ -79,8 +87,14 @@ public final class TabitomoNativeSpeechModule: Module {
       return
     }
 
+    recognitionGeneration += 1
+    let generation = recognitionGeneration
     AVAudioSession.sharedInstance().requestRecordPermission { granted in
       DispatchQueue.main.async {
+        guard self.recognitionGeneration == generation else {
+          promise.reject("ERR_SPEECH_CANCELLED", "Speech recognition was cancelled.")
+          return
+        }
         guard granted else {
           promise.reject("ERR_MICROPHONE_NOT_AUTHORIZED", "Microphone permission has not been granted.")
           return
@@ -111,7 +125,6 @@ public final class TabitomoNativeSpeechModule: Module {
       return
     }
 
-    stopRecognition(cancel: true)
     let generation = recognitionGeneration
     speechRecognizer.queue = OperationQueue.main
 
@@ -123,12 +136,17 @@ public final class TabitomoNativeSpeechModule: Module {
     let audioSession = AVAudioSession.sharedInstance()
 
     do {
-      try audioSession.setCategory(.record, mode: .measurement, options: [.duckOthers])
-      try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+      try audioSession.setCategory(.record, mode: .measurement)
+      try audioSession.setActive(true)
+      audioSessionActive = true
 
       let inputNode = engine.inputNode
       let format = inputNode.outputFormat(forBus: 0)
-      inputNode.removeTap(onBus: 0)
+      guard format.sampleRate > 0, format.channelCount > 0 else {
+        completeRecognition(cancel: true)
+        promise.reject("ERR_MICROPHONE_UNAVAILABLE", "No microphone input is available.")
+        return
+      }
       inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
         request.append(buffer)
       }
@@ -152,15 +170,16 @@ public final class TabitomoNativeSpeechModule: Module {
           ])
 
           if result.isFinal {
-            _ = self.stopRecognition(cancel: false)
+            self.completeRecognition(cancel: false)
+            return
           }
         }
 
         if let error {
-          self.sendEvent(onSpeechError, [
-            "message": error.localizedDescription
-          ])
-          _ = self.stopRecognition(cancel: true)
+          if self.pendingStops.isEmpty {
+            self.sendEvent(onSpeechError, ["message": error.localizedDescription])
+          }
+          self.completeRecognition(cancel: true, error: error.localizedDescription)
         }
       }
 
@@ -170,41 +189,65 @@ public final class TabitomoNativeSpeechModule: Module {
       sendEvent(onSpeechState, ["state": "recording"])
       promise.resolve(nil)
     } catch {
-      _ = stopRecognition(cancel: true)
+      completeRecognition(cancel: true)
       promise.reject("ERR_SPEECH_START_FAILED", error.localizedDescription)
     }
   }
 
-  @discardableResult
-  private func stopRecognition(cancel: Bool) -> String {
-    // A completed/cancelled task can still deliver callbacks. It must never
-    // replace a newer transcript or stop the next recording session.
-    recognitionGeneration += 1
+  private func finishRecognition(_ promise: Promise) {
+    guard isRecording, let task = recognitionTask else {
+      recognitionGeneration += 1
+      promise.resolve(["text": latestTranscript])
+      return
+    }
+    pendingStops.append(promise)
+    if pendingStops.count > 1 { return }
+    let generation = recognitionGeneration
+    endInput()
+    task.finish()
+    // finish() stops accepting audio. Final recognition still arrives via the
+    // task callback, possibly after a network delay. Bound that wait.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+      guard let self, self.recognitionGeneration == generation else { return }
+      self.completeRecognition(cancel: true, error: self.latestTranscript.isEmpty
+        ? "No speech detected. Try again." : nil, keepTranscript: true)
+    }
+  }
+
+  private func endInput() {
     if let engine = audioEngine {
       engine.stop()
       engine.inputNode.removeTap(onBus: 0)
+      audioEngine = nil
+      recognitionRequest?.endAudio()
     }
-
-    recognitionRequest?.endAudio()
-
-    if cancel {
-      recognitionTask?.cancel()
-    } else {
-      recognitionTask?.finish()
+    if audioSessionActive {
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+      audioSessionActive = false
     }
+  }
 
+  private func completeRecognition(cancel: Bool, error: String? = nil, keepTranscript: Bool = false) {
+    recognitionGeneration += 1
+    endInput()
+    if cancel { recognitionTask?.cancel() }
     recognitionTask = nil
     recognitionRequest = nil
-    audioEngine = nil
     recognizer = nil
-
-    if isRecording {
-      sendEvent(onSpeechState, ["state": "idle"])
-    }
+    if cancel && !keepTranscript { latestTranscript = "" }
+    if isRecording { sendEvent(onSpeechState, ["state": "idle"]) }
     isRecording = false
-
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-    return latestTranscript
+    let stops = pendingStops
+    pendingStops = []
+    for promise in stops {
+      if let error {
+        promise.reject("ERR_SPEECH_STOP", error)
+      } else if cancel && !keepTranscript {
+        promise.reject("ERR_SPEECH_CANCELLED", "Speech recognition was cancelled.")
+      } else {
+        promise.resolve(["text": latestTranscript])
+      }
+    }
   }
 
   private func authorizationPayload(_ status: SFSpeechRecognizerAuthorizationStatus) -> [String: Any] {

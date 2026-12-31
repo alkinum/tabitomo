@@ -86,3 +86,12 @@ test('settings edits advance their clock even if the device clock moves backward
   assert.equal(next.groups.generalAI.updatedAt, 101);
   assert.equal(next.groups.imageOCR.updatedAt, 100);
 });
+
+test('truncated or corrupted cloud groups cannot replace a saved profile', () => {
+  const base = createSettingsSyncSnapshot(DEFAULT_SETTINGS, 10);
+  for (const settings of [{ ...base.settings, generalAI: undefined },
+    { ...base.settings, imageOCR: { endpoint: 3 } },
+    { ...base.settings, inference: { mode: 'local', local: { apiKey: false } } }]) {
+    assert.equal(normalizeSettingsSyncSnapshot({ ...base, settings }), null);
+  }
+});

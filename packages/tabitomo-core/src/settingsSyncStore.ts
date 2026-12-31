@@ -290,15 +290,22 @@ export function createSettingsSyncStore(ports: SettingsSyncStorePorts) {
     });
   }
 
+  // Startup and the save button only need durable on-device storage. The
+  // foreground sync can merge later, including if a fetch is already pending.
+  const saveLocal = (settings: AISettings, baseline?: AISettings) => localQueue(async () => {
+    const previous = parse(await ports.readLocal());
+    const snapshot = createSettingsSyncSnapshot(settings, now(), previous, baseline);
+    await ports.writeLocal(JSON.stringify(snapshot));
+    return snapshot.settings;
+  });
+
   return {
+    loadLocal: localSettings,
+    saveLocal,
     load: sync,
     sync,
     async save(settings: AISettings, baseline?: AISettings) {
-      await localQueue(async () => {
-        const previous = parse(await ports.readLocal());
-        const snapshot = createSettingsSyncSnapshot(settings, now(), previous, baseline);
-        await ports.writeLocal(JSON.stringify(snapshot));
-      });
+      await saveLocal(settings, baseline);
       await sync();
       return await localSettings() ?? normalizeSettings(settings);
     },

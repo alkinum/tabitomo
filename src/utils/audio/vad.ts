@@ -1,314 +1,138 @@
-/**
- * Voice Activity Detection (VAD) utility using Web Audio API
- * Detects speech segments in audio stream and triggers callbacks
- * Uses modern MediaRecorder + AnalyserNode approach (no deprecated APIs)
- */
+import captureURL from './voiceCapture.worklet.js?url&no-inline';
+import { speechWav } from '../../../packages/tabitomo-core/src/speech';
 
 export interface VADConfig {
-  // Energy threshold parameters
-  energyThreshold?: number; // Energy threshold to detect voice (default: 30)
-  energyIntegrationTime?: number; // Time window for energy calculation in ms (default: 100)
-
-  // Voice activity parameters
-  minVoiceDuration?: number; // Minimum voice duration in ms (default: 250)
-  maxVoiceDuration?: number; // Maximum voice duration in ms before forcing split (default: 10000)
-  silenceDuration?: number; // Silence duration to end voice segment in ms (default: 800)
+  energyThreshold?: number;
+  energyIntegrationTime?: number;
+  minVoiceDuration?: number;
+  maxVoiceDuration?: number;
+  silenceDuration?: number;
 }
-
-const DEFAULT_CONFIG: Required<VADConfig> = {
-  energyThreshold: 30,
-  energyIntegrationTime: 100,
+const defaults = {
+  energyThreshold: 30, // -42 dBFS
+  energyIntegrationTime: 40,
   minVoiceDuration: 250,
   maxVoiceDuration: 10000,
   silenceDuration: 800,
 };
 
 export interface VADCallbacks {
-  onVoiceStart?: () => void;
-  onVoiceEnd?: (audioBlob: Blob) => void;
-  onSpeechData?: (energy: number) => void;
+  onFrame?(samples: Float32Array, rate: number): void;
+  onVoiceEnd(samples: Float32Array, rate: number): void;
+  onError(error: Error): void;
 }
 
+/** Let the browser filter and downsample before encoding each self-contained upload. */
+export async function voiceRecording(samples: Float32Array, rate: number) {
+  const target = 16_000;
+  let audio = samples;
+  if (rate !== target) {
+    const renderer = new OfflineAudioContext(1, Math.max(1, Math.round(samples.length * target / rate)), target);
+    const source = renderer.createBufferSource();
+    source.buffer = renderer.createBuffer(1, samples.length, rate);
+    source.buffer.getChannelData(0).set(samples);
+    source.connect(renderer.destination);
+    source.start();
+    audio = (await renderer.startRendering()).getChannelData(0);
+  }
+  return new Blob([speechWav(audio, target)], { type: 'audio/wav' });
+}
+
+/**
+ * MediaRecorder timeslices can depend on the first chunk for container headers.
+ * Segment PCM instead. Bound the leading silence and use sample counts so that
+ * throttled timers and a busy main thread cannot lose syllables or reorder audio.
+ */
 export class VoiceActivityDetector {
-  private config: Required<VADConfig>;
-  private callbacks: VADCallbacks;
+  private readonly config: Required<VADConfig>;
+  private context?: AudioContext;
+  private node?: AudioWorkletNode;
+  private source?: MediaStreamAudioSourceNode;
+  private blocks: Float32Array[] = [];
+  private rate = 0;
+  private length = 0;
+  private voiced = 0;
+  private silent = 0;
+  private flushed?: () => void;
 
-  private audioContext: AudioContext | null = null;
-  private analyser: AnalyserNode | null = null;
-  private mediaStreamSource: MediaStreamAudioSourceNode | null = null;
-  private mediaRecorder: MediaRecorder | null = null;
-
-  private isVoiceActive = false;
-  private voiceStartTime = 0;
-  private lastVoiceTime = 0;
-
-  private audioChunks: Blob[] = [];
-  private monitoringInterval: number | null = null;
-  private checkInterval: number | null = null;
-
-  constructor(config: VADConfig = {}, callbacks: VADCallbacks = {}) {
-    this.config = { ...DEFAULT_CONFIG, ...config };
-    this.callbacks = callbacks;
+  constructor(config: VADConfig = {}, private callbacks: VADCallbacks) {
+    this.config = { ...defaults, ...config };
   }
 
-  /**
-   * Start VAD with a media stream
-   */
-  async start(stream: MediaStream): Promise<void> {
-    // Create audio context
-    this.audioContext = new AudioContext();
-
-    // Create analyser node for energy detection
-    this.analyser = this.audioContext.createAnalyser();
-    this.analyser.fftSize = 2048;
-    this.analyser.smoothingTimeConstant = 0.8;
-
-    // Create media stream source
-    this.mediaStreamSource = this.audioContext.createMediaStreamSource(stream);
-
-    // Connect only to analyser (no destination to avoid echo)
-    this.mediaStreamSource.connect(this.analyser);
-
-    // Create MediaRecorder for actual audio capture
-    this.mediaRecorder = new MediaRecorder(stream, {
-      mimeType: this.getSupportedMimeType(),
+  async start(stream: MediaStream) {
+    const context = this.context = new AudioContext();
+    if (!context.audioWorklet) throw new Error('Realtime audio is unavailable. Turn off realtime transcription in Speech settings.');
+    await Promise.all([context.resume(), context.audioWorklet.addModule(captureURL)]);
+    if (context !== this.context) return;
+    this.rate = context.sampleRate;
+    const node = this.node = new AudioWorkletNode(context, 'tabitomo-voice-capture', {
+      channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1],
+      processorOptions: { frameMs: this.config.energyIntegrationTime },
     });
-
-    this.audioChunks = [];
-
-    this.mediaRecorder.ondataavailable = (event) => {
-      if (event.data.size > 0) {
-        this.audioChunks.push(event.data);
-      }
+    node.port.onmessage = ({ data }: MessageEvent<Float32Array | null>) => {
+      if (node !== this.node) return;
+      if (data) this.consume(data);
+      else this.flushed?.();
     };
-
-    // Start recording
-    this.mediaRecorder.start(100); // Collect data every 100ms
-
-    // Start monitoring energy levels
-    this.startMonitoring();
+    node.onprocessorerror = () => {
+      if (node === this.node) this.callbacks.onError(new Error('Voice capture stopped. Start a new recording.'));
+    };
+    this.source = context.createMediaStreamSource(stream);
+    this.source.connect(node);
+    node.connect(context.destination);
   }
 
-  /**
-   * Stop VAD
-   */
-  stop(): void {
-    // Stop monitoring
-    this.stopMonitoring();
-
-    // Flush any remaining audio
-    if (this.isVoiceActive) {
-      this.endVoice();
-    }
-
-    // Stop MediaRecorder
-    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
-      this.mediaRecorder.stop();
-    }
-
-    // Disconnect and cleanup
-    if (this.mediaStreamSource) {
-      this.mediaStreamSource.disconnect();
-      this.mediaStreamSource = null;
-    }
-
-    if (this.analyser) {
-      this.analyser.disconnect();
-      this.analyser = null;
-    }
-
-    if (this.audioContext) {
-      this.audioContext.close();
-      this.audioContext = null;
-    }
-
-    // Clear state
-    this.audioChunks = [];
-    this.isVoiceActive = false;
-    this.mediaRecorder = null;
-  }
-
-  /**
-   * Get supported MIME type for MediaRecorder
-   */
-  private getSupportedMimeType(): string {
-    const types = [
-      'audio/webm;codecs=opus',
-      'audio/webm',
-      'audio/ogg;codecs=opus',
-      'audio/mp4',
-    ];
-
-    for (const type of types) {
-      if (MediaRecorder.isTypeSupported(type)) {
-        return type;
-      }
-    }
-
-    return ''; // Use default
-  }
-
-  /**
-   * Start monitoring audio energy levels
-   */
-  private startMonitoring(): void {
-    if (!this.analyser) return;
-
-    const dataArray = new Uint8Array(this.analyser.frequencyBinCount);
-
-    // Monitor energy levels at regular intervals
-    this.monitoringInterval = window.setInterval(() => {
-      if (!this.analyser) return;
-
-      this.analyser.getByteFrequencyData(dataArray);
-
-      // Calculate average energy
-      const energy = this.calculateAverageEnergy(dataArray);
-
-      // Detect voice activity
-      this.processEnergy(energy);
-
-      // Call speech data callback
-      if (this.callbacks.onSpeechData) {
-        this.callbacks.onSpeechData(energy);
-      }
-    }, this.config.energyIntegrationTime);
-
-    // Check voice duration at regular intervals
-    this.checkInterval = window.setInterval(() => {
-      this.checkVoiceDuration();
-    }, 100);
-  }
-
-  /**
-   * Stop monitoring
-   */
-  private stopMonitoring(): void {
-    if (this.monitoringInterval !== null) {
-      clearInterval(this.monitoringInterval);
-      this.monitoringInterval = null;
-    }
-
-    if (this.checkInterval !== null) {
-      clearInterval(this.checkInterval);
-      this.checkInterval = null;
+  private consume(block: Float32Array) {
+    if (this.callbacks.onFrame) return this.callbacks.onFrame(block, this.rate);
+    let power = 0;
+    for (const sample of block) power += sample * sample;
+    const energy = 72 + 10 * Math.log10(power / block.length);
+    const ms = block.length * 1000 / this.rate;
+    this.blocks.push(block);
+    this.length += block.length;
+    if (energy >= this.config.energyThreshold) {
+      this.voiced += ms;
+      this.silent = 0;
+    } else if (!this.voiced) {
+      // Keep a short lead-in to include quiet consonants and never upload idle recording time.
+      while (this.length > this.rate * 0.28 && this.blocks.length > 1) this.length -= this.blocks.shift()!.length;
+    } else this.silent += ms;
+    if (this.voiced && (this.silent >= this.config.silenceDuration || this.length >= this.rate * this.config.maxVoiceDuration / 1000)) {
+      this.finish();
     }
   }
 
-  /**
-   * Calculate average energy from frequency data
-   */
-  private calculateAverageEnergy(dataArray: Uint8Array): number {
-    let sum = 0;
-    for (let i = 0; i < dataArray.length; i++) {
-      sum += dataArray[i];
+  private finish() {
+    if (this.voiced >= this.config.minVoiceDuration && this.length) {
+      const samples = new Float32Array(this.length);
+      let offset = 0;
+      for (const block of this.blocks) { samples.set(block, offset); offset += block.length; }
+      this.callbacks.onVoiceEnd(samples, this.rate);
     }
-    return sum / dataArray.length;
+    this.length = this.silent = this.voiced = 0;
+    this.blocks = [];
   }
 
-  /**
-   * Process energy level and detect voice activity
-   */
-  private processEnergy(energy: number): void {
-    const isVoice = energy > this.config.energyThreshold;
-    const currentTime = Date.now();
-
-    if (isVoice) {
-      this.lastVoiceTime = currentTime;
-
-      if (!this.isVoiceActive) {
-        // Start new voice segment
-        this.startVoice();
-      }
-    } else if (this.isVoiceActive) {
-      // Check if silence duration exceeded
-      const silenceDuration = currentTime - this.lastVoiceTime;
-
-      if (silenceDuration >= this.config.silenceDuration) {
-        const voiceDuration = currentTime - this.voiceStartTime;
-
-        // Check minimum voice duration
-        if (voiceDuration >= this.config.minVoiceDuration) {
-          this.endVoice();
-        } else {
-          // Too short, discard
-          this.isVoiceActive = false;
-          this.audioChunks = [];
-
-          // Restart recording to clear buffer
-          if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
-            this.mediaRecorder.stop();
-            this.mediaRecorder.start(100);
-          }
-        }
-      }
+  async stop(flush: boolean) {
+    const node = this.node;
+    if (node && flush) {
+      await new Promise<void>(resolve => {
+        const timer = window.setTimeout(resolve, 350);
+        this.flushed = () => { window.clearTimeout(timer); resolve(); };
+        node.port.postMessage('flush');
+      });
+      if (this.node === node) this.finish();
     }
-  }
-
-  /**
-   * Check voice duration and force split if needed
-   */
-  private checkVoiceDuration(): void {
-    if (!this.isVoiceActive) return;
-
-    const currentTime = Date.now();
-    const voiceDuration = currentTime - this.voiceStartTime;
-
-    // Check if max duration reached
-    if (voiceDuration >= this.config.maxVoiceDuration) {
-      this.endVoice();
-    }
-  }
-
-  /**
-   * Start voice segment
-   */
-  private startVoice(): void {
-    this.isVoiceActive = true;
-    this.voiceStartTime = Date.now();
-    this.audioChunks = [];
-
-    if (this.callbacks.onVoiceStart) {
-      this.callbacks.onVoiceStart();
-    }
-  }
-
-  /**
-   * End voice segment and create audio blob
-   */
-  private endVoice(): void {
-    if (!this.isVoiceActive) {
-      return;
-    }
-
-    this.isVoiceActive = false;
-
-    // Get the recorded audio chunks
-    const chunks = [...this.audioChunks];
-    this.audioChunks = [];
-
-    if (chunks.length === 0) {
-      return;
-    }
-
-    // Create audio blob from recorded chunks
-    const mimeType = this.mediaRecorder?.mimeType || 'audio/webm';
-    const audioBlob = new Blob(chunks, { type: mimeType });
-
-    // Restart recording to clear buffer
-    if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
-      this.mediaRecorder.stop();
-
-      // Small delay before restarting
-      setTimeout(() => {
-        if (this.mediaRecorder && this.mediaRecorder.state === 'inactive') {
-          this.mediaRecorder.start(100);
-        }
-      }, 50);
-    }
-
-    if (this.callbacks.onVoiceEnd && audioBlob) {
-      this.callbacks.onVoiceEnd(audioBlob);
-    }
+    this.flushed?.();
+    this.flushed = undefined;
+    this.node = undefined;
+    node?.port.close();
+    node?.disconnect();
+    this.source?.disconnect();
+    const context = this.context;
+    this.context = this.source = undefined;
+    this.length = this.silent = this.voiced = 0;
+    this.blocks = [];
+    await context?.close().catch(() => undefined);
   }
 }

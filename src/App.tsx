@@ -1,115 +1,94 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
-import { TranslationTool } from './components/TranslationTool';
+import { useEffect, useState, lazy, Suspense } from 'react';
+import { TravelApp } from './travel/TravelApp';
 import { UpdateNotification } from './components/UpdateNotification';
 import { Toaster } from './components/ui/toaster';
-import { loadSettings, saveSettings, AISettings, DEFAULT_SETTINGS } from './utils/config/settings';
+import { loadSettings, saveSettings, AISettings, DEFAULT_SETTINGS, SETTINGS_KEY } from './utils/config/settings';
 import { usePWAUpdate } from './hooks/usePWAUpdate';
 
-// Lazy load SettingsPanel - only loaded when user opens settings
+const TranslationTool = lazy(() => import('./components/TranslationTool').then(m => ({ default: m.TranslationTool })));
 const SettingsPanel = lazy(() => import('./components/SettingsPanel').then(module => ({ default: module.SettingsPanel })));
-// Lazy load WelcomeWizard - only loaded on first launch
+// Setup opens only when the user asks to connect a model.
 const WelcomeWizard = lazy(() => import('./components/WelcomeWizard').then(module => ({ default: module.WelcomeWizard })));
 
 export function App() {
-  const [showSettings, setShowSettings] = useState(false);
+  const [panel, setPanel] = useState<'settings' | 'setup'>();
+  const [task, setTask] = useState<'general' | 'translation' | 'image'>('translation');
   const [settingsInitialTab, setSettingsInitialTab] = useState<'general' | 'translation' | 'speech' | 'image'>('general');
-  const [currentSettings, setCurrentSettings] = useState<AISettings | null>(DEFAULT_SETTINGS);
-  const [isLoading, setIsLoading] = useState(true);
-  const [showWelcomeWizard, setShowWelcomeWizard] = useState(false);
+  const [currentSettings, setCurrentSettings] = useState<AISettings>(() => loadSettings() ?? DEFAULT_SETTINGS);
+
+  // A key deleted or a model changed in another tab must stop being used
+  // here too. Changing props cancels work without resending any draft.
+  useEffect(() => {
+    const sync = (event: StorageEvent | PageTransitionEvent) => {
+      if ('key' in event ? (event.key !== null && event.key !== SETTINGS_KEY) || event.storageArea !== localStorage
+        : !event.persisted) return;
+      setPanel(undefined);
+      setCurrentSettings(loadSettings() ?? DEFAULT_SETTINGS);
+    };
+    window.addEventListener('storage', sync);
+    window.addEventListener('pageshow', sync);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('pageshow', sync);
+    };
+  }, []);
 
   // PWA update management
   const { showUpdatePrompt, handleUpdate, handleDismiss } = usePWAUpdate();
 
-  useEffect(() => {
-    // Load settings or show welcome wizard
-    const loaded = loadSettings();
-    if (loaded) {
-      // Ensure generalAI and vlm exist for backward compatibility
-      if (!loaded.generalAI) {
-        loaded.generalAI = DEFAULT_SETTINGS.generalAI;
-      }
-      if (!loaded.vlm) {
-        loaded.vlm = DEFAULT_SETTINGS.vlm;
-      }
-      setCurrentSettings(loaded);
-    } else {
-      // First launch: show welcome wizard
-      setShowWelcomeWizard(true);
-    }
-    setIsLoading(false);
-  }, []);
-
   const handleSettingsSave = (settings: AISettings) => {
     setCurrentSettings(settings);
-    setShowSettings(false);
+    setPanel(undefined);
   };
 
   const handleWelcomeComplete = (settings: AISettings) => {
-    saveSettings(settings);
-    setCurrentSettings(settings);
-    setShowWelcomeWizard(false);
+    setCurrentSettings(saveSettings(settings));
+    setPanel(undefined);
   };
 
   const handleWelcomeSkip = () => {
-    // User skipped without configuring - set default settings but show wizard again on next launch
-    if (!currentSettings) {
-      setCurrentSettings(DEFAULT_SETTINGS);
-    }
-    setShowWelcomeWizard(false);
+    setPanel(undefined);
   };
 
   const handleSettingsClose = () => {
-    setShowSettings(false);
+    setPanel(undefined);
   };
 
   const handleOpenSettings = (initialTab?: 'general' | 'translation' | 'speech' | 'image') => {
     setSettingsInitialTab(initialTab || 'general');
-    setShowSettings(true);
+    setPanel('settings');
   };
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-purple-50 to-pink-50 flex items-center justify-center">
-        <div className="text-center">
-          <div className="inline-block w-16 h-16 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mb-4" />
-          <p className="text-gray-600 font-medium">Loading tabitomo...</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="app-canvas min-h-screen flex items-center justify-center p-4" style={{
-      paddingTop: 'max(1rem, var(--tt-safe-top))',
-      paddingBottom: 'max(1rem, var(--tt-safe-bottom))',
-      paddingLeft: 'max(1rem, var(--tt-safe-left))',
-      paddingRight: 'max(1rem, var(--tt-safe-right))'
-    }}>
-      {/* Main Content */}
-      {currentSettings && (
-        <TranslationTool
-          settings={currentSettings}
-          onOpenSettings={handleOpenSettings}
-        />
-      )}
+    <div className="app-canvas">
+      <TravelApp
+        covered={!!panel}
+        settings={currentSettings}
+        task={task} onSettings={handleOpenSettings}
+        onConnect={() => loadSettings() ? handleOpenSettings() : setPanel('setup')}
+      >
+        <Suspense fallback={<p role="status">Opening translator…</p>}>
+          <TranslationTool taskChanged={setTask} settings={currentSettings} onOpenSettings={handleOpenSettings} />
+        </Suspense>
+      </TravelApp>
 
       {/* Welcome Wizard - Lazy Loaded */}
       <Suspense fallback={null}>
-        <WelcomeWizard
-          isOpen={showWelcomeWizard}
+        {panel === 'setup' && <WelcomeWizard
+          isOpen
           onComplete={handleWelcomeComplete}
           onSkip={handleWelcomeSkip}
-        />
+        />}
       </Suspense>
 
       {/* Settings Panel - Lazy Loaded */}
       <Suspense fallback={null}>
-        <SettingsPanel
-          isOpen={showSettings}
+        {panel === 'settings' && <SettingsPanel
+          isOpen
           onClose={handleSettingsClose}
           onSave={handleSettingsSave}
           initialTab={settingsInitialTab}
-        />
+        />}
       </Suspense>
 
       {/* Toast Notifications */}

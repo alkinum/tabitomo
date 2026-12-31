@@ -1,14 +1,15 @@
+import { SpeechConnection } from './SpeechConnection';
 import { PrivacyControls } from './PrivacyControls';
 import { ModalSurface } from './ui/ModalSurface';
 import { TranslationConnection } from './TranslationConnection';
 import { hasTranslationOverride } from '../../packages/tabitomo-core/src/translationConnection';
 import { clearTranslationOverride } from '../../packages/tabitomo-core/src/providerPresets';
 import { SETTINGS_SECTIONS, type SettingsSectionId } from '../../packages/tabitomo-core/src/settingsNavigation';
-import { OCRSettings } from './OCRSettings';
-import { AIConnection } from './AIConnection';
+import { OCRSettings, VisionSource } from './OCRSettings';
+import { ModelControls } from './ModelControls';
 import React, { useState, lazy, Suspense } from 'react';
 import { X, Settings as SettingsIcon, Mic, Image as ImageIcon, ArrowLeftRight, Languages, CheckCircle, AlertCircle, CircleHelp } from 'lucide-react';
-import { AISettings, saveSettings, loadSettings, DEFAULT_SETTINGS, type LocalAsrEngine, type LocalVadMode, type SenseVoiceLanguage, type WhisperTask } from '../utils/config/settings';
+import { AISettings, saveSettings, loadSettings, DEFAULT_SETTINGS, whisperLanguageHint, type LocalAsrEngine, type LocalVadMode, type SenseVoiceLanguage, type WhisperTask } from '../utils/config/settings';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from './ui/Tabs';
 import { Switch } from './ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
@@ -33,11 +34,11 @@ const WEB_SETTINGS_SECTIONS = SETTINGS_SECTIONS.filter((section): section is typ
 const SETTINGS_HELP: Record<WebSettingsSection, { title: string; body: string }> = {
   general: {
     title: 'General AI',
-    body: 'General AI powers explanations, Quick Q&A, and features configured to reuse the main provider. Enter your provider API key and choose a model. Compatible API formats are detected automatically. Photo translation needs an image-capable model. Keys stay in this browser and are sent only to your provider. Create an OpenRouter API key in your own account.',
+    body: 'Choose a remote provider, a compatible local server or a supported on-device text model for the guide, trip ideas, phrases and translation. Use a chat model for the guide. Local server requests stay with the selected host. Check its own forwarding settings. Other services such as speech, vision, maps and Web Search use separate connections.',
   },
   translation: {
     title: 'Translation',
-    body: 'Use General AI or connect a separate translation model with its endpoint, API key and model ID. Load the provider catalog or enter an ID manually. Plain text works with specialized translation models, including Hy-MT2; structured output is available under More options. Keys are sent only to the selected provider.',
+    body: 'Use General AI or connect a separate translation model with its endpoint, API key and model ID. Load the provider catalog or enter an ID manually. Plain text works with specialized translation models, including Hy-MT3 and TranslateGemma. Structured output is available under More options. Keys are sent only to the selected provider.',
   },
   speech: {
     title: 'Speech',
@@ -65,6 +66,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
     }
     return loaded;
   });
+  const whisperHint = whisperLanguageHint(settings.speechRecognition.whisperLanguage);
   const [isSaving, setIsSaving] = useState(false);
   const [showSettingsHelp, setShowSettingsHelp] = useState(false);
   const [activeTab, setActiveTab] = useState<WebSettingsSection>(initialTab);
@@ -107,8 +109,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
     setIsSaving(true);
     setSaveError(null);
     try {
-      saveSettings(settings);
-      onSave(settings);
+      onSave(saveSettings(settings));
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Could not save settings. Try again.');
     } finally {
@@ -117,18 +118,29 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
   };
 
   const handleImport = (importedSettings: AISettings) => {
-    setSettings(importedSettings);
-    saveSettings(importedSettings);
-    onSave(importedSettings);
+    onSave(saveSettings(importedSettings));
   };
 
+  const modelCheck = React.useRef<AbortController | null>(null);
+  React.useEffect(() => {
+    setLocalModelStatus(null);
+    setIsCheckingLocalModel(false);
+    return () => { modelCheck.current?.abort(); modelCheck.current = null; };
+  }, [activeTab, isOpen, settings.speechRecognition.provider, settings.speechRecognition.localEngine,
+    settings.speechRecognition.localModelPath]);
+
   const handleCheckLocalModel = async () => {
+    modelCheck.current?.abort();
+    const controller = new AbortController();
+    modelCheck.current = controller;
     try {
       setIsCheckingLocalModel(true);
       setLocalModelStatus(null);
-      await checkSherpaModelDirectory(settings);
+      await checkSherpaModelDirectory(settings, controller.signal);
+      if (controller.signal.aborted) return;
       setLocalModelStatus({ ok: true, message: 'Model directory looks ready.' });
     } catch (error) {
+      if (controller.signal.aborted) return;
       const message = error instanceof Error ? error.message : 'Failed to check model directory.';
       setLocalModelStatus({ ok: false, message });
       toast({
@@ -137,7 +149,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
         variant: 'destructive',
       });
     } finally {
-      setIsCheckingLocalModel(false);
+      if (modelCheck.current === controller) {
+        modelCheck.current = null;
+        setIsCheckingLocalModel(false);
+      }
     }
   };
 
@@ -179,53 +194,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
             {/* General AI Service Tab */}
             <TabsContent value="general">
               <div className="space-y-4">
-                <AIConnection value={settings.generalAI} onChange={(generalAI) => setSettings({ ...settings, generalAI })}>
-
-                  {/* API Endpoint */}
-                  <div className="space-y-1.5">
-                    <label htmlFor="generalEndpoint" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                      Endpoint
-                    </label>
-                    <input
-                      id="generalEndpoint"
-                      type="text"
-                      value={settings.generalAI.endpoint}
-                      onChange={(e) => setSettings({ ...settings, generalAI: { ...settings.generalAI, endpoint: e.target.value } })}
-                      placeholder="https://api.openai.com/v1"
-                      className="w-full px-3 py-2 text-sm rounded-xl border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:border-indigo-500 focus:outline-none transition-colors"
-                    />
-                  </div>
-
-                  {/* API Key */}
-                  <div className="space-y-1.5">
-                    <label htmlFor="generalApiKey" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                      API key
-                    </label>
-                    <input
-                      id="generalApiKey"
-                      type="password"
-                      value={settings.generalAI.apiKey}
-                      onChange={(e) => setSettings({ ...settings, generalAI: { ...settings.generalAI, apiKey: e.target.value } })}
-                      placeholder="sk-..."
-                      className="w-full px-3 py-2 text-sm rounded-xl border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:border-indigo-500 focus:outline-none transition-colors"
-                    />
-                  </div>
-
-                  {/* Model Name */}
-                  <div className="space-y-1.5">
-                    <label htmlFor="generalModel" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                      Model
-                    </label>
-                    <input
-                      id="generalModel"
-                      type="text"
-                      value={settings.generalAI.modelName}
-                      onChange={(e) => setSettings({ ...settings, generalAI: { ...settings.generalAI, modelName: e.target.value } })}
-                      placeholder="Model ID"
-                      className="w-full px-3 py-2 text-sm rounded-xl border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:border-indigo-500 focus:outline-none transition-colors"
-                    />
-                  </div>
-                </AIConnection>
+                <ModelControls settings={settings} onChange={setSettings} />
               </div>
             </TabsContent>
 
@@ -250,97 +219,28 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                     Speech Recognition
                   </h3>
                   <div className="space-y-1.5">
-                    <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                      Provider
-                    </label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        onClick={() => setSettings({ ...settings, speechRecognition: { ...settings.speechRecognition, provider: 'web-speech' } })}
-                        className={`p-3 rounded-xl border-2 transition-all duration-200 ${settings.speechRecognition.provider === 'web-speech' ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 cute-shadow' : 'border-gray-200 dark:border-gray-700 hover:border-indigo-200 dark:hover:border-indigo-800 hover:bg-gray-50 dark:hover:bg-gray-700/50'}`}
-                      >
-                        <div className="text-sm font-bold text-gray-800 dark:text-white">Web Speech</div>
-
-                      </button>
-                      <button
-                        onClick={() => setSettings({
-                          ...settings,
-                          speechRecognition: {
-                            ...settings.speechRecognition,
-                            provider: 'openai-compatible'
-                          }
-                        })}
-                        className={`p-3 rounded-xl border-2 transition-all duration-200 ${settings.speechRecognition.provider === 'openai-compatible' ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 cute-shadow' : 'border-gray-200 dark:border-gray-700 hover:border-indigo-200 dark:hover:border-indigo-800 hover:bg-gray-50 dark:hover:bg-gray-700/50'}`}
-                      >
-                        <div className="text-sm font-bold text-gray-800 dark:text-white">AI Service</div>
-
-                      </button>
-                      <button
-                        onClick={() => setSettings({
-                          ...settings,
-                          speechRecognition: {
-                            ...settings.speechRecognition,
-                            provider: 'local',
-                            localEngine: settings.speechRecognition.localEngine || 'whisper',
-                            vadMode: settings.speechRecognition.vadMode || 'silero'
-                          }
-                        })}
-                        className={`p-3 rounded-xl border-2 transition-all duration-200 ${settings.speechRecognition.provider === 'local' ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 cute-shadow' : 'border-gray-200 dark:border-gray-700 hover:border-indigo-200 dark:hover:border-indigo-800 hover:bg-gray-50 dark:hover:bg-gray-700/50'}`}
-                      >
-                        <div className="text-sm font-bold text-gray-800 dark:text-white">Local Model</div>
-
-                      </button>
+                    <span className="block text-sm font-semibold">Provider</span>
+                    <div className="settings-choice-grid settings-three" role="group" aria-label="Speech provider">
+                      {([['web-speech', 'Web Speech'], ['openai-compatible', 'AI Service'], ['local', 'Local Model']] as const).map(([provider, title]) => (
+                        <button key={provider} type="button" aria-pressed={settings.speechRecognition.provider === provider}
+                          onClick={() => {
+                            const speech = settings.speechRecognition;
+                            setSettings({ ...settings, speechRecognition: {
+                              ...speech, provider,
+                              ...(provider === 'local' && {
+                                localEngine: speech.localEngine || 'whisper',
+                                vadMode: speech.vadMode || 'silero',
+                              }),
+                            } });
+                          }}>
+                          {title}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
                   {settings.speechRecognition.provider === 'openai-compatible' && (
-                    <>
-<div className="space-y-1.5">
-                        <label htmlFor="speechEndpoint" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">Speech endpoint</label>
-                        <input id="speechEndpoint" value={settings.speechRecognition.endpoint || ''} onChange={(e) => setSettings({ ...settings, speechRecognition: { ...settings.speechRecognition, endpoint: e.target.value } })} placeholder="https://api.example.com/v1" className="w-full px-3 py-2 text-sm rounded-xl border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:border-indigo-500 focus:outline-none" />
-                        <p className="text-xs text-gray-500 dark:text-gray-400">OpenAI-compatible audio/transcriptions API, including local servers.</p>
-                      </div>
-                      <div className="space-y-1.5">
-                        <label htmlFor="speechModelName" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                          Model
-                        </label>
-                        <input
-                          id="speechModelName"
-                          type="text"
-                          value={settings.speechRecognition.modelName || ''}
-                          onChange={(e) => setSettings({
-                            ...settings,
-                            speechRecognition: {
-                              ...settings.speechRecognition,
-                              modelName: e.target.value
-                            }
-                          })}
-                          placeholder="Transcription model ID"
-                          className="w-full px-3 py-2 text-sm rounded-xl border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:border-indigo-500 focus:outline-none transition-colors"
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                      <label htmlFor="speechApiKey" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                        API key
-                      </label>
-                      <input
-                        id="speechApiKey"
-                        type="password"
-                        value={settings.speechRecognition.apiKey || ''}
-                        onChange={(e) => setSettings({
-                          ...settings,
-                          speechRecognition: {
-                            ...settings.speechRecognition,
-                            apiKey: e.target.value
-                          }
-                        })}
-                        placeholder="Optional for local servers"
-                        className="w-full px-3 py-2 text-sm rounded-xl border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:border-indigo-500 focus:outline-none transition-colors"
-                      />
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
-                        Optional for local servers. A saved key is reused only for the same endpoint.
-                      </p>
-                    </div>
-                    </>
+                    <SpeechConnection settings={settings} onChange={setSettings} />
                   )}
 
                   {settings.speechRecognition.provider === 'local' && (
@@ -349,7 +249,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                         <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
                           Local Engine
                         </label>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="settings-choice-grid" role="group" aria-label="Local Engine">
                           {(['whisper', 'sensevoice'] as LocalAsrEngine[]).map((engine) => (
                             <button
                               key={engine}
@@ -363,10 +263,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                                   },
                                 });
                               }}
-                              className={`p-3 rounded-xl border-2 transition-all duration-200 ${settings.speechRecognition.localEngine === engine ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 cute-shadow' : 'border-gray-200 dark:border-gray-700 hover:border-indigo-200 dark:hover:border-indigo-800 hover:bg-gray-50 dark:hover:bg-gray-700/50'}`}
+                              type="button" aria-pressed={settings.speechRecognition.localEngine === engine}
                             >
-                              <div className="text-sm font-bold text-gray-800 dark:text-white">{engine === 'whisper' ? 'Whisper' : 'SenseVoice'}</div>
-                              <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{engine === 'whisper' ? 'General ASR' : 'ZH/EN/JA/KO/YUE'}</div>
+                              <span className="text-sm font-semibold">{engine === 'whisper' ? 'Whisper' : 'SenseVoice'}</span>
+                              <small>{engine === 'whisper' ? 'General ASR' : 'ZH/EN/JA/KO/YUE'}</small>
                             </button>
                           ))}
                         </div>
@@ -395,32 +295,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                         />
                         <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                           {localModelInfo.description}
-                        </p>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label htmlFor="localAssetBaseUrl" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                          Runtime Assets URL
-                        </label>
-                        <input
-                          id="localAssetBaseUrl"
-                          type="text"
-                          value={settings.speechRecognition.localAssetBaseUrl || ''}
-                          onChange={(e) => {
-                            setLocalModelStatus(null);
-                            setSettings({
-                              ...settings,
-                              speechRecognition: {
-                                ...settings.speechRecognition,
-                                localAssetBaseUrl: e.target.value,
-                              },
-                            });
-                          }}
-                          placeholder="Leave empty to use the model directory"
-                          className="w-full px-3 py-2 text-sm rounded-xl border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:border-indigo-500 focus:outline-none transition-colors"
-                        />
-                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                          Optional separate folder for sherpa-onnx .js/.wasm/.data runtime files.
                         </p>
                       </div>
 
@@ -458,7 +332,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                             <input
                               id="whisperLanguage"
                               type="text"
-                              value={settings.speechRecognition.whisperLanguage || 'auto'}
+                              value={settings.speechRecognition.whisperLanguage ?? 'auto'}
+                              placeholder="auto / en / ja / zh"
+                              autoCapitalize="none"
+                              spellCheck={false}
+                              aria-describedby={whisperHint ? 'whisperLanguageHint' : undefined}
                               onChange={(e) => setSettings({
                                 ...settings,
                                 speechRecognition: {
@@ -468,6 +346,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                               })}
                               className="w-full px-3 py-2 text-sm rounded-xl border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:border-indigo-500 focus:outline-none transition-colors"
                             />
+                            {whisperHint && <p id="whisperLanguageHint" className="text-xs text-gray-600 dark:text-gray-300">{whisperHint}</p>}
                           </div>
                           <div className="space-y-1.5">
                             <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
@@ -598,34 +477,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                     <ImageIcon className="w-4 h-4" />
                     VLM Direct Translation
                   </h3>
-                  <div className="space-y-2">
-                    <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                      VLM Settings
-                    </label>
-                    <div className="grid grid-cols-3 gap-2">
-                      <button
-                        onClick={() => setSettings({ ...settings, vlm: { ...settings.vlm, useGeneralAI: true, useCustom: false } })}
-                        className={`p-3 rounded-xl border-2 transition-all duration-200 ${settings.vlm.useGeneralAI ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 cute-shadow' : 'border-gray-200 dark:border-gray-700 hover:border-indigo-200 dark:hover:border-indigo-800 hover:bg-gray-50 dark:hover:bg-gray-700/50'}`}
-                      >
-                        <div className="text-sm font-bold text-gray-800 dark:text-white">General AI</div>
-
-                      </button>
-                      <button
-                        onClick={() => setSettings({ ...settings, vlm: { ...settings.vlm, useGeneralAI: false, useCustom: false } })}
-                        className={`p-3 rounded-xl border-2 transition-all duration-200 ${!settings.vlm.useGeneralAI && !settings.vlm.useCustom ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 cute-shadow' : 'border-gray-200 dark:border-gray-700 hover:border-indigo-200 dark:hover:border-indigo-800 hover:bg-gray-50 dark:hover:bg-gray-700/50'}`}
-                      >
-                        <div className="text-sm font-bold text-gray-800 dark:text-white">Use OCR</div>
-
-                      </button>
-                      <button
-                        onClick={() => setSettings({ ...settings, vlm: { ...settings.vlm, useGeneralAI: false, useCustom: true } })}
-                        className={`p-3 rounded-xl border-2 transition-all duration-200 ${!settings.vlm.useGeneralAI && settings.vlm.useCustom ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 cute-shadow' : 'border-gray-200 dark:border-gray-700 hover:border-indigo-200 dark:hover:border-indigo-800 hover:bg-gray-50 dark:hover:bg-gray-700/50'}`}
-                      >
-                        <div className="text-sm font-bold text-gray-800 dark:text-white">Custom</div>
-
-                      </button>
-                    </div>
-                  </div>
+                  <VisionSource settings={settings} onChange={setSettings} />
 
                   {!settings.vlm.useGeneralAI && !settings.vlm.useCustom && <div className="ocr-settings"><strong>OCR settings used by VLM</strong>{['local-ppocr', 'jina'].includes(settings.imageOCR.provider) && <p>Choose General AI or Custom for direct image translation.</p>}<OCRSettings settings={settings} onChange={setSettings} /></div>}
 
@@ -639,7 +491,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                           id="vlmEndpoint"
                           type="text"
                           value={settings.vlm.endpoint || ''}
-                          onChange={(e) => setSettings({ ...settings, vlm: { ...settings.vlm, endpoint: e.target.value } })}
+                          onChange={(e) => setSettings({ ...settings, vlm: { ...settings.vlm, endpoint: e.target.value, apiKey: '' } })}
                           placeholder="https://api.example.com/v1"
                           className="w-full px-3 py-2 text-sm rounded-xl border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:border-indigo-500 focus:outline-none transition-colors"
                         />

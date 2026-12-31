@@ -1,4 +1,4 @@
-import { hasProviderConnection, type AISettings } from './settings';
+import { activeModel, hasGeneralAISettings, hasProviderConnection, type AISettings } from './settings';
 import { generateProviderText, type ProviderConfig } from './provider';
 
 export interface JapaneseFuriganaToken {
@@ -17,14 +17,8 @@ export const hasFuriganaReadings = (tokens: JapaneseFuriganaToken[] | null | und
 const plainFuriganaTokens = (text: string): JapaneseFuriganaToken[] => [{ text }];
 
 const getAnnotationProviderConfig = (settings: AISettings): ProviderConfig | null => {
-  if (hasProviderConnection(settings.generalAI)) {
-    return {
-      apiFormat: settings.generalAI.apiFormat || 'openai-chat',
-      apiKey: settings.generalAI.apiKey,
-      endpoint: settings.generalAI.endpoint,
-      modelName: settings.generalAI.modelName,
-    };
-  }
+  if (hasGeneralAISettings(settings)) return activeModel(settings);
+  if (settings.inference?.mode !== 'provider') return null;
 
   if (hasProviderConnection(settings)) {
     return {

@@ -112,3 +112,15 @@ test('web loadSettings normalization matches shared core normalization', () => {
 
   assert.deepEqual(loadWebSettings(), normalizeSettings(legacySettings));
 });
+
+test('Whisper accepts supported language tokens, normalizes locales and safely recovers imported values', () => {
+  for (const [raw, expected] of [
+    ['en-US', 'en'], [' zh_Hant_TW ', 'zh'], ['JA', 'ja'], ['fil-PH', 'tl'],
+    ['jv', 'jw'], ['nb-NO', 'no'], ['haw', 'haw'], ['yue', 'auto'], ['ja-', 'auto'],
+    ['autoja', 'auto'], ['ja\0', 'auto'], ['auto', 'auto'], ['', 'auto'],
+  ]) {
+    const speechRecognition = { provider: 'local' as const, whisperLanguage: raw };
+    assert.equal(normalizeWebSpeechRecognitionSettings(speechRecognition).whisperLanguage, expected);
+    assert.equal(normalizeSettings({ speechRecognition }).speechRecognition.whisperLanguage, expected);
+  }
+});

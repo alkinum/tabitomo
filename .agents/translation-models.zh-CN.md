@@ -1,22 +1,17 @@
-# 翻译模型接入契约（2026-09-20）
+# 翻译、语音与旅行模型接入契约
 
-Web 和 Expo 的设置、首次配置共用同一套行为：复用 General AI，或为翻译单独配置 OpenAI-compatible 服务。专用连接提供供应商选择、API key、显式加载 `/models`、搜索模型及手填 Model ID。已删除旧版 HY-MT/Hunyuan-MT 的专用接入，以及 SiliconFlow 的 AI、翻译、TeleSpeech ASR 预设。供应商不提供列表或返回错误时保留手填路径。切换供应商清空其密钥及模型，General AI 配置保持独立。
+更新于 2026-12-31。Web 的 Settings 和首次 AI 设置与 Expo 使用同一套选项。旅行问答、景点推荐、路线排序和会话生成由通用对话模型完成。专用翻译模型只在翻译时调用。
 
-新选择的专用翻译模型默认 `plain`，减少专用模型必须生成 JSON 的要求；`structured` 放在 More options。Chat/Responses 自动兼容，不增加用户协议选项。旧版模型识别、强制纯文本、Structured 禁用、尾部括号删除和专用 iOS smoke 均已删除。Hy-MT2 单独识别，plain 使用完整目标语言名和单条 user 指令；structured 仍可用，不强制 API 的 `response_format`，保留译文原有括号内容。未知模型走通用翻译 prompt。
+## 模型选择
 
-语音 provider 类型统一为 `openai-compatible`；仅配置读入边界将旧 `siliconflow` 值迁移为通用类型，保留用户显式填写的 endpoint/model/key，不包含 SiliconFlow 运行时分支或默认配置。没有新增字段或改变加密格式。已有显式输出选择仍保留；MT2 缺省输出选择按模型归一为 plain。加密 `.ttconfig` 可跨端保留 endpoint、key、任意模型 ID 和输出选择。General AI 复用继续支持其已有协议，包括 Anthropic；单独翻译连接当前接入的是 OpenAI-compatible API，不是任意签名制机器翻译 RPC。
-
-## 已核对资料
-
-- [腾讯 Hy-MT2 官方模型卡](https://huggingface.co/tencent/Hy-MT2-7B)：单条 user 翻译指令、完整语言名、格式/结构保留与指令翻译能力。
-- [OpenRouter 公共模型目录](https://openrouter.ai/api/v1/models)：本次确认包含 `tencent/hy-mt2-1.8b`、`tencent/hy-mt2-7b`、`tencent/hy-mt2-30b-a3b`。目录会变化，界面实时读取，不把这些名称写死为默认值。
+- `inference.mode` 的取值为 `provider`、`local`、`device`。旧配置默认沿用原有远程配置。远程密钥、局域网配置和 `inference.searchKey` 分开保存。仅当用户主动请求时加载模型目录。
+- 参考相邻 Patter 的小型通用模型、专用翻译和语音分工。可用本机或局域网 OpenAI 兼容服务承载 Qwen3、Hy-MT3、TranslateGemma、Qwen3-ASR，手机需要可达地址。此处没有在 iPhone 上移植 Patter 的桌面 MLX 运行器。
+- `On device` 使用可用的浏览器语言模型或 Apple Foundation Models。端侧和本地连接失败不会自动切换远程通用模型。单独设置的翻译、ASR、OCR、VLM 和 DeepSeek 联网搜索仍可使用各自的服务。
+- DeepSeek 预设的模型标识以[官方定价和模型表](https://api-docs.deepseek.com/quick_start/pricing/)为准。联网搜索使用[官方搜索接口](https://api-docs.deepseek.com/api/search/)，优先使用独立密钥，也可以复用直连 DeepSeek 配置。配置在线服务后不另设逐次同意弹窗。
+- `translationModels.ts` 识别带供应商前缀、连字符及量化后缀的 Hy-MT2、Hy-MT3、TranslateGemma。专用翻译模型建议纯文本。Hy-MT3 在涉及中文时使用中文目标语言名，其他方向使用英文提示。TranslateGemma 需要服务支持带语言代码的分段文本。普通对话模型可使用结构化译文。参考 [Hy-MT3](https://huggingface.co/tencent/Hy-MT3-1.8B) 和 [TranslateGemma](https://huggingface.co/google/translategemma-4b-it)。
+- Web 实时语音按停顿切分，每段编码为可独立解码的 16 kHz 单声道 PCM16 WAV，再按说话顺序处理。停止时提交尾段，离开翻译页取消请求。整段录音保留浏览器原容器，iOS 继续使用原生录音文件。
+- 语音服务使用 `openai-compatible` 和 `audio/transcriptions`。保留旧设置迁移。Qwen3-ASR 0.6B 和 1.7B 由服务端提供，用户可改模型名。原生离线识别包见[资产说明](mobile-model-assets.md)。
 
 ## 验证边界
 
-共享测试覆盖模型族区分、实际请求体、独立凭据、旧配置兼容、General AI 复用及加密往返。浏览器测试覆盖两端设置/首次配置、目录选择、手填回退、保存重载和 320×720 / 390×844 明暗布局。iOS 保留 `settings-hymt2`，并以通用语音请求和加密配置往返验证新 provider 类型。
-
-公开目录可访问不代表付费推理、延迟或翻译质量已经验收；本次测试使用合成密钥和 mock 响应，没有调用用户的付费模型。
-
-删除后验证：72 项 core 测试、Web/core/mobile TypeScript、497 项 parity audit、Expo web 全量 smoke、Web production build、Chromium/WebKit 共 42 项 UI/行为回归通过；复核 320×720 和 390×844 明暗界面。供应商列表与当前表单截图见 `output/provider-removal-review/provider-review.png`。
-
-iOS 本轮已通过 MT2 原生表单渲染与通用 ASR 请求（1 次 multipart 上传）。首次批量运行在第三场景的 `simctl launch` 阶段卡住，应用尚未进入配置测试；终止该启动后，独立 Release simulator 重跑配置往返通过（`payloadLength=1800`）。这三个场景合计覆盖新模型表单、通用语音调用和加密配置原生保存/重载；不是付费 provider 或签名真机验收。
+核心、浏览器和 Expo 测试检查模型分流、请求、响应校验和加密配置往返。开发机通过 MLX 的本地 HTTP 服务实际运行过 Qwen3 4B 和 Hy-MT3 1.8B。TranslateGemma、Qwen3-ASR 服务和 DeepSeek 付费调用仍需要对应服务验证。iOS 模拟器无法替代启用 Apple Intelligence 的真机。

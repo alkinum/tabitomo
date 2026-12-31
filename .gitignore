@@ -11,6 +11,11 @@ node_modules
 dist
 dist-ssr
 *.local
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
 /build/ios/
 
 # Apple signing material is managed by Xcode or CI secret storage.

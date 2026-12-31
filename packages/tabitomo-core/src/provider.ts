@@ -1,8 +1,11 @@
-import { privateProviderFetch } from './privacy';
-import { isLocalProviderEndpoint } from './settings';
+import { privateProviderFetch, withProviderStreamTimeout, withProviderTimeout } from './privacy';
+import { connectionHeaders } from './connections';
+import { deviceText } from './device';
+import { DEVICE_ENDPOINT, isLocalProviderEndpoint } from './settings';
 import type { APIFormat } from './settings';
 
 export interface ProviderConfig {
+  dataKind?: 'travel';
   apiFormat: APIFormat;
   apiKey: string;
   endpoint: string;
@@ -10,7 +13,7 @@ export interface ProviderConfig {
 }
 
 export type ProviderContentPart =
-  | { type: 'text'; text: string }
+  | { type: 'text'; text: string; source_lang_code?: string; target_lang_code?: string }
   | { type: 'image_url'; image_url: { url: string } };
 
 export interface ProviderMessage {
@@ -55,6 +58,11 @@ function providerRequestError(status: number): Error {
   return new Error(`AI request failed (${status}). ${action}`);
 }
 
+function requestKind(config: ProviderConfig, messages: ProviderMessage[]) {
+  return config.dataKind || (messages.some(message => Array.isArray(message.content)
+    && message.content.some(part => part.type === 'image_url')) ? 'image' : 'text');
+}
+
 async function requestOpenAI(
   config: ProviderConfig, messages: ProviderMessage[], stream: boolean, signal?: AbortSignal,
 ): Promise<Response> {
@@ -67,14 +75,20 @@ async function requestOpenAI(
 
   for (const [index, protocol] of protocols.entries()) {
     if (signal?.aborted) throw Object.assign(new Error('Request cancelled'), { name: 'AbortError' });
-    const response = await privateProviderFetch(messages.some((message) => Array.isArray(message.content) && message.content.some((part) => part.type === 'image_url')) ? 'image' : 'text', joinEndpoint(endpoint, protocol === 'openai-chat' ? 'chat/completions' : 'responses'), {
+    const response = await privateProviderFetch(requestKind(config, messages), joinEndpoint(endpoint, protocol === 'openai-chat' ? 'chat/completions' : 'responses'), {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        ...(config.apiKey.trim() ? { authorization: `Bearer ${config.apiKey.trim()}` } : {}),
+        ...connectionHeaders(config),
       },
       body: JSON.stringify({
         model: config.modelName,
+        // Local OpenAI-compatible servers such as MLX can default to just
+        // 512 output tokens, which cuts off bilingual JSON mid-dialogue.
+        ...(config.dataKind === 'travel' && protocol === 'openai-chat' && isLocalProviderEndpoint(endpoint)
+          ? { max_tokens: 2048 } : {}),
+        ...(/^https:\/\/api\.deepseek\.com(?:\/v1)?$/.test(endpoint) && protocol === 'openai-chat'
+          ? { thinking: { type: 'disabled' } } : {}),
         ...(stream ? { stream: true } : {}),
         ...(protocol === 'openai-chat' ? { messages } : { input: toResponsesInput(messages), store: false }),
       }),
@@ -92,22 +106,49 @@ async function requestOpenAI(
   throw new Error('This provider does not support a compatible AI endpoint.');
 }
 
-const stripBoxTokens = (text: string): string => text
-  .replace(/<\|begin_of_box\|>/g, '')
-  .replace(/<\|end_of_box\|>/g, '');
-
-const parseOpenAIText = (payload: unknown): string => {
-  const data = payload as {
-    error?: unknown;
-    status?: string;
-    choices?: Array<{ message?: { content?: string | null }; text?: string | null }>;
-    output_text?: string;
-    output?: Array<{ content?: Array<{ text?: string; type?: string }> }>;
+function checkCompletion(payload: unknown) {
+  if (!payload || typeof payload !== 'object') throw new Error('The provider returned an invalid response.');
+  const result = payload as {
+    error?: unknown; status?: string; type?: string;
+    choices?: Array<{ finish_reason?: string }>;
+    stop_reason?: string;
+    delta?: { stop_reason?: string };
   };
-
-  if (data.error || data.status === 'failed' || data.status === 'incomplete') {
+  const reason = result.choices?.[0]?.finish_reason ?? result.stop_reason ?? result.delta?.stop_reason;
+  if (reason === 'length' || reason === 'max_tokens' || reason === 'model_context_window_exceeded')
+    throw new Error('The answer was cut short. Try a shorter request or increase the model output limit.');
+  if (result.error || result.status === 'failed' || result.status === 'incomplete' || result.status === 'cancelled'
+    || reason === 'content_filter' || reason === 'refusal'
+    || ['error', 'response.failed', 'response.incomplete', 'response.cancelled'].includes(result.type || '')) {
     throw new Error('The provider could not complete the response. Try again.');
   }
+}
+
+interface OutputItem {
+  type?: string;
+  role?: string;
+  content?: Array<{ type?: string; text?: string }>;
+}
+
+// Some compatible servers leave out the type/role. Never fold explicit
+// tool results, private reasoning or a user echo into the answer.
+function assistantOutput(items?: OutputItem[]) {
+  if (!Array.isArray(items)) return '';
+  return items
+    .filter(item => item && (!item.type || item.type === 'message') && (!item.role || item.role === 'assistant'))
+    .flatMap(item => Array.isArray(item.content) ? item.content : [])
+    .filter(part => part && (!part.type || part.type === 'output_text' || part.type === 'text'))
+    .map(part => typeof part.text === 'string' ? part.text : '')
+    .join('');
+}
+
+const parseOpenAIText = (payload: unknown): string => {
+  checkCompletion(payload);
+  const data = payload as {
+    choices?: Array<{ message?: { content?: string | null }; text?: string | null }>;
+    output_text?: string;
+    output?: OutputItem[];
+  };
 
   if (typeof data.output_text === 'string') {
     return data.output_text;
@@ -121,18 +162,14 @@ const parseOpenAIText = (payload: unknown): string => {
     return choice.text;
   }
 
-  const outputText = data.output
-    ?.flatMap((item) => item.content || [])
-    .map((content) => content.text)
-    .filter((text): text is string => typeof text === 'string')
-    .join('');
-
-  return outputText || '';
+  return assistantOutput(data.output);
 };
 
 const parseAnthropicText = (payload: unknown): string => {
+  checkCompletion(payload);
   const data = payload as { content?: Array<{ type?: string; text?: string }> };
   return (data.content || [])
+    .filter(part => !part.type || part.type === 'text')
     .map((item) => item.text)
     .filter((text): text is string => typeof text === 'string')
     .join('');
@@ -198,42 +235,46 @@ const parseServerSentEvent = (rawEvent: string): ServerSentEvent | null => {
   };
 };
 
-async function* readServerSentEvents(response: Response): AsyncGenerator<ServerSentEvent, void, unknown> {
+async function* readServerSentEvents(response: Response, signal: AbortSignal): AsyncGenerator<ServerSentEvent, void, unknown> {
   if (!response.body) {
     return;
   }
 
   const reader = response.body.getReader();
+  const cancel = () => { void reader.cancel().catch(() => {}); };
+  if (signal.aborted) cancel();
+  else signal.addEventListener('abort', cancel, { once: true });
   const decoder = new TextDecoder();
   let buffer = '';
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
-    }
-
-    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
-
+  let previousCR = false;
+  let ended = false;
+  try {
     while (true) {
-      const eventEnd = buffer.indexOf('\n\n');
-      if (eventEnd === -1) {
-        break;
+      const { done, value } = await reader.read();
+      ended = done;
+      let chunk = done ? decoder.decode() : decoder.decode(value, { stream: true });
+      // SSE permits CR, LF and CRLF. The transport can split CRLF (or a
+      // multibyte character) across reads, even between adjacent events.
+      if (chunk) {
+        if (previousCR && chunk.startsWith('\n')) chunk = chunk.slice(1);
+        previousCR = chunk.endsWith('\r');
+        buffer += chunk.replace(/\r\n?/g, '\n');
       }
-
-      const event = parseServerSentEvent(buffer.slice(0, eventEnd));
-      buffer = buffer.slice(eventEnd + 2);
-
-      if (event) {
-        yield event;
+      let end: number;
+      while ((end = buffer.indexOf('\n\n')) !== -1) {
+        const event = parseServerSentEvent(buffer.slice(0, end));
+        buffer = buffer.slice(end + 2);
+        if (event) yield event;
       }
+      if (done) break;
     }
-  }
-
-  buffer += decoder.decode().replace(/\r\n/g, '\n');
-  const event = parseServerSentEvent(buffer.trim());
-  if (event) {
-    yield event;
+    const event = parseServerSentEvent(buffer.trim());
+    if (event) yield event;
+  } finally {
+    // DONE, an error event or a consumer leaving early must release the stream.
+    signal.removeEventListener('abort', cancel);
+    if (!ended && !signal.aborted) cancel();
+    reader.releaseLock();
   }
 }
 
@@ -256,7 +297,7 @@ const extractOpenAIStreamText = (payload: unknown): string => {
       message?: { content?: string | null };
       text?: string | null;
     }>;
-    output?: Array<{ content?: Array<{ text?: string; type?: string }> }>;
+    output?: OutputItem[];
   };
 
   if (typeof data.delta === 'string' && (!data.type || data.type === 'response.output_text.delta')) {
@@ -281,13 +322,7 @@ const extractOpenAIStreamText = (payload: unknown): string => {
     return data.output_text;
   }
 
-  const outputText = data.output
-    ?.flatMap((item) => item.content || [])
-    .map((content) => content.text)
-    .filter((text): text is string => typeof text === 'string')
-    .join('');
-
-  return outputText || '';
+  return assistantOutput(data.output);
 };
 
 const extractAnthropicStreamText = (payload: unknown): string => {
@@ -311,35 +346,30 @@ const extractAnthropicStreamText = (payload: unknown): string => {
 async function* streamProviderResponseText(
   response: Response,
   parseText: (payload: unknown) => string,
-  parseFullText: (payload: unknown) => string
+  parseFullText: (payload: unknown) => string,
+  signal: AbortSignal,
 ): AsyncGenerator<string, void, unknown> {
-  const contentType = response.headers.get('content-type') || '';
+  const contentType = response.headers.get('content-type')?.toLowerCase() || '';
 
   if (!contentType.includes('text/event-stream')) {
     const payload = parseJsonPayload(await response.text());
-    const text = payload ? parseFullText(payload) : '';
+    const text = parseFullText(payload);
     if (text) {
       yield text;
     }
     return;
   }
 
-  for await (const event of readServerSentEvents(response)) {
+  for await (const event of readServerSentEvents(response, signal)) {
     if (event.data === '[DONE]') {
       break;
     }
 
+    // Never replay a stream. Some output may already have been billed.
+    if (event.event === 'error') throw new Error('The provider could not complete the response. Try again.');
     const payload = parseJsonPayload(event.data);
-    if (!payload) {
-      continue;
-    }
-
-    const status = payload as { type?: string; error?: unknown };
-    if (event.event === 'error' || status.error || ['error', 'response.failed', 'response.incomplete'].includes(status.type || '')) {
-      // Never replay a stream: some output may already have been delivered and billed.
-      throw new Error('The provider could not complete the response. Try again.');
-    }
-
+    if (!payload && event.event === 'ping') continue;
+    checkCompletion(payload);
     const text = parseText(payload);
     if (text) {
       yield text;
@@ -347,174 +377,125 @@ async function* streamProviderResponseText(
   }
 }
 
+const thinkingTags = ['think', 'thinking', 'reasoning', 'thought'];
+const markers = [
+  ...thinkingTags.flatMap(name => ['<' + name + '>', '</' + name + '>']),
+  '<|begin_of_box|>', '<|end_of_box|>',
+];
+
+/** Retain only a possible marker suffix across chunks. Consuming a partial
+ * closing tag used to hide the rest of a perfectly valid answer. */
+function textFormatter(showThinking: boolean) {
+  let pending = '';
+  let depth = 0;
+  let hasAnswer = false;
+  return (chunk: string, flush = false) => {
+    let text = pending + chunk;
+    pending = '';
+    let result = '';
+    while (text) {
+      const start = text.indexOf('<');
+      if (start !== 0) {
+        const part = start < 0 ? text : text.slice(0, start);
+        if (!depth && part.trim()) hasAnswer = true;
+        if (!depth || showThinking) result += part;
+        if (start < 0) break;
+        text = text.slice(start);
+      }
+      const head = text.slice(0, 20).toLowerCase();
+      const marker = markers.find(m => head.startsWith(m));
+      if (!marker) {
+        if (!flush && markers.some(m => m.startsWith(head))) { pending = text; break; }
+        if (!depth) hasAnswer = true;
+        if (!depth || showThinking) result += '<';
+        text = text.slice(1);
+        continue;
+      }
+      text = text.slice(marker.length);
+      if (marker.startsWith('<|')) continue;
+      if (marker.startsWith('</')) {
+        if (depth && --depth === 0 && showThinking) result += '\n\n';
+      } else if (++depth === 1 && showThinking) result += 'Thinking:\n';
+    }
+    if (flush && !hasAnswer) throw new Error('No answer received. Try a shorter request or another model.');
+    return result;
+  };
+}
+
+export function formatProviderText(text: string, showThinking = false): string {
+  return textFormatter(showThinking)(text, true).trim();
+}
+
 export async function* formatProviderTextStream(
   chunks: AsyncIterable<string> | Iterable<string>,
   showThinking: boolean
 ): AsyncGenerator<string, void, unknown> {
-  let inThinkTag = false;
-  let buffer = '';
-
+  const format = textFormatter(showThinking);
   for await (const chunk of chunks) {
-    buffer += stripBoxTokens(chunk);
-
-    while (true) {
-      if (!inThinkTag) {
-        const thinkStartIndex = buffer.indexOf('<think>');
-
-        if (thinkStartIndex === -1) {
-          const lastTagStart = buffer.lastIndexOf('<');
-
-          if (lastTagStart === -1) {
-            if (buffer) {
-              yield buffer;
-              buffer = '';
-            }
-            break;
-          }
-
-          const readyText = buffer.slice(0, lastTagStart);
-          if (readyText) {
-            yield readyText;
-          }
-          buffer = buffer.slice(lastTagStart);
-          break;
-        }
-
-        if (thinkStartIndex > 0) {
-          yield buffer.slice(0, thinkStartIndex);
-        }
-
-        buffer = buffer.slice(thinkStartIndex + '<think>'.length);
-        inThinkTag = true;
-
-        if (showThinking) {
-          yield 'Thinking:\n';
-        }
-        continue;
-      }
-
-      const thinkEndIndex = buffer.indexOf('</think>');
-
-      if (thinkEndIndex === -1) {
-        if (showThinking && buffer) {
-          yield buffer;
-        }
-        buffer = '';
-        break;
-      }
-
-      if (showThinking) {
-        const thinkingText = buffer.slice(0, thinkEndIndex);
-        if (thinkingText) {
-          yield thinkingText;
-        }
-        yield '\n\n';
-      }
-
-      buffer = buffer.slice(thinkEndIndex + '</think>'.length);
-      inThinkTag = false;
-    }
+    const output = format(chunk);
+    if (output) yield output;
   }
-
-  if (buffer && (!inThinkTag || showThinking)) {
-    yield buffer;
-  }
+  const tail = format('', true);
+  if (tail) yield tail;
 }
 
-export async function generateProviderText(
+const PROVIDER_TIMEOUT_MS = 120_000;
+const PROVIDER_TIMEOUT = 'The model timed out. Check the connection or try a shorter request.';
+
+async function requestProvider(
+  config: ProviderConfig, messages: ProviderMessage[], stream: boolean, signal: AbortSignal,
+) {
+  if (!config.apiKey.trim() && !isLocalProviderEndpoint(config.endpoint)) throw new Error('API key is not configured');
+  if (!config.endpoint.trim()) throw new Error('API endpoint is not configured');
+  if (!config.modelName.trim()) throw new Error('Model name is not configured');
+
+  if (config.apiFormat !== 'anthropic') return requestOpenAI(config, messages, stream, signal);
+
+  const system = messages.find(message => message.role === 'system')?.content;
+  const response = await privateProviderFetch(requestKind(config, messages), joinEndpoint(config.endpoint, 'messages'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...connectionHeaders(config) },
+    body: JSON.stringify({
+      model: config.modelName,
+      max_tokens: 4096,
+      ...(stream ? { stream: true } : {}),
+      ...(system ? { system: typeof system === 'string' ? system : toAnthropicContent(system) } : {}),
+      messages: messages.filter(message => message.role !== 'system').map(message => ({
+        role: message.role,
+        content: toAnthropicContent(message.content),
+      })),
+    }),
+    signal,
+  });
+  if (!response.ok) throw providerRequestError(response.status);
+  return response;
+}
+
+export function generateProviderText(
   config: ProviderConfig,
   messages: ProviderMessage[],
   abortSignal?: AbortSignal
 ): Promise<string> {
-  if (!config.apiKey.trim() && !isLocalProviderEndpoint(config.endpoint)) {
-    throw new Error('API key is not configured');
-  }
-  if (!config.endpoint.trim()) {
-    throw new Error('API endpoint is not configured');
-  }
-  if (!config.modelName.trim()) {
-    throw new Error('Model name is not configured');
-  }
-
-  if (config.apiFormat === 'anthropic') {
-    const systemMessage = messages.find((message) => message.role === 'system');
-    const userMessages = messages.filter((message) => message.role !== 'system');
-    const response = await privateProviderFetch(messages.some((message) => Array.isArray(message.content) && message.content.some((part) => part.type === 'image_url')) ? 'image' : 'text', joinEndpoint(config.endpoint, 'messages'), {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': config.apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: config.modelName,
-        max_tokens: 4096,
-        ...(systemMessage ? { system: typeof systemMessage.content === 'string' ? systemMessage.content : toAnthropicContent(systemMessage.content) } : {}),
-        messages: userMessages.map((message) => ({
-          role: message.role === 'assistant' ? 'assistant' : 'user',
-          content: toAnthropicContent(message.content),
-        })),
-      }),
-      signal: abortSignal,
-    });
-
-    if (!response.ok) {
-      throw providerRequestError(response.status);
-    }
-
-    return parseAnthropicText(await response.json());
-  }
-
-  const response = await requestOpenAI(config, messages, false, abortSignal);
-  return parseOpenAIText(await response.json());
+  return withProviderTimeout(abortSignal, PROVIDER_TIMEOUT_MS, PROVIDER_TIMEOUT, async signal => {
+    if (config.endpoint === DEVICE_ENDPOINT) return deviceText(messages, signal);
+    const response = await requestProvider(config, messages, false, signal);
+    const payload = parseJsonPayload(await response.text());
+    return config.apiFormat === 'anthropic' ? parseAnthropicText(payload) : parseOpenAIText(payload);
+  });
 }
 
-export async function* generateProviderTextStream(
+export function generateProviderTextStream(
   config: ProviderConfig,
   messages: ProviderMessage[],
   abortSignal?: AbortSignal
 ): AsyncGenerator<string, void, unknown> {
-  if (!config.apiKey.trim() && !isLocalProviderEndpoint(config.endpoint)) {
-    throw new Error('API key is not configured');
-  }
-  if (!config.endpoint.trim()) {
-    throw new Error('API endpoint is not configured');
-  }
-  if (!config.modelName.trim()) {
-    throw new Error('Model name is not configured');
-  }
-
-  if (config.apiFormat === 'anthropic') {
-    const systemMessage = messages.find((message) => message.role === 'system');
-    const userMessages = messages.filter((message) => message.role !== 'system');
-    const response = await privateProviderFetch(messages.some((message) => Array.isArray(message.content) && message.content.some((part) => part.type === 'image_url')) ? 'image' : 'text', joinEndpoint(config.endpoint, 'messages'), {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': config.apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: config.modelName,
-        max_tokens: 4096,
-        stream: true,
-        ...(systemMessage ? { system: typeof systemMessage.content === 'string' ? systemMessage.content : toAnthropicContent(systemMessage.content) } : {}),
-        messages: userMessages.map((message) => ({
-          role: message.role === 'assistant' ? 'assistant' : 'user',
-          content: toAnthropicContent(message.content),
-        })),
-      }),
-      signal: abortSignal,
-    });
-
-    if (!response.ok) {
-      throw providerRequestError(response.status);
+  return withProviderStreamTimeout(abortSignal, PROVIDER_TIMEOUT_MS, PROVIDER_TIMEOUT, async function* (signal) {
+    if (config.endpoint === DEVICE_ENDPOINT) { yield await deviceText(messages, signal); return; }
+    const response = await requestProvider(config, messages, true, signal);
+    if (config.apiFormat === 'anthropic') {
+      yield* streamProviderResponseText(response, extractAnthropicStreamText, parseAnthropicText, signal);
+    } else {
+      yield* streamProviderResponseText(response, extractOpenAIStreamText, parseOpenAIText, signal);
     }
-
-    yield* streamProviderResponseText(response, extractAnthropicStreamText, parseAnthropicText);
-    return;
-  }
-
-  const response = await requestOpenAI(config, messages, true, abortSignal);
-  yield* streamProviderResponseText(response, extractOpenAIStreamText, parseOpenAIText);
+  });
 }

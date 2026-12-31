@@ -1,5 +1,3 @@
-import { setSharingConsentHandler } from './privacy';
-setSharingConsentHandler(async () => true);
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import {
@@ -24,9 +22,22 @@ test('MT2 variants are distinct from legacy translation models and unrelated IDs
   for (const id of ['tencent/Hunyuan-MT-7B', 'tencent/HY-MT1.5-1.8B', 'HY-MT1.5-7B-FP8']) {
     assert.equal(getTranslationModelFamily(id), 'general', id);
   }
-  for (const id of ['qwen-mt-plus', 'vendor/custom-translator', 'hy-mt3-7b', 'hy-mt-3', 'hunyuan-mt20', 'not-hy-mt2']) {
+  for (const id of ['qwen-mt-plus', 'vendor/custom-translator', 'hunyuan-mt20', 'not-hy-mt2']) {
     assert.equal(getTranslationModelFamily(id), 'general', id);
   }
+});
+
+test('aborting a translation cancels the active transport without waiting for its next response', { timeout: 2500 }, async () => {
+  const controller = new AbortController();
+  let signal: AbortSignal | null | undefined;
+  globalThis.fetch = async (_url, init) => {
+    signal = init?.signal;
+    return new Promise<Response>(() => {});
+  };
+  const pending = assert.rejects(translateText('駅', 'ja', 'en', mt2, controller.signal), { name: 'AbortError' });
+  controller.abort();
+  await pending;
+  assert.equal(signal?.aborted, true);
 });
 
 test('MT2 plain requests use the selected ID, isolated credentials and single user instruction', async () => {
@@ -34,7 +45,7 @@ test('MT2 plain requests use the selected ID, isolated credentials and single us
   globalThis.fetch = async (input, init) => {
     assert.equal(String(input), 'https://openrouter.ai/api/v1/chat/completions');
     assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer translation-test-key');
-    assert.equal(init?.signal, controller.signal);
+    assert.ok(init?.signal && !init.signal.aborted);
     const body = JSON.parse(String(init?.body));
     assert.equal(body.model, 'tencent/hy-mt2-7b');
     assert.equal(body.messages.length, 1);
@@ -97,5 +108,13 @@ test('MT2 and custom model IDs and explicit output choices survive encrypted con
     assert.equal(restored.translation.outputMode, 'structured');
     assert.equal(restored.apiKey, 'translation-test-key');
     assert.deepEqual(restored.generalAI, settings.generalAI);
+  }
+});
+
+test('empty or incomplete structured translations cannot become a copied result', async () => {
+  const config = normalizeSettings({ ...mt2, modelName: 'general-chat', translation: { outputMode: 'structured' } });
+  for (const content of ['{"translation":""}', '{"translation":"Some', '{"notes":"missing"}', '<think>Working</think>']) {
+    globalThis.fetch = async () => Response.json({ choices: [{ message: { content } }] });
+    await assert.rejects(translateText('駅', 'ja', 'en', config), /No answer|No translation|cut short/);
   }
 });

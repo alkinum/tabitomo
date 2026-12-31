@@ -1,7 +1,7 @@
 # tabitomo iOS Local Model Runtime and Cache Strategy
 
-Status: implemented initial. Fixed R2 model distribution, verified native install, sherpa-onnx Whisper/SenseVoice inference, ONNX Runtime PP-OCR inference, deterministic engine selection, and Apple fallback are wired. Signed-device latency, memory, accuracy, rotation, and offline QA remain release gates.
-Last updated: 2026-07-15
+Status: implemented initial. Pinned upstream and Files distribution, verified native install, sherpa-onnx Whisper/SenseVoice inference, ONNX Runtime PP-OCR inference, deterministic engine selection, and Apple fallback are wired. Signed-device latency, memory, accuracy, rotation, and offline QA remain release gates.
+Last updated: 2026-12-31
 Primary target: iOS native Expo dev-client/TestFlight build
 Related tracker: `.agents/expo-universal-app-requirements.md`
 
@@ -9,7 +9,7 @@ Related tracker: `.agents/expo-universal-app-requirements.md`
 
 This document turns the Expo parity requirement for local ASR/OCR into an implementable iOS plan.
 
-The app ships native runtime code but downloads model weights only when the user asks. Model files come from the fixed tabitomo R2 domain, are byte/SHA-256 verified, and must load successfully in the native runtime before activation.
+The app ships native runtime code but downloads model weights only when the user asks. Model files come from specific upstream revisions or local Files imports, are byte/SHA-256 verified, and must load successfully in the native runtime before activation.
 
 ## Current Decision
 
@@ -20,7 +20,7 @@ For iOS parity:
 - Apple on-device Speech and Apple Vision remain recoverable fallbacks when the selected model is absent, incompatible, or cannot run.
 - Cloud BYOK ASR/OCR/VLM paths remain separately selectable.
 - Runtime code is bundled; model weights are not bundled and never sync through iCloud or `.ttconfig`.
-- Fixed manifests are served from `https://assets.tabitomo.alkinum.io/models/...`; the app has no user-entered model path or manifest field.
+- The fixed catalog is bundled in `apps/mobile/src/offlineModels.json`; the app has no user-entered model path or manifest field.
 
 ## Required Research Outputs
 
@@ -51,7 +51,7 @@ Use fixed, app-owned manifests as internal install metadata. This is not a user-
 
 ### Manifest
 
-Each fixed R2 model has a versioned manifest:
+Each model has a versioned entry in the [fixed file catalog](mobile-model-assets.md). Example shape for one file follows.
 
 ```json
 {
@@ -69,7 +69,7 @@ Each fixed R2 model has a versioned manifest:
       "files": [
         {
           "name": "model.bin",
-          "url": "https://assets.tabitomo.alkinum.io/models/asr/whisper-base/base-encoder.int8.onnx",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/bb53ee204431c90d314c1cc08d28d23e5b7927cc/base-encoder.int8.onnx",
           "sha256": "TBD",
           "bytes": 145000000
         }
@@ -211,11 +211,11 @@ Compare:
 ## Implementation Backlog
 
 1. Add shared `ModelPackManifest` and `InstalledModelPack` types in `@tabitomo/core`. Status: implemented initial with unit coverage for manifest normalization, unsafe file-name rejection, duplicate rejection, total-byte matching, installed metadata matching, compatibility gates, and size formatting.
-2. Add an Expo fixed-model manager for download, checksum, install, delete, and diagnostics. Status: implemented. R2 origin enforcement, Documents metadata, staging/rollback cleanup, native load validation, and unload-before-delete are wired; signed-device storage/offline QA remains.
+2. Add an Expo fixed-model manager for download, checksum, install, delete, and diagnostics. Status: implemented. Bundled file pins, Documents metadata, staging/rollback cleanup, native load validation, and unload-before-delete are wired; signed-device storage/offline QA remains.
 3. Add a Settings "Local models" section with installed size, runtime check, fixed download/update/delete actions, and active runtime status. Status: implemented without path/URL/manifest inputs. Real-device visual and storage QA remains.
 4. Add real-device benchmark logging that redacts API keys and imported config payloads. Status: implemented initial for the hidden Device QA surface as a copy/share JSON report with app/runtime metadata, image readiness, and per-check `outcome`, `result`, `startedAt`, `finishedAt`, and `durationMs` records while omitting provider credentials, imported config payloads, and local image/file URIs. Detailed memory and accuracy benchmark fields remain pending.
 5. Run Whisper Base and SenseVoice Small through the shared sherpa-onnx adapter. Status: implemented; signed-device quality/performance measurements remain.
-6. Run PP-OCR v6 Small through ONNX Runtime and retain Apple Vision fallback. Status: fixed R2 publication and Release simulator inference are complete; real-device rotated, low-light, and small-text QA remain.
+6. Run PP-OCR v6 Small through ONNX Runtime and retain Apple Vision fallback. Status: upstream verification and Release simulator inference are complete; real-device rotated, low-light, and small-text QA remain.
 7. Measure binary size, peak memory, latency, thermal behavior, and offline relaunch on supported iPhones.
 8. Promote or tune model defaults only from real-device evidence.
 

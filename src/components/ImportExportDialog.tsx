@@ -7,9 +7,8 @@ import {
   exportConfigToFile,
   importConfigFromFile,
   generateConfigQRCode,
-  importConfigFromQRCode,
 } from '../utils/config/export';
-import { Html5Qrcode } from 'html5-qrcode';
+import { ConfigScanner } from './ConfigScanner';
 
 interface ImportExportDialogProps {
   isOpen: boolean;
@@ -36,61 +35,56 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const qrScannerRef = useRef<Html5Qrcode | null>(null);
   const [isScanning, setIsScanning] = useState(false);
-  const mounted = useRef(true);
   const scannerGeneration = useRef(0);
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      scannerGeneration.current += 1;
-      const scanner = qrScannerRef.current;
-      qrScannerRef.current = null;
-      if (scanner?.isScanning) void scanner.stop().catch(() => {});
-    };
-  }, []);
+    setIsScanning(false);
+    setIsProcessing(false);
+    return () => { scannerGeneration.current += 1; };
+  }, [isOpen, mode]);
 
   const handleExportFile = async () => {
-    if (!password) {
+    if (!password.trim()) {
       setError('Please enter a password');
       return;
     }
 
+    const generation = ++scannerGeneration.current;
     setIsProcessing(true);
     setError(null);
     try {
       await exportConfigToFile(currentSettings, password);
+      if (generation !== scannerGeneration.current) return;
+      setPassword('');
+      setShowPassword(false);
       setSuccess('Settings exported successfully!');
-      setTimeout(() => {
-        if (!mounted.current) return;
-        setPassword('');
-        setMode(null);
-        setSuccess(null);
-      }, 2000);
     } catch (err) {
+      if (generation !== scannerGeneration.current) return;
       setError(`Export failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
     } finally {
-      setIsProcessing(false);
+      if (generation === scannerGeneration.current) setIsProcessing(false);
     }
   };
 
   const handleExportQR = async () => {
-    if (!password) {
+    if (!password.trim()) {
       setError('Please enter a password');
       return;
     }
 
+    const generation = ++scannerGeneration.current;
     setIsProcessing(true);
     setError(null);
     try {
       const dataUrl = await generateConfigQRCode(currentSettings, password);
+      if (generation !== scannerGeneration.current) return;
       setQrCodeDataUrl(dataUrl);
       setSuccess('QR code generated successfully!');
     } catch (err) {
+      if (generation !== scannerGeneration.current) return;
       setError(`QR generation failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
     } finally {
-      setIsProcessing(false);
+      if (generation === scannerGeneration.current) setIsProcessing(false);
     }
   };
 
@@ -101,131 +95,36 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
       return;
     }
 
+    const generation = ++scannerGeneration.current;
     setIsProcessing(true);
     setError(null);
     try {
       const settings = await importConfigFromFile(file, password);
-      if (!mounted.current) return;
+      if (generation !== scannerGeneration.current) return;
       onImport(settings);
-      setSuccess('Settings imported successfully!');
-      setTimeout(() => {
-        if (!mounted.current) return;
-        setPassword('');
-        setMode(null);
-        setSuccess(null);
-        onClose();
-      }, 1500);
     } catch (err) {
+      if (generation !== scannerGeneration.current) return;
       setError(`Import failed: ${err instanceof Error ? err.message : 'Invalid password or corrupted file'}`);
     } finally {
-      setIsProcessing(false);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
+      if (generation === scannerGeneration.current) {
+        setIsProcessing(false);
+        if (fileInputRef.current) fileInputRef.current.value = '';
       }
     }
   };
 
-  const startQRScanner = async () => {
-    if (!password) {
-      setError('Please enter the password first');
-      return;
-    }
-
-    const generation = ++scannerGeneration.current;
-    setIsScanning(true);
+  const startQRScanner = () => {
     setError(null);
-
-    // Wait for the DOM element to be rendered
-    await new Promise(resolve => setTimeout(resolve, 100));
-
-    if (!mounted.current || generation !== scannerGeneration.current) return;
-    try {
-      const scanner = new Html5Qrcode('qr-reader');
-      qrScannerRef.current = scanner;
-
-      // Get available cameras
-      const cameras = await Html5Qrcode.getCameras();
-      if (!mounted.current || generation !== scannerGeneration.current) return;
-      if (!cameras || cameras.length === 0) {
-        throw new Error('No cameras found on this device');
-      }
-
-      // Try to use the back camera if available, otherwise use the first camera
-      const cameraId = cameras.length > 1 ? cameras[1].id : cameras[0].id;
-
-      await scanner.start(
-        cameraId,
-        { fps: 10, qrbox: { width: 250, height: 250 } },
-        async (decodedText) => {
-          if (!mounted.current || generation !== scannerGeneration.current) return;
-          try {
-            const settings = await importConfigFromQRCode(decodedText, password);
-            if (!mounted.current || generation !== scannerGeneration.current) return;
-            await scanner.stop();
-            if (!mounted.current || generation !== scannerGeneration.current) return;
-            qrScannerRef.current = null;
-            setIsScanning(false);
-            onImport(settings);
-            setSuccess('Settings imported successfully!');
-            setTimeout(() => {
-              if (!mounted.current) return;
-              setPassword('');
-              setMode(null);
-              setSuccess(null);
-              onClose();
-            }, 1500);
-          } catch (err) {
-            setError(`Import failed: ${err instanceof Error ? err.message : 'Invalid password or QR code'}`);
-            await scanner.stop();
-            if (!mounted.current || generation !== scannerGeneration.current) return;
-            qrScannerRef.current = null;
-            setIsScanning(false);
-          }
-        },
-        () => {
-          // Ignore scan errors (no QR code detected)
-        }
-      );
-      if (!mounted.current || generation !== scannerGeneration.current) {
-        if (scanner.isScanning) await scanner.stop();
-      }
-    } catch (err) {
-      if (!mounted.current || generation !== scannerGeneration.current) return;
-      console.error('QR Scanner error:', err);
-      let errorMessage = 'Scanner failed: ';
-      if (err instanceof Error) {
-        if (err.message.includes('NotAllowedError') || err.message.includes('Permission')) {
-          errorMessage += 'Camera permission denied. Please allow camera access in your browser settings.';
-        } else if (err.message.includes('NotFoundError') || err.message.includes('No cameras')) {
-          errorMessage += 'No camera found on this device.';
-        } else if (err.message.includes('NotReadableError')) {
-          errorMessage += 'Camera is already in use by another application.';
-        } else {
-          errorMessage += err.message;
-        }
-      } else {
-        errorMessage += 'Unknown error occurred';
-      }
-      setError(errorMessage);
-      setIsScanning(false);
-    }
+    setIsScanning(true);
   };
-
-  const stopQRScanner = async () => {
+  const stopQRScanner = () => {
     scannerGeneration.current += 1;
-    if (qrScannerRef.current) {
-      try {
-        await qrScannerRef.current.stop();
-      } catch (err) {
-        console.error('Error stopping scanner:', err);
-      }
-      qrScannerRef.current = null;
-    }
+    setIsProcessing(false);
     setIsScanning(false);
   };
 
-  const handleClose = async () => {
-    await stopQRScanner();
+  const handleClose = () => {
+    stopQRScanner();
     setMode(null);
     setPassword('');
     setShowPassword(false);
@@ -329,6 +228,7 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
                 onClick={() => {
                   setMode(null);
                   setPassword('');
+                  setShowPassword(false);
                   setQrCodeDataUrl(null);
                   setError(null);
                   setSuccess(null);
@@ -348,13 +248,14 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
                   <input
                     id="password"
                     type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    value={password} disabled={isScanning || isProcessing}
+                    onChange={(e) => { setPassword(e.target.value); setQrCodeDataUrl(null); setSuccess(null); setError(null); }}
                     placeholder="Enter encryption password"
                     className="w-full px-3 py-2 pr-10 text-sm rounded-xl border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:border-indigo-500 focus:outline-none transition-colors"
                   />
                   <button
                     type="button"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
                   >
@@ -367,7 +268,7 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
               {mode === 'export-file' && (
                 <button
                   onClick={handleExportFile}
-                  disabled={isProcessing || !password}
+                  disabled={isProcessing || !password.trim()}
                   className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-indigo-500 text-white font-semibold rounded-xl cute-shadow hover:bg-indigo-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 btn-pop"
                 >
                   <HardDriveUpload className="w-4 h-4" />
@@ -381,7 +282,7 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
                   {!qrCodeDataUrl ? (
                     <button
                       onClick={handleExportQR}
-                      disabled={isProcessing || !password}
+                      disabled={isProcessing || !password.trim()}
                       className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-indigo-500 text-white font-semibold rounded-xl cute-shadow hover:bg-indigo-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 btn-pop"
                     >
                       <QrCode className="w-4 h-4" />
@@ -435,7 +336,8 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
                     </button>
                   ) : (
                     <div className="space-y-3">
-                      <div id="qr-reader" className="rounded-xl overflow-hidden border-2 border-gray-200 dark:border-gray-700"></div>
+                      <ConfigScanner id="qr-reader" password={password} onImport={onImport}
+                        onStop={message => { setIsScanning(false); setError(message ?? null); }} />
                       <button
                         onClick={stopQRScanner}
                         className="w-full px-4 py-2 text-sm font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-xl transition-all duration-200 btn-pop"
@@ -450,14 +352,14 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
               {/* Error Message */}
               {error && (
                 <div className="p-3 bg-red-50 dark:bg-red-900/30 rounded-xl border border-red-200 dark:border-red-800">
-                  <p className="text-sm text-red-800 dark:text-red-200">{error}</p>
+                  <p role="alert" className="text-sm text-red-800 dark:text-red-200">{error}</p>
                 </div>
               )}
 
               {/* Success Message */}
               {success && (
                 <div className="p-3 bg-green-50 dark:bg-green-900/30 rounded-xl border border-green-200 dark:border-green-800">
-                  <p className="text-sm text-green-800 dark:text-green-200">{success}</p>
+                  <p role="status" className="text-sm text-green-800 dark:text-green-200">{success}</p>
                 </div>
               )}
 

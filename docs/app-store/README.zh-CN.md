@@ -1,52 +1,33 @@
-# tabitomo 上架材料与审查记录
+# 旅行助手上架材料
 
-检查日期：2026-09-23。版本：0.1.0。当前结论：**已修复本次确认的代码问题并准备材料；尚未达到可提交审核的状态。** Apple 最终审核结果不能由代码检查保证。主体、个人姓名、联系方式、税务、银行、合同与开发者账号资料按要求暂不填写。
+截至 2026-12-31，仓库已重新开放开发。旧网站、域名解析和 R2 下载服务已撤下。这批材料供本地复核，尚未发布到商店或公网。
 
-## 材料入口
+## 审查入口
 
-- [商店字段 JSON](metadata.json) 与 [英文](metadata/en-US)、[简体中文](metadata/zh-Hans)逐字段文本：名称、副标题、推广文案、关键词、描述、版本说明。应用 UI 目前是英文，中文商店文案没有宣称已本地化 UI。
-- [审核说明](review-notes.en.md)：功能路径、数据流、权限、无内购、自带服务商、审核配置交付方法。
-- [隐私申报](privacy-answers.zh-CN.md)：按实际数据接收方准备 App Privacy，不能勾选“未收集数据”。
-- [分级、加密及销售设置](submission-answers.zh-CN.md)：尤其注意自定义模型和 JavaScript 配置加密。
-- [截图清单](screenshots.zh-CN.md)、[iPhone 截图](screenshots/iphone)、[iPad 截图](screenshots/ipad)、[1024px 图标](assets/app-icon-1024.png)。两种设备各准备 3 张实际原生 UI 截图候选，示例内容与采集方式记录于 [manifest](screenshots/manifest.json)。
-- [隐私政策（英文）](../../public/privacy.html)、[隐私政策（中文）](../../public/privacy.zh-CN.html)、[支持页](../../public/support.html)、[开源声明](../../public/licenses.html)。网站首页是产品 landing，应用位于 `/app`；`/welcome` 始终显示产品介绍。
-- [验证记录](validation.zh-CN.md)。`rtk pnpm store:check` 校验材料和配置；`rtk pnpm store:check -- --live` 另外检查公网法律页面。
-
-## 已修复
-
-| 规则 / 主题 | 问题与处理 |
+| 材料 | 复核重点 |
 | --- | --- |
-| 5.1.2(i) 第三方 AI | 原来直接发送。现在 shared-core 对文字、图片、录音、模型列表统一要求明确同意，显示接收方与数据类型，OpenRouter 说明下游路由。按本次会话保存决定，不导入、不同步。拒绝、撤销、请求取消都不得继续发送。 |
-| 5.1.1 隐私政策与选择 | Web / iOS 首次设置和设置页均可离线阅读政策；设置提供撤销授权及删除保存设置。iCloud 副本删除独立于同步开关，错误可见并可重试；明确 Keychain 卸载后可能保留。 |
-| 5.1.1 权限最小化 | 相机说明同时覆盖照片和二维码；标准 Apple Speech 说明可能向 Apple 发送音频并取得授权；照片使用系统选择器，不申请通讯录、位置或跟踪权限。 |
-| 2.5.4 后台权限 | 移除未被产品使用的后台音频声明，Expo 插件同时关闭后台播放和后台录音。 |
-| 2.3.1 隐藏 / 测试功能 | 非开发的物理 iOS 设备禁用 smoke 深链。Release 模拟器保留测试场景。模拟数据不作为真实服务或真机验收。 |
-| 3.1.1 支付导流 | 移除原生 Jina “Get API key”外部注册导流，保留现有凭据连接。无内购、订阅或解锁付费功能。自带第三方服务的商业模式仍须向审核明确说明，不能保证一定获批。 |
-| 5.1.1 安全与错误 | 公网 provider 要求 HTTPS；仅本地网络允许 HTTP。经同意后的请求禁止重定向和隐式 cookie。原生使用支持该规则的 Expo fetch。错误不再直接回显 Anthropic、Qwen、ASR 服务端正文。 |
-| Privacy Manifest | Expo 源配置与原生清单对齐，保留 SDK 所需 API reasons；声明内容、照片、录音与关联账号标识的功能用途，无广告跟踪。最终须按发行包和服务条款复核。 |
-| 5.2 权利与许可 | 打包依赖许可文本，应用内可展开查看，公共网站也可阅读。下载模型的许可证仍随模型文件保留。最终 Archive 的第三方 SDK 签名及声明需要验证。 |
-| Export compliance | 应用包含 `@noble` 的 AES-GCM/PBKDF2 实现，不能声称只使用系统 HTTPS。移除未经确认的 `ITSAppUsesNonExemptEncryption=false` 自动回答，上传时按实际算法和销售地区完成问卷。 |
-| 2.3 准确元数据 | 文案明确 API key / 第三方费用、英文 UI、本地识别不等于离线翻译、iCloud 默认同步密钥，未使用虚假下载徽章、评价或质量承诺。 |
+| [商店文案](metadata.json) | 旅行规划、地图、会话和翻译。公开地址待新站上线后填写。 |
+| [iPhone 和 iPad 截图](screenshots.zh-CN.md) | 两种尺寸各五张原生界面，覆盖首页、行程、地图、会话和翻译。 |
+| [审核说明](review-notes.en.md) | 无账号的手动路径、模型配置、位置权限、Apple 地图覆盖和测试凭据。 |
+| [隐私问卷](privacy-answers.zh-CN.md) · [其他提交字段](submission-answers.zh-CN.md) | 按最终接入的服务、数据保留方式、分发区域和实际构建填写。 |
+| [英文隐私政策](../../public/privacy.html) · [中文隐私政策](../../public/privacy.zh-CN.html) · [支持页](../../public/support.html) | 从应用的[数据说明](../../packages/tabitomo-core/src/legal.ts)和生成脚本更新。 |
+| [软件与模型声明](../../public/licenses.html) · [清单](license-inventory.json) | 声明包含 Whisper、PaddleOCR 和 SenseVoiceSmall 的来源及模型条款。当前组数与待核对依赖见清单。`pnpm store:check` 逐条对照应用和网站的声明。 |
+| [验证记录](validation.zh-CN.md) · [旅行助手设计与验证](../travel-assistant.md) | 区分模拟器、模拟接口、真实地图、实机和正式发布环境。 |
 
-## 官网发布状态
+## 2026-12-31 分发范围复核
 
-2026-09-23 已按用户要求覆盖部署到 https://tabitomo.alkinum.io ，生产版本为 https://f9e470f7.tabitomo.pages.dev 。首页、`/app`、`/welcome`、四个法律/支持文件及入口 JS/CSS 均在线核对为当前构建。桌面 Chromium 与手机 WebKit 验证直接进入/刷新应用、回访跳转和法律页均通过；`store:check -- --live` 57 项通过。详细证据见 [deployment](../../output/store-review/deployment)。未上传 App Store。
+本地生成了 366 组声明，工作区生产依赖中仍有 12 项未找到可核实的主许可原文。用 Vite 的生产 source map 和 Expo 导出的 iOS Hermes source map 对照了模块路径。
 
-## 提交前仍须完成的非主体事项
+- Web 使用 `speech-asr` 1.1.6 内的 sherpa-onnx 加载器和 WASM。包内只标了 MIT，需确认该版本的授权原文及其二进制依赖。另请核对 `clipper-lib` 6.4.2 内嵌的 JSBN。现有声明收录了 Clipper 的 Boost 许可和 JSBN 署名，原作者链接中的附加条款仍需确认。
+- iOS 导出的 JavaScript 未命中上述 12 项。对 `fast-base64-decode` 1.0.0 核对了上游首次加入许可的提交，入口文件与安装版逐字节一致。签名归档里的原生依赖和资源仍需单独复核。
+- 工作区包含工具链依赖，部分包（如 `fb-watchman`）的包元数据与源码声明不一致。source map 只能帮助定位代码，还要检查复制的静态文件、二进制和内嵌依赖。复验时在独立工作目录运行 `pnpm exec vite build --sourcemap hidden` 和 `pnpm --dir apps/mobile exec expo export --platform ios --source-maps external`，避免把检查用的 source map 发布到网站。
 
-1. **真实服务与审核访问。** 在自己的安全凭据环境中验证翻译、解释、问答、日文注音、VLM、OCR、ASR，并提供有额度、有效期覆盖审核的专用配置。不能要求审核员自行购买 API key。真实服务测试入口见审核说明。
-2. **签名设备 / TestFlight 验收。** 相机、照片、麦克风、系统权限拒绝与撤销、录音后台切换、iCloud 生产 schema、同步关闭/离线/跨设备、删除后重启和重装必须实测；同时测试 iPad，当前启用 supportsTablet。
-3. **最终截图复核。** 已采集并查看 iPhone 6.9 英寸和 iPad 13 英寸各 3 张原生截图候选，RGB、无透明度、未缩放。画面中的翻译/解释/问答为人工准备的非敏感示例，实际原生 UI 渲染；不代表真实服务验证。提交前确认与最终 RC 和实际服务行为一致；照片/语音可在真机验收后补充。
-4. **加密问卷、分级和地区。** 按专门表格完成；目前不代替主体做出口法律认定，不宣称 4+ 或全球所有地区可直接销售。
-5. **最终 Archive 校验。** Xcode Organizer Validate App、SDK/隐私清单/第三方签名、实际 bundle version、Release 物理设备测试深链不可用、CloudKit Production schema。许可清单已包含 336 组原文，仍有 19 个 workspace 依赖条目需按实际分发包确认纳入情况并补齐主许可，见 `license-inventory.json`。Xcode 27.0 / build 27A266a 已检测，满足当前最低 Xcode 26 / iOS 26 SDK 门槛；还须核对实际 Archive SDK。
+## 提交前
 
-以上完成后，再运行仓库既有的 release-evidence strict 门禁。不要将此材料检查脚本或模拟器 smoke 视为 App Review 通过证明。
+1. 确认新站的隐私政策、支持页、来源和联系方式可以公开访问。准备仅供审核的受限配置，通过 App Store Connect 私下提供。仓库内不放密钥、真实行程或可复用的配置二维码。
+2. 应用目前在配置处说明联网服务的数据流，使用时没有逐次确认。依据 [Apple 审核指南 5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/#data-use-and-sharing)，向第三方 AI 分享个人数据前须明确披露并取得明确许可。请逐项核对手动配置、导入、iCloud 恢复和自动翻译的实际流程。系统定位授权与第三方授权分开核对。
+3. 在签名 iPhone 和 iPad 验证定位、拒绝和撤销权限、相机、相册、录音、后台切换、Apple Intelligence 的可用性和语言覆盖。核对实际服务的搜索、翻译、解释、语音和图片请求、密钥删除、弱网和无网体验。
+4. 在两台签名设备核对[私有 iCloud 设置和旅行同步](../../schemas/cloudkit/README.md)的生产 schema、加密字段、账号切换、跨设备冲突、离线、重装和独立删除。确认旅行同步默认关闭，开启后只合并行程、站点、足迹及备注。行程与收藏均不进入配置同步或配置导出，收藏的对话始终留在本机。
+5. 核对最终版本的截图、权利和署名、地区、加密和分级问卷。检查实际 Archive 的 SDK、隐私清单和签名，使用 Organizer 验证。按最终包补齐尚未核实的依赖声明。
 
-## 官方依据（本轮在线读取）
-
-- https://developer.apple.com/app-store/review/guidelines/ — 1.4、2.1、2.3、2.5、3.1、4.2、5.1、5.2。
-- https://developer.apple.com/app-store/app-privacy-details/ — 第三方处理、保留超过实时请求、关联用户身份、Apple 自身服务的申报边界。
-- https://developer.apple.com/news/upcoming-requirements/ — 2026-04-28 起 Xcode 26 / iOS 26 SDK；2026-09-09 起最低部署 iOS 13，本项目 iOS 16.4 满足。
-- https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/
-- https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions/
-- https://developer.apple.com/help/app-store-connect/manage-app-information/determine-and-upload-app-encryption-documentation/
+`pnpm store:check` 检查本地材料。`pnpm test:mobile:release-readiness` 检查工程配置。新网站部署后再设置 `TABITOMO_SITE_ORIGIN`，运行 `pnpm store:check -- --live`。这些命令不提交数据到 App Store Connect。

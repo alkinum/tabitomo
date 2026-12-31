@@ -1,15 +1,20 @@
-import { requestSharingConsent } from '@tabitomo/core';
+import { SystemButton, SystemSegments } from './src/travel/controls';
+import { TravelRoot } from './src/travel/TravelRoot';
+import { mobileTravelSync } from './src/travel/cloud';
+import { GuideQuestionLink } from './src/travel/ui';
+import { speechWav, SERVICE_DISCLOSURE, ASR_SERVER_MODELS, MODEL_MODES, deviceTextStatus, isLocalProviderEndpoint, searchCredential, DEEPSEEK_ENDPOINT, type TravelPage, type ModelMode } from '@tabitomo/core';
 import { PrivacyControls } from './src/PrivacyControls';
 import { getTranslationConnection, updateTranslationConnection, hasTranslationOverride } from '@tabitomo/core';
 import { SETTINGS_SECTIONS, type SettingsSectionId } from '@tabitomo/core';
-import { lightTheme, darkTheme, type AppTheme } from '@tabitomo/core';
-import { OCR_HELP, OCR_MODE_OPTIONS, getOCRMode, selectOCRMode, supportsOCROverlay } from '@tabitomo/core';
+import { displayTheme, type AppTheme } from '@tabitomo/core';
+import { imageSetupIssue, translateOCRLines, OCR_HELP, OCR_MODE_OPTIONS, getOCRMode, selectOCRMode, supportsOCROverlay,
+  VISION_SOURCES, VISION_LABELS, visionSource, selectVisionSource } from '@tabitomo/core';
 import { hasProviderConnection } from '@tabitomo/core';
 import { AIConnection } from './src/AIConnection';
 import { createControlStyles } from './src/controlStyles';
 import { NativeMaterial, NativePreferencesProvider, useNativePreferences, selectionFeedback, actionFeedback } from './src/NativeChrome';
 import SegmentedControl from '@react-native-segmented-control/segmented-control';
-import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -31,7 +36,6 @@ import {
   Text,
   TextInput,
   type DimensionValue,
-  type ImageSourcePropType,
   type StyleProp,
   useColorScheme,
   useWindowDimensions,
@@ -45,13 +49,8 @@ import { Camera as ExpoCamera, CameraView, type BarcodeScanningResult } from 'ex
 import * as DocumentPicker from 'expo-document-picker';
 import * as Device from 'expo-device';
 import { File, Paths } from 'expo-file-system';
-import {
-  RecordingPresets,
-  requestRecordingPermissionsAsync,
-  setAudioModeAsync,
-  useAudioRecorder,
-  useAudioRecorderState,
-} from 'expo-audio';
+import { requestRecordingPermissionsAsync } from 'expo-audio';
+import { useVoiceInput } from './src/useVoiceInput';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
@@ -88,14 +87,9 @@ import {
   X,
 } from 'lucide-react-native';
 import {
-  addNativeSpeechErrorListener,
-  addNativeSpeechResultListener,
-  addNativeSpeechStateListener,
   isNativeOnDeviceSpeechAvailableAsync,
   isNativeSpeechAvailableAsync,
   requestNativeSpeechAuthorizationAsync,
-  startNativeSpeechRecognitionAsync,
-  stopNativeSpeechRecognitionAsync,
 } from '@tabitomo/native-speech';
 import { isNativeVisionAvailableAsync, recognizeTextInImageAsync } from '@tabitomo/native-vision';
 import {
@@ -140,11 +134,14 @@ import {
   hasGeneralAISettings,
   getSpeechConnection,
   hasJapaneseText,
+  CONFIG_QR_MAX_BYTES,
   importConfigPayload,
   formatModelPackBytes,
   getInstalledModelPackBytes,
   getModelPackKey,
   normalizeSettings,
+  normalizeWhisperLanguage,
+  whisperLanguageHint,
   performOCR,
   selectModelPackActivation,
   sha256Utf8Hex,
@@ -158,6 +155,8 @@ import {
   getMobileSettingsSyncEnabled,
   loadInstalledModelPacks,
   loadMobileSettings,
+  loadMobileSettingsFromDevice,
+  saveMobileSettingsOnDevice,
   syncMobileSettings,
   loadMobileSettingsSyncEnabled,
   refreshMobileSettingsSyncStatus,
@@ -171,13 +170,14 @@ import {
   getModelPackRootUri,
   getOfflineModelDefinition,
   installOfflineModel,
+  offlineFileNames,
   installModelPackFromBytes,
   installModelPackFromManifestUrl,
   listModelPackInstallArtifactUris,
   type OfflineModelDefinition,
   type OfflineModelId,
 } from './src/modelPacks';
-import Svg, { Rect } from 'react-native-svg';
+import Svg, { Path, Rect } from 'react-native-svg';
 
 type BusyState = 'idle' | 'translating' | 'recording' | 'transcribing' | 'image';
 type ImageMode = 'ocr' | 'vlm';
@@ -202,6 +202,7 @@ interface CachedTextResult {
   timestamp: number;
 }
 const SMOKE_SCENES = [
+  'travel-live', 'travel-live-options', 'travel-nearby', 'travel-home', 'travel-plan', 'travel-history', 'travel-footprints', 'travel-log', 'travel-atlas', 'travel-sync', 'travel-progress', 'travel-adjust', 'travel-guide', 'travel-phrases', 'travel-stop', 'travel-map', 'travel-leg', 'travel-here', 'travel-pin',
   'main',
   'main-keyboard',
   'main-keyboard-dismiss',
@@ -213,7 +214,6 @@ const SMOKE_SCENES = [
   'settings-image',
   'settings-jina',
   'settings-config',
-  'privacy-consent',
   'store-translation',
   'store-explanation',
   'store-qa',
@@ -336,16 +336,8 @@ const TEXT_AUTO_RUN_DELAY_MS = 650;
 const TEXT_CACHE_DURATION_MS = 10 * 60 * 1000;
 const TEXT_CACHE_MAX_ENTRIES = 100;
 const TEXT_CACHE_PRUNE_COUNT = 20;
-const BUDDY_IMAGE = require('./assets/buddy.png') as ImageSourcePropType;
 const SMOKE_IMAGE_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAPCAIAAAD0Dk09AAAAGElEQVR4nGP8z0A+YKJA76jmUc2jmkc1U0EzackBHjDP9wUAAAAASUVORK5CYII=';
 const DEVICE_QA_PROVIDER_IMAGE_URI = 'data:image/png;base64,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';
-const SMOKE_CONFIG_PAYLOAD = [
-  'tabitomo-config-smoke',
-  'v1',
-  'expo-universal-parity',
-  'encrypted-payload-preview',
-  'settings-import-export-qr',
-].join(':');
 const SMOKE_TEXT_PROVIDER_API_KEY = 'ios-smoke-provider-key';
 const SMOKE_IMAGE_PROVIDER_API_KEY = 'ios-smoke-image-provider-key';
 const SMOKE_SPEECH_PROVIDER_API_KEY = 'ios-smoke-speech-provider-key';
@@ -387,39 +379,13 @@ const createSyntheticSpeechWav = (): Uint8Array => {
   const sampleRate = 16_000;
   const durationSeconds = 1.2;
   const sampleCount = Math.floor(sampleRate * durationSeconds);
-  const bytesPerSample = 2;
-  const dataSize = sampleCount * bytesPerSample;
-  const buffer = new ArrayBuffer(44 + dataSize);
-  const view = new DataView(buffer);
-
-  const writeAscii = (offset: number, value: string) => {
-    for (let index = 0; index < value.length; index += 1) {
-      view.setUint8(offset + index, value.charCodeAt(index));
-    }
-  };
-
-  writeAscii(0, 'RIFF');
-  view.setUint32(4, 36 + dataSize, true);
-  writeAscii(8, 'WAVE');
-  writeAscii(12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * bytesPerSample, true);
-  view.setUint16(32, bytesPerSample, true);
-  view.setUint16(34, 16, true);
-  writeAscii(36, 'data');
-  view.setUint32(40, dataSize, true);
-
+  const samples = new Float32Array(sampleCount);
   for (let index = 0; index < sampleCount; index += 1) {
     const envelope = Math.sin(Math.PI * Math.min(1, index / 1200));
     const frequency = index < sampleCount / 2 ? 440 : 660;
-    const sample = Math.round(Math.sin((2 * Math.PI * frequency * index) / sampleRate) * 32767 * 0.18 * envelope);
-    view.setInt16(44 + index * bytesPerSample, sample, true);
+    samples[index] = Math.sin((2 * Math.PI * frequency * index) / sampleRate) * 0.18 * envelope;
   }
-
-  return new Uint8Array(buffer);
+  return speechWav(samples, sampleRate);
 };
 
 const getModelPackRuntimePlatform = (): ModelPackRuntimeEnvironment['platform'] => {
@@ -930,28 +896,6 @@ const isAbortError = (error: unknown): boolean => (
   && (error.name === 'AbortError' || /abort/i.test(error.message))
 );
 
-const isCloudImageConfigured = (settings: AISettings, mode: ImageMode): boolean => {
-  if (mode === 'ocr' && settings.imageOCR.useGeneralAI) return hasGeneralAISettings(settings);
-  if (mode === 'vlm') {
-    if (settings.vlm.useGeneralAI) {
-      return hasGeneralAISettings(settings);
-    }
-    if (settings.vlm.useCustom) {
-      return Boolean(hasProviderConnection(settings.vlm));
-    }
-    if (settings.imageOCR.provider === 'jina' && !settings.imageOCR.useGeneralAI) return false;
-    if (settings.imageOCR.provider === 'local-ppocr') {
-      return Platform.OS === 'ios';
-    }
-    return hasProviderConnection(settings.imageOCR);
-  }
-
-  if (settings.imageOCR.provider === 'local-ppocr') {
-    return true;
-  }
-  return hasProviderConnection(settings.imageOCR);
-};
-
 const languageLabel = (code: LanguageCode): string => `${SUPPORTED_LANGUAGES[code]} (${code})`;
 
 const NATIVE_SPEECH_LOCALES: Partial<Record<LanguageCode, string>> = {
@@ -1068,10 +1012,6 @@ type AppStyles = ReturnType<typeof createStyles>;
 
 const AppThemeContext = createContext<{ theme: AppTheme; styles: AppStyles } | null>(null);
 
-const getAppTheme = (scheme: ReturnType<typeof useColorScheme>): AppTheme => (
-  scheme === 'dark' ? darkTheme : lightTheme
-);
-
 function useAppTheme() {
   const context = useContext(AppThemeContext);
   if (!context) {
@@ -1091,7 +1031,8 @@ export default function App() {
 function AppContent() {
   const colorScheme = useColorScheme();
   const { width: viewportWidth, fontScale } = useWindowDimensions();
-  const theme = useMemo(() => getAppTheme(colorScheme), [colorScheme]);
+  const { increaseContrast } = useNativePreferences();
+  const theme = displayTheme(colorScheme === 'dark', increaseContrast);
   const styles = useMemo(() => createStyles(theme), [theme]);
   const themeContext = useMemo(() => ({ theme, styles }), [styles, theme]);
   const isCompactViewport = viewportWidth <= 430;
@@ -1101,6 +1042,8 @@ function AppContent() {
   const keyboardVisible = useKeyboardVisible();
   const workspaceInsets = useSafeAreaInsets();
   const [settings, setSettings] = useState<AISettings>(DEFAULT_SETTINGS);
+  const [travelPage, setTravelPage] = useState<TravelPage>('plan');
+  const [hasSavedProfile, setHasSavedProfile] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsInitialJumpId, setSettingsInitialJumpId] = useState<SettingsJumpId | null>(null);
@@ -1125,8 +1068,7 @@ function AppContent() {
   const [notice, setNotice] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [configGuidanceOverride, setConfigGuidanceOverride] = useState<ConfigGuidance | null>(null);
-  const [nativeSpeechActive, setNativeSpeechActive] = useState(false);
-  const [nativeSpeechMode, setNativeSpeechMode] = useState<'standard' | 'on-device' | null>(null);
+  const [voicePreview, setVoicePreview] = useState<string | null>(null);
   const [smokeScene, setSmokeScene] = useState<SmokeScene | null>(null);
   const [smokeModelPackManifestUrl, setSmokeModelPackManifestUrl] = useState<string | null>(null);
   const [smokeTextProviderEndpoint, setSmokeTextProviderEndpoint] = useState<string | null>(null);
@@ -1136,9 +1078,7 @@ function AppContent() {
   const [showDeviceQA, setShowDeviceQA] = useState(false);
   const [showImageLightbox, setShowImageLightbox] = useState(false);
 
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
-  const recorderState = useAudioRecorderState(recorder);
-  const isVoiceRecording = recorderState.isRecording || nativeSpeechActive;
+  const isVoiceRecording = busyState === 'recording';
   const sourceInputRef = useRef<TextInput>(null);
   const workspaceScrollRef = useRef<ScrollView>(null);
   const sourceLayoutRef = useRef({ sheetY: 0, inputY: 0 });
@@ -1149,11 +1089,10 @@ function AppContent() {
   const lastAutoTextRunKeyRef = useRef<string | null>(null);
   const translationCacheRef = useRef<Map<string, CachedTextResult>>(new Map());
   const imageLanguageContextRef = useRef(false);
-  const localRecordingPackRef = useRef<InstalledModelPack | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const recordingStartRef = useRef(false);
 
   const cancelWorkspaceRequest = () => {
+    if (textActionAbortRef.current || imageActionAbortRef.current) setTargetText('');
     textActionAbortRef.current?.abort();
     imageActionAbortRef.current?.abort();
     textActionAbortRef.current = null;
@@ -1205,16 +1144,14 @@ function AppContent() {
 
   const applySmokeScene = useCallback((scene: SmokeScene, options: SmokeSceneOptions = {}) => {
     writeSmokeSceneAck(scene);
-    if (scene === 'privacy-consent') {
-      void requestSharingConsent('https://review.example', 'image').catch(() => undefined);
-      return;
-    }
     setSmokeScene(scene);
+    setTravelPage(scene === 'travel-guide' ? 'guide' : scene === 'travel-phrases' ? 'phrases'
+      : scene.startsWith('travel-') ? 'plan' : 'translate');
     setSmokeModelPackManifestUrl(options.modelPackManifestUrl?.trim() || null);
     setSmokeTextProviderEndpoint(options.textProviderEndpoint?.trim() || null);
     setSmokeImageProviderEndpoint(options.imageProviderEndpoint?.trim() || null);
     setSmokeSpeechProviderEndpoint(options.speechProviderEndpoint?.trim() || null);
-    setSettings(scene === 'settings-jina'
+    setSettings(scene.startsWith('travel-') ? normalizeSettings() : scene === 'settings-jina'
       ? normalizeSettings({ ...SMOKE_SETTINGS, imageOCR: { ...selectOCRMode(SMOKE_SETTINGS, 'jina'), apiKey: 'jina-smoke-key' } })
       : scene === 'settings-image' ? SMOKE_IMAGE_SETTINGS : SMOKE_SETTINGS);
     setSettingsInitialJumpId(
@@ -1242,8 +1179,7 @@ function AppContent() {
     setShowImageLightbox(false);
     setLanguagePickerTarget(null);
     setBusyState('idle');
-    setNativeSpeechActive(false);
-    setNativeSpeechMode(null);
+    setVoicePreview(null);
     setNotice(`Smoke preview: ${scene}`);
     setFuriganaTokens(null);
     setIsFuriganaLoading(false);
@@ -1256,6 +1192,8 @@ function AppContent() {
     // Representative, non-sensitive content for screenshots of the actual native UI.
     // These simulator-only scenes never call a provider or imply inference validation.
     if (scene.startsWith('store-')) {
+      setSettings(normalizeSettings({ ...SMOKE_SETTINGS, modelName: 'Travel demo',
+        generalAI: { ...SMOKE_SETTINGS.generalAI, modelName: 'Travel demo' } }));
       setNotice(null);
       setSourceLang('ja');
       setTargetLang('en');
@@ -1595,13 +1533,15 @@ function AppContent() {
 
   useEffect(() => {
     let isMounted = true;
-    loadMobileSettings()
+    loadMobileSettingsFromDevice()
       .then((stored) => {
         if (isMounted && stored) {
           setSettings(stored);
-        } else if (isMounted) {
-          setShowWelcomeWizard(true);
+          setHasSavedProfile(true);
         }
+      })
+      .catch(() => {
+        if (isMounted) setNotice('Could not read device settings. Your saved copy has been kept.');
       })
       .finally(() => {
         if (isMounted) {
@@ -1623,12 +1563,16 @@ function AppContent() {
       syncing = true;
       try {
         const stored = await syncMobileSettings();
+        if (!disposed && stored) setHasSavedProfile(true);
         if (!disposed && stored) setSettings(current => JSON.stringify(current) === JSON.stringify(stored) ? current : stored);
       } finally { syncing = false; }
     };
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') void refresh();
     });
+    // Start after local startup or closing an editor. A slow iCloud fetch
+    // must not gate the trip journal, first setup, or a local save.
+    void refresh();
     // Also recover from an offline save while the app stays in the foreground.
     const timer = setInterval(() => { void refresh(); }, 30_000);
     return () => { disposed = true; clearInterval(timer); subscription.remove(); };
@@ -2244,9 +2188,9 @@ function AppContent() {
         }
 
         let installed = await loadInstalledModelPacks();
-        const installAndValidate = async (modelId: OfflineModelId) => {
+        const installAndValidate = async (modelId: OfflineModelId, sourceUris?: string[]) => {
           const result = await installOfflineModel({
-            modelId,
+            modelId, sourceUris,
             existingInstalled: installed,
             onStatus: (status) => {
               if (!isCancelled) setNotice(`Smoke ${modelId}: ${status}`);
@@ -2266,9 +2210,9 @@ function AppContent() {
           return result.installedPack;
         };
 
-        const audioFile = new File(Paths.document, 'tabitomo-local-model-runtime-smoke.wav');
-        audioFile.create({ overwrite: true });
-        audioFile.write(createSyntheticSpeechWav());
+        const audioFile = new File(Paths.document, 'tabitomo-local-model-airport.wav');
+        if (!audioFile.exists) throw new Error('Missing simulator speech fixture.');
+        const matched = (text: string) => /ticket.*airport/i.test(text);
 
         const whisperPack = await installAndValidate('whisper-base');
         const whisper = await transcribeWithNativeLocalModelAsync(
@@ -2296,7 +2240,8 @@ function AppContent() {
         imageFile.create({ overwrite: true });
         imageFile.write(imageBytes);
 
-        const ocrPack = await installAndValidate('ppocr-v6-small');
+        const downloadedOCR = await installAndValidate('ppocr-v6-small');
+        const ocrPack = await installAndValidate('ppocr-v6-small', downloadedOCR.files.map(f => f.uri).reverse());
         const ocr = await recognizeTextWithNativePPOCRAsync(imageFile.uri, 'ppocr-v6-small', ocrPack.rootUri);
         if (ocr.items.length === 0) {
           throw new Error('PP-OCR completed but detected no text in the deterministic CAFE fixture.');
@@ -2311,12 +2256,14 @@ function AppContent() {
               runtime: whisper.runtime,
               durationMs: whisper.durationMs,
               transcriptLength: whisper.text.trim().length,
+              matched: matched(whisper.text),
             },
             senseVoice: {
               modelId: senseVoice.modelId,
               runtime: senseVoice.runtime,
               durationMs: senseVoice.durationMs,
               transcriptLength: senseVoice.text.trim().length,
+              matched: matched(senseVoice.text),
             },
             ppocr: {
               modelId: ocr.modelId,
@@ -2381,7 +2328,7 @@ function AppContent() {
       }
 
       const scene = parseSmokeScene(url);
-      if (!scene) {
+      if (!scene || scene.startsWith('travel-live')) {
         return;
       }
 
@@ -2438,35 +2385,6 @@ function AppContent() {
       isMounted = false;
     };
   }, [applySmokeScene, isReady]);
-
-  useEffect(() => {
-    const resultSubscription = addNativeSpeechResultListener((event) => {
-      setSourceText(event.text);
-      if (event.isFinal) {
-        setNotice('Speech transcribed.');
-      }
-    });
-    const errorSubscription = addNativeSpeechErrorListener((event) => {
-      setNativeSpeechActive(false);
-      setNativeSpeechMode(null);
-      setBusyState('idle');
-      setNotice(event.message);
-      Alert.alert('tabitomo', event.message);
-    });
-    const stateSubscription = addNativeSpeechStateListener((event) => {
-      setNativeSpeechActive(event.state === 'recording');
-      if (event.state === 'idle') {
-        setNativeSpeechMode(null);
-        setBusyState((current) => current === 'recording' ? 'idle' : current);
-      }
-    });
-
-    return () => {
-      resultSubscription?.remove();
-      errorSubscription?.remove();
-      stateSubscription?.remove();
-    };
-  }, []);
 
   useEffect(() => {
     if (smokeScene === 'furigana') {
@@ -2551,9 +2469,10 @@ function AppContent() {
 
   const handleSaveSettings = async (nextSettings: AISettings) => {
     const normalized = normalizeSettings(nextSettings);
-    const persisted = await saveMobileSettings(normalized, settings);
+    const persisted = await saveMobileSettingsOnDevice(normalized, settings);
     cancelWorkspaceRequest();
     translationCacheRef.current.clear();
+    setHasSavedProfile(true);
     setSettings(persisted);
     setShowSettings(false);
     setSettingsInitialJumpId(null);
@@ -2564,7 +2483,8 @@ function AppContent() {
 
   const handleWelcomeComplete = async (nextSettings: AISettings) => {
     const normalized = normalizeSettings(nextSettings);
-    const persisted = await saveMobileSettings(normalized, settings);
+    const persisted = await saveMobileSettingsOnDevice(normalized, settings);
+    setHasSavedProfile(true);
     setSettings(persisted);
     setShowWelcomeWizard(false);
     setNotice('Setup saved securely on this device.');
@@ -2771,6 +2691,7 @@ function AppContent() {
       if (abortController.signal.aborted || isAbortError(error)) {
         return;
       }
+      setTargetText('');
       const message = error instanceof Error ? error.message : `${textModeTitle(mode)} failed.`;
       if (options.silent) {
         setWorkspaceError(message);
@@ -2795,17 +2716,67 @@ function AppContent() {
     }
   }, []);
 
+  const holdCurrentDraft = () => {
+    cancelWorkspaceRequest();
+    // An existing draft is not a new request to the newly selected server.
+    lastAutoTextRunKeyRef.current = getTextActionKey(sourceText.trim(), textMode, sourceLang, targetLang);
+  };
+
+  const voice = useVoiceInput({
+    settings, locale: nativeSpeechLocale(sourceLang), modelId: getSelectedLocalASRModelId(settings),
+    getPack: async id => getReadyInstalledModelPackById(await loadInstalledModelPacks(), id),
+    onSetup: () => {
+      showError('Choose a speech server and model. Remote services also need an API key.');
+      openSettingsAt('speech');
+    },
+    onStart: () => { Keyboard.dismiss(); holdCurrentDraft(); },
+    onPartial: setVoicePreview,
+    onFinal: text => {
+      setVoicePreview(null);
+      setSourceText(text);
+      setNotice('Speech transcribed.');
+      void handleRunTextMode(text);
+    },
+    onError: showError, notify: setNotice,
+    setBusy: value => {
+      if (value === 'idle') setVoicePreview(null);
+      setBusyState(value);
+    },
+  });
+  const activeProfile = useRef(settings);
+  const stopProfileWork = useEffectEvent(() => {
+    holdCurrentDraft();
+    voice.cancel();
+    translationCacheRef.current.clear();
+  });
+  useEffect(() => {
+    if (activeProfile.current === settings) return;
+    activeProfile.current = settings;
+    stopProfileWork();
+  }, [settings]);
+
+  const changeTravelPage = (page: TravelPage) => {
+    if (travelPage === 'translate' && page !== 'translate') {
+      holdCurrentDraft();
+      voice.cancel();
+      void Speech.stop();
+      setIsSpeaking(false);
+    }
+    setTravelPage(page);
+  };
+
   const runAutoTextMode = useEffectEvent(handleRunTextMode);
 
   useEffect(() => {
     if (
-      smokeScene
+      travelPage !== 'translate'
+      || smokeScene
       || showSettings
       || showWelcomeWizard
       || languagePickerTarget
       || imageBase64
       || busyState !== 'idle'
-      || nativeSpeechActive
+      || isVoiceRecording
     ) {
       return;
     }
@@ -2858,11 +2829,12 @@ function AppContent() {
     busyState,
     imageBase64,
     languagePickerTarget,
-    nativeSpeechActive,
+    isVoiceRecording,
     settings,
     showSettings,
     showWelcomeWizard,
     smokeScene,
+    travelPage,
     sourceLang,
     sourceText,
     targetLang,
@@ -2921,208 +2893,6 @@ function AppContent() {
       resultCopyResetTimerRef.current = null;
     }, 2000);
     setNotice(`${textModeTitle(textMode)} copied.`);
-  };
-
-  const startFileRecording = async (listeningNotice = 'Listening...'): Promise<boolean> => {
-    try {
-      const permission = await requestRecordingPermissionsAsync();
-      if (!permission.granted) {
-        showError('Microphone permission is required for voice translation.');
-        setBusyState('idle');
-        return false;
-      }
-
-      await setAudioModeAsync({
-        allowsRecording: true,
-        playsInSilentMode: true,
-      });
-      await recorder.prepareToRecordAsync();
-      recorder.record();
-      setBusyState('recording');
-      setNotice(listeningNotice);
-      return true;
-    } catch (error) {
-      showError(error instanceof Error ? error.message : 'Could not start recording.');
-      setBusyState('idle');
-      return false;
-    }
-  };
-
-  const handleStartRecording = async () => {
-    if (recordingStartRef.current || isBusy(busyState)) return;
-    recordingStartRef.current = true;
-    Keyboard.dismiss();
-    try {
-    if (settings.speechRecognition.provider === 'local') {
-      if (Platform.OS !== 'ios') {
-        showError('Local ASR currently requires an iOS native build.');
-        return;
-      }
-
-      const modelId = getSelectedLocalASRModelId(settings);
-      let installed: InstalledModelPack[] = [];
-      try {
-        installed = await loadInstalledModelPacks();
-      } catch {
-        setNotice('Downloaded model state could not be read. Trying Apple on-device Speech.');
-      }
-      const pack = getReadyInstalledModelPackById(installed, modelId);
-
-      if (pack) {
-        try {
-          setBusyState('transcribing');
-          setNotice(`Preparing ${pack.label || pack.id}...`);
-          await validateNativeLocalModelPackAsync(modelId, pack.rootUri);
-          localRecordingPackRef.current = pack;
-          const started = await startFileRecording(`Listening with ${pack.label || pack.id}...`);
-          if (started) return;
-          localRecordingPackRef.current = null;
-          return;
-        } catch {
-          localRecordingPackRef.current = null;
-          setBusyState('idle');
-          setNotice(`${pack.label || pack.id} could not load. Trying Apple on-device Speech.`);
-        }
-      }
-
-      const locale = nativeSpeechLocale(sourceLang);
-      const available = await isNativeOnDeviceSpeechAvailableAsync(locale);
-
-      if (!available) {
-        showError(pack
-          ? `${pack.label || pack.id} could not load, and Apple on-device Speech is unavailable for this language.`
-          : `Download ${modelId === 'whisper-base' ? 'Whisper Base' : 'SenseVoice Small'} in Settings, or use a language supported by Apple on-device Speech.`);
-        return;
-      }
-
-      try {
-        const authorization = await requestNativeSpeechAuthorizationAsync();
-        if (!authorization.granted) {
-          showError('Speech recognition permission is required for local voice translation.');
-          return;
-        }
-
-        await startNativeSpeechRecognitionAsync(locale, true);
-        setNativeSpeechActive(true);
-        setNativeSpeechMode('on-device');
-        setBusyState('recording');
-        setNotice('Listening on device...');
-      } catch (error) {
-        showError(error instanceof Error ? error.message : 'Could not start local speech recognition.');
-        setBusyState('idle');
-      }
-      return;
-    }
-
-    if (settings.speechRecognition.provider === 'web-speech' && Platform.OS === 'ios') {
-      const locale = nativeSpeechLocale(sourceLang);
-      const available = await isNativeSpeechAvailableAsync(locale);
-
-      if (available) {
-        try {
-          const authorization = await requestNativeSpeechAuthorizationAsync();
-          if (!authorization.granted) {
-            showError('Speech recognition permission is required for native voice translation.');
-            return;
-          }
-
-          await requestSharingConsent('apple-speech', 'audio');
-          await startNativeSpeechRecognitionAsync(locale);
-          setNativeSpeechActive(true);
-          setNativeSpeechMode('standard');
-          setBusyState('recording');
-          setNotice('Listening with iOS Speech...');
-          return;
-        } catch (error) {
-          showError(error instanceof Error ? error.message : 'Could not start native speech recognition.');
-          setBusyState('idle');
-          return;
-        }
-      }
-
-      setNotice('Native speech recognition is unavailable in this build. Falling back to cloud audio.');
-    }
-
-    localRecordingPackRef.current = null;
-    if (!hasProviderConnection(getSpeechConnection(settings))) {
-      showError('Configure a speech endpoint, model, and API key before recording.');
-      openSettingsAt('speech');
-      return;
-    }
-    await requestSharingConsent(getSpeechConnection(settings).endpoint, 'audio');
-    await startFileRecording();
-    } catch (error) {
-      showError(error instanceof Error ? error.message : 'Could not start speech recognition.');
-      setBusyState('idle');
-    } finally {
-      recordingStartRef.current = false;
-    }
-  };
-
-  const handleStopRecording = async () => {
-    if (nativeSpeechActive) {
-      try {
-        setBusyState('transcribing');
-        const { text } = await stopNativeSpeechRecognitionAsync();
-        setNativeSpeechActive(false);
-        setSourceText(text);
-        setNotice(nativeSpeechMode === 'on-device' ? 'Speech transcribed on device.' : 'Speech transcribed with iOS Speech.');
-        if (text.trim()) {
-          await handleRunTextMode(text);
-        }
-      } catch (error) {
-        showError(error instanceof Error ? error.message : 'Native speech recognition failed.');
-      } finally {
-        setNativeSpeechActive(false);
-        setNativeSpeechMode(null);
-        setBusyState('idle');
-      }
-      return;
-    }
-
-    try {
-      setBusyState('transcribing');
-      await recorder.stop();
-      await setAudioModeAsync({
-        allowsRecording: false,
-        playsInSilentMode: true,
-      });
-
-      if (!recorder.uri) {
-        throw new Error('No recording file was produced.');
-      }
-
-      const localPack = localRecordingPackRef.current;
-      const transcribed = localPack
-        ? (await transcribeWithNativeLocalModelAsync(
-            recorder.uri,
-            localPack.id as 'whisper-base' | 'sensevoice-small',
-            localPack.rootUri,
-            localPack.id === 'sensevoice-small'
-              ? {
-                  language: settings.speechRecognition.senseVoiceLanguage || 'auto',
-                  useInverseTextNormalization: settings.speechRecognition.senseVoiceUseItn ?? true,
-                }
-              : {
-                  language: settings.speechRecognition.whisperLanguage || 'auto',
-                  task: settings.speechRecognition.whisperTask || 'transcribe',
-                }
-          )).text
-        : await transcribeAudioFile(new File(recorder.uri), settings);
-
-      setSourceText(transcribed);
-      setNotice(localPack
-        ? `Speech transcribed with ${localPack.label || localPack.id}.`
-        : 'Speech transcribed.');
-      if (transcribed.trim()) {
-        await handleRunTextMode(transcribed);
-      }
-    } catch (error) {
-      showError(error instanceof Error ? error.message : 'Audio transcription failed.');
-    } finally {
-      localRecordingPackRef.current = null;
-      setBusyState('idle');
-    }
   };
 
   const resetImageWorkspace = () => {
@@ -3231,10 +3001,11 @@ function AppContent() {
     setFuriganaTokens(null);
     setSourceText('');
     try {
-      if (!isCloudImageConfigured(settings, mode)) {
+      const setupIssue = imageSetupIssue(settings, mode, Platform.OS === 'ios');
+      if (setupIssue) {
         setConfigGuidanceOverride({
           title: mode === 'ocr' ? 'OCR setup needed' : 'Vision translation setup needed',
-          message: mode === 'ocr' ? 'Choose local OCR or connect an OCR provider in Settings.' : 'Connect an image-capable model, or switch to OCR.',
+          message: setupIssue,
           actionLabel: 'Open Settings',
           target: 'image',
         });
@@ -3299,18 +3070,11 @@ function AppContent() {
         return;
       }
 
-      const translatedItems = await Promise.all(
-        ocrTexts.map(async (item, index) => {
-          const translation = await translateText(item.text, processSourceLang, processTargetLang, settings, signal);
-          return {
-            id: `${index}-${item.text.slice(0, 10)}`,
-            source: item.text,
-            translation,
-            location: item.location,
-            rotate_rect: item.rotate_rect,
-          };
-        })
-      );
+      const translations = await translateOCRLines(ocrTexts, processSourceLang, processTargetLang, settings, signal);
+      const translatedItems = ocrTexts.map((item, index) => ({
+        id: String(index), source: item.text, translation: translations[index],
+        location: item.location, rotate_rect: item.rotate_rect,
+      }));
 
       if (signal.aborted) return;
       setOverlayItems(vlmUsesLocalOCR ? [] : translatedItems);
@@ -3319,7 +3083,10 @@ function AppContent() {
       setFuriganaTokens(null);
       setTargetText(translatedItems.map((item) => item.translation).join('\n'));
     } catch (error) {
-      if (!signal.aborted && !isAbortError(error)) showError(error instanceof Error ? error.message : 'Image translation failed.');
+      if (!signal.aborted && !isAbortError(error)) {
+        setTargetText('');
+        showError(error instanceof Error ? error.message : 'Image translation failed.');
+      }
     } finally {
       if (imageActionAbortRef.current === controller) {
         imageActionAbortRef.current = null;
@@ -3364,7 +3131,7 @@ function AppContent() {
   if (!isReady) {
     return (
       <AppThemeContext.Provider value={themeContext}>
-        <View style={[styles.root, { backgroundColor: theme.field }]}>
+        <View style={[styles.root, { backgroundColor: theme.travelCanvas }]}>
           <StatusBar style={theme.statusBarStyle} />
           <View style={styles.loading}>
             <ActivityIndicator size="large" color={theme.accent} />
@@ -3375,59 +3142,89 @@ function AppContent() {
     );
   }
 
+  const splitTranslation = viewportWidth >= 744 && !usesLargeText;
   const usesTargetOnlyLanguageBar = textMode === 'explanation' || textMode === 'qa';
-  const needsSetupAttention = !isTextTranslationConfigured(settings);
-  const workspaceNavigation = <>
-                <View pointerEvents={isVoiceRecording || busyState === 'transcribing' ? 'none' : 'auto'} accessibilityElementsHidden={isVoiceRecording}><TextModeSwitcher mode={textMode} onChange={handleSelectTextMode} /></View>
-                <View style={[styles.languageBar, usesLargeText && styles.languageBarLargeText, usesTargetOnlyLanguageBar && styles.languageBarTargetOnly]}>
-                  {usesTargetOnlyLanguageBar ? (
-                    <View style={[styles.targetLanguageOnly, usesLargeText && styles.targetLanguageOnlyLargeText]}>
-                      <Text numberOfLines={usesLargeText ? undefined : 1} style={styles.languageBarLabel}>Target Language</Text>
-                      <View style={[styles.targetLanguageButtonRow, usesLargeText && styles.targetLanguageButtonRowLargeText]}>
-                        <LanguageButton disabled={isVoiceRecording || busyState === 'transcribing'} code={targetLang} align="right" onPress={() => setLanguagePickerTarget('target')} />
-                      </View>
-                    </View>
-                  ) : (
-                    <>
-                      <LanguageButton disabled={isVoiceRecording || busyState === 'transcribing'} code={sourceLang} onPress={() => setLanguagePickerTarget('source')} />
-                      <IconButton icon={ArrowLeftRight} label="Swap" onPress={handleSwapLanguages} disabled={isVoiceRecording || busyState === 'transcribing'} compact quiet />
-                      <LanguageButton disabled={isVoiceRecording || busyState === 'transcribing'} code={targetLang} onPress={() => setLanguagePickerTarget('target')} />
-                    </>
-                  )}
-                </View>
+  const inputActions = (
+    <View style={[styles.sourceToolbar, usesLargeText && styles.sourceToolbarLargeText]}>
+      <View style={[styles.sourceToolbarGroup, isCompactViewport && styles.sourceToolbarGroupCompact]}>
+        <IconButton
+          icon={isVoiceRecording ? MicOff : Mic}
+          label={isVoiceRecording ? 'Stop' : 'Speak'}
+          onPress={isVoiceRecording ? voice.stop : voice.start}
+          disabled={!!imageUri || busyState === 'translating' || busyState === 'image' || busyState === 'transcribing'}
+          emphasized={isVoiceRecording}
+          compact
+          quiet
+          compactSize={sourceToolbarButtonSize}
+        />
+        <IconButton
+          icon={Camera}
+          label="Camera"
+          onPress={() => handlePickImage('camera')}
+          disabled={isBusy(busyState)}
+          compact
+          quiet
+          compactSize={sourceToolbarButtonSize}
+        />
+        <IconButton
+          icon={ImageIcon}
+          label="Album"
+          onPress={() => handlePickImage('library')}
+          disabled={isBusy(busyState)}
+          compact
+          quiet
+          compactSize={sourceToolbarButtonSize}
+        />
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={textModeActionLabel(textMode)}
+        onPress={() => { actionFeedback(); Keyboard.dismiss(); if (imageBase64) void handleProcessImage(); else void handleRunTextMode(); }}
+        disabled={(!imageBase64 && !canRunTextMode) || isBusy(busyState)}
+        accessibilityState={{ disabled: (!imageBase64 && !canRunTextMode) || isBusy(busyState), busy: isBusy(busyState) }}
+        style={({ pressed }) => [styles.translateButton, usesLargeText && styles.translateButtonLargeText, ((!imageBase64 && !canRunTextMode) || isBusy(busyState)) && styles.translateButtonDisabled, pressed && styles.buttonPressed]}
+      >
+        <Text style={styles.translateButtonText}>{textModeActionLabel(textMode)}</Text>
+      </Pressable>
+    </View>
+  );
 
+  const workspaceNavigation = <>
+    <View style={splitTranslation && styles.tabletModes} pointerEvents={isVoiceRecording || busyState === 'transcribing' ? 'none' : 'auto'} accessibilityElementsHidden={isVoiceRecording}><TextModeSwitcher mode={textMode} onChange={handleSelectTextMode} /></View>
+    <View style={[styles.languageBar, usesLargeText && styles.languageBarLargeText, usesTargetOnlyLanguageBar && styles.languageBarTargetOnly]}>
+      {usesTargetOnlyLanguageBar ? (
+        <View style={[styles.targetLanguageOnly, usesLargeText && styles.targetLanguageOnlyLargeText]}>
+          <Text numberOfLines={usesLargeText ? undefined : 1} style={styles.languageBarLabel}>Target Language</Text>
+          <View style={[styles.targetLanguageButtonRow, usesLargeText && styles.targetLanguageButtonRowLargeText]}>
+            <LanguageButton disabled={isVoiceRecording || busyState === 'transcribing'} code={targetLang} align="right" onPress={() => setLanguagePickerTarget('target')} />
+          </View>
+        </View>
+      ) : (
+        <>
+          <LanguageButton disabled={isVoiceRecording || busyState === 'transcribing'} code={sourceLang} onPress={() => setLanguagePickerTarget('source')} />
+          <IconButton icon={ArrowLeftRight} label="Swap" onPress={handleSwapLanguages} disabled={isVoiceRecording || busyState === 'transcribing'} compact quiet />
+          <LanguageButton disabled={isVoiceRecording || busyState === 'transcribing'} code={targetLang} onPress={() => setLanguagePickerTarget('target')} />
+        </>
+      )}
+    </View>
   </>;
 
   return (
     <SafeAreaAuditContext.Provider value={smokeScene}>
     <AppThemeContext.Provider value={themeContext}>
-      <View style={[styles.root, { backgroundColor: theme.field }]}>
+      <View style={[styles.root, { backgroundColor: theme.travelCanvas }]}>
           <StatusBar style={theme.statusBarStyle} />
           <KeyboardAvoidingView enabled={!showSettings && !showWelcomeWizard && languagePickerTarget === null && !showDeviceQA && !showSmokeQrScanner} style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? -workspaceInsets.bottom : 0}>
           <SafeAreaLayout name="workspace" topSpacing={8} keyboardAware stableBottomInset>
-            <View style={styles.appShell}>
-              <View style={styles.header}>
-                <View style={styles.brandRow}>
-                  <Image source={BUDDY_IMAGE} style={styles.brandIcon} />
-                  <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.brand}>tabitomo</Text>
-                </View>
-                <NativeMaterial theme={theme} style={styles.headerSettingsMaterial} interactive>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Settings"
-                  accessibilityHint={needsSetupAttention ? 'Setup required' : undefined}
-                  onPress={() => { selectionFeedback(); openSettingsAt(null); }}
-                  style={({ pressed }) => [
-                    styles.headerSettingsButton,
-                    pressed && styles.headerSettingsButtonPressed,
-                  ]}
-                >
-                  <Settings size={20} color={theme.mutedText} strokeWidth={1.8} />
-                  {needsSetupAttention && <View style={styles.settingsStatusDot} />}
-                </Pressable>
-                </NativeMaterial>
-              </View>
-
+            <TravelRoot covered={showSettings || showWelcomeWizard || showDeviceQA || showSmokeQrScanner} page={travelPage} onPage={changeTravelPage} settings={settings} theme={theme}
+              task={imageUri ? 'image' : usesTargetOnlyLanguageBar ? 'general' : 'translation'}
+              onSettings={target => openSettingsAt(target ?? null)}
+              cloudControls={Platform.OS === 'ios' ? <TravelCloudControls compact
+                disabled={!!smokeScene && Device.isDevice} /> : undefined}
+              onConnect={() => hasSavedProfile ? openSettingsAt('general') : setShowWelcomeWizard(true)}
+              locked={isVoiceRecording || busyState === 'transcribing'} keyboard={keyboardVisible}
+              smoke={smokeScene} Sheet={PopupPanel} sheetStyle={styles.settingsSheet}>
+            <View style={[styles.appShell, viewportWidth >= 744 && { maxWidth: splitTranslation ? 1100 : 700 }]}>
               <View style={[styles.appBody, isCompactViewport && styles.appBodyCompact, { paddingBottom: isCompactViewport ? 10 : 12 }]}>
                 {!usesLargeText && workspaceNavigation}
 
@@ -3440,61 +3237,66 @@ function AppContent() {
                   showsVerticalScrollIndicator={usesLargeText}
                 >
                   {usesLargeText && workspaceNavigation}
-                  <View style={styles.translationSheet} onLayout={(event) => { sourceLayoutRef.current.sheetY = event.nativeEvent.layout.y; }}>
-                  <View style={[styles.panel, isCompactViewport && styles.panelCompact, sourceInputFocused && styles.panelFocused]}>
-                    <View style={[styles.panelHeader, usesLargeText && styles.panelHeaderLargeText]}>
-                      <View style={styles.panelTitleRow}>
-                        <Text style={styles.panelTitle}>{imageUri ? 'Photo' : textMode === 'qa' ? 'Your question' : 'Source'}</Text>
-                      </View>
-                      {(!!sourceText || !!imageUri) && <Pressable accessibilityRole="button" accessibilityLabel="Clear" disabled={isVoiceRecording || busyState === 'transcribing'} onPress={handleClear} style={({ pressed }) => [styles.clearButton, (isVoiceRecording || busyState === 'transcribing') && styles.disabled, pressed && styles.buttonPressed]}>
-                        <Text style={styles.clearButtonText}>Clear</Text>
-                      </Pressable>}
-                    </View>
-                    {!imageUri && <View
-                      onLayout={(event) => { sourceLayoutRef.current.inputY = event.nativeEvent.layout.y; }}
-                      style={[
-                        styles.sourceInputFrame,
-                        isCompactViewport && styles.sourceInputFrameCompact,
-                        isNarrowViewport && styles.sourceInputFrameNarrow,
-                      ]}
-                    >
-                      <TextInput
-                        ref={sourceInputRef}
-                        accessibilityLabel="Source text"
-                        value={sourceText}
-                        onChangeText={handleEditSource}
-                        editable={!isVoiceRecording && busyState !== 'transcribing'}
-                        multiline
-                        placeholder={textModePlaceholder(textMode)}
-                        placeholderTextColor={theme.sourcePlaceholder}
-                        textAlignVertical="top"
-                        onFocus={() => setSourceInputFocused(true)}
-                        onBlur={() => setSourceInputFocused(false)}
-                        style={[styles.sourceInput, isCompactViewport && styles.sourceInputCompact, isNarrowViewport && styles.sourceInputNarrow]}
-                      />
-
-                    </View>}
-                    {imageUri && !!sourceText && <Text selectable style={styles.markdownParagraph}>{sourceText}</Text>}
-                  </View>
-
-                  {imageUri && (
-                    <>
-                      <ImagePreview
-                        uri={imageUri}
-                        imageSize={imageSize}
-                        items={overlayItems}
-                        onPress={() => setShowImageLightbox(true)}
-                      />
-                      <View style={styles.imageToolbar}>
-                        <View style={styles.imageModeBar}>
-                          <SegmentButton label="Vision translation" active={imageMode === 'vlm'} onPress={() => handleSelectImageMode('vlm')} />
-                          <SegmentButton label={supportsOCROverlay(settings.imageOCR) ? 'OCR overlay' : 'OCR text'} active={imageMode === 'ocr'} onPress={() => handleSelectImageMode('ocr')} />
+                  <View style={splitTranslation ? styles.translationColumns : styles.translationSheet} onLayout={(event) => { sourceLayoutRef.current.sheetY = event.nativeEvent.layout.y; }}>
+                  <View style={splitTranslation && styles.translationColumn}>
+                    <View style={[styles.panel, isCompactViewport && styles.panelCompact, splitTranslation && styles.tabletPanel, sourceInputFocused && styles.panelFocused]}>
+                      <View style={[styles.panelHeader, usesLargeText && styles.panelHeaderLargeText]}>
+                        <View style={styles.panelTitleRow}>
+                          <Text style={styles.panelTitle}>{imageUri ? 'Photo' : textMode === 'qa' ? 'Your question' : 'Source'}</Text>
                         </View>
+                        {!imageUri && textMode === 'qa' && <GuideQuestionLink question={sourceText}
+                          disabled={isVoiceRecording || busyState === 'transcribing'} notify={setNotice} />}
+                        {(!!sourceText || !!imageUri) && <Pressable accessibilityRole="button" accessibilityLabel="Clear" disabled={isVoiceRecording || busyState === 'transcribing'} onPress={handleClear} style={({ pressed }) => [styles.clearButton, (isVoiceRecording || busyState === 'transcribing') && styles.disabled, pressed && styles.buttonPressed]}>
+                          <Text style={styles.clearButtonText}>Clear</Text>
+                        </Pressable>}
                       </View>
-                    </>
-                  )}
+                      {!imageUri && <View
+                        onLayout={(event) => { sourceLayoutRef.current.inputY = event.nativeEvent.layout.y; }}
+                        style={[
+                          styles.sourceInputFrame,
+                          isCompactViewport && styles.sourceInputFrameCompact,
+                          isNarrowViewport && styles.sourceInputFrameNarrow,
+                        ]}
+                      >
+                        <TextInput
+                          ref={sourceInputRef}
+                          accessibilityLabel="Source text"
+                          value={voicePreview ?? sourceText}
+                          onChangeText={handleEditSource}
+                          editable={!isVoiceRecording && busyState !== 'transcribing'}
+                          multiline
+                          placeholder={textModePlaceholder(textMode)}
+                          placeholderTextColor={theme.sourcePlaceholder}
+                          textAlignVertical="top"
+                          onFocus={() => setSourceInputFocused(true)}
+                          onBlur={() => setSourceInputFocused(false)}
+                          style={[styles.sourceInput, isCompactViewport && styles.sourceInputCompact, isNarrowViewport && styles.sourceInputNarrow, splitTranslation && styles.tabletInput]}
+                        />
 
-                  <View style={[styles.resultPanel, isNarrowViewport && styles.resultPanelNarrow]}>
+                      </View>}
+                      {imageUri && !!sourceText && <Text selectable style={styles.markdownParagraph}>{sourceText}</Text>}
+                    </View>
+
+                    {imageUri && (
+                      <>
+                        <ImagePreview
+                          uri={imageUri}
+                          imageSize={imageSize}
+                          items={overlayItems}
+                          onPress={() => setShowImageLightbox(true)}
+                        />
+                        <View style={styles.imageToolbar}>
+                          <View style={styles.imageModeBar}>
+                            <SegmentButton label="Vision translation" active={imageMode === 'vlm'} onPress={() => handleSelectImageMode('vlm')} />
+                            <SegmentButton label={supportsOCROverlay(settings.imageOCR) ? 'OCR overlay' : 'OCR text'} active={imageMode === 'ocr'} onPress={() => handleSelectImageMode('ocr')} />
+                          </View>
+                        </View>
+                      </>
+                    )}
+
+                    {splitTranslation && <View style={styles.tabletToolbar}>{inputActions}</View>}
+                  </View>
+                  <View style={[styles.resultPanel, isNarrowViewport && styles.resultPanelNarrow, splitTranslation && styles.translationColumn]}>
                     <View style={[styles.panelHeader, usesLargeText && styles.panelHeaderLargeText]}>
                       <View style={styles.panelTitleRow}>
                         <Text style={styles.panelTitle}>{textModeTitle(textMode)}</Text>
@@ -3542,52 +3344,10 @@ function AppContent() {
                 </ScrollView>
 
                 {!usesLargeText && notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
-                <NativeMaterial theme={theme} style={styles.inputDock}>
-                      <View style={[styles.sourceToolbar, usesLargeText && styles.sourceToolbarLargeText]}>
-                        <View style={[styles.sourceToolbarGroup, isCompactViewport && styles.sourceToolbarGroupCompact]}>
-                          <IconButton
-                            icon={isVoiceRecording ? MicOff : Mic}
-                            label={isVoiceRecording ? 'Stop' : 'Speak'}
-                            onPress={isVoiceRecording ? handleStopRecording : handleStartRecording}
-                            disabled={!!imageUri || busyState === 'translating' || busyState === 'image' || busyState === 'transcribing'}
-                            emphasized={isVoiceRecording}
-                            compact
-                            quiet
-                            compactSize={sourceToolbarButtonSize}
-                          />
-                          <IconButton
-                            icon={Camera}
-                            label="Camera"
-                            onPress={() => handlePickImage('camera')}
-                            disabled={isBusy(busyState)}
-                            compact
-                            quiet
-                            compactSize={sourceToolbarButtonSize}
-                          />
-                          <IconButton
-                            icon={ImageIcon}
-                            label="Album"
-                            onPress={() => handlePickImage('library')}
-                            disabled={isBusy(busyState)}
-                            compact
-                            quiet
-                            compactSize={sourceToolbarButtonSize}
-                          />
-                        </View>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={textModeActionLabel(textMode)}
-                          onPress={() => { actionFeedback(); Keyboard.dismiss(); if (imageBase64) void handleProcessImage(); else void handleRunTextMode(); }}
-                          disabled={(!imageBase64 && !canRunTextMode) || isBusy(busyState)}
-                          accessibilityState={{ disabled: (!imageBase64 && !canRunTextMode) || isBusy(busyState), busy: isBusy(busyState) }}
-                          style={({ pressed }) => [styles.translateButton, usesLargeText && styles.translateButtonLargeText, ((!imageBase64 && !canRunTextMode) || isBusy(busyState)) && styles.translateButtonDisabled, pressed && styles.buttonPressed]}
-                        >
-                          <Text style={styles.translateButtonText}>{textModeActionLabel(textMode)}</Text>
-                        </Pressable>
-                      </View>
-                </NativeMaterial>
+                {!splitTranslation && <NativeMaterial theme={theme} style={styles.inputDock}>{inputActions}</NativeMaterial>}
               </View>
             </View>
+            </TravelRoot>
 
             {(busyState === 'recording' || busyState === 'transcribing') && (
               <View pointerEvents="none" accessibilityLiveRegion="polite" style={styles.busyOverlay}>
@@ -3621,6 +3381,7 @@ function AppContent() {
             cancelWorkspaceRequest();
             translationCacheRef.current.clear();
             setSettings(normalizeSettings(DEFAULT_SETTINGS));
+            setHasSavedProfile(false);
             setSourceText(''); setTargetText(''); setFuriganaTokens(null);
             setImageUri(null); setImageBase64(null); setImageSize(null); setOverlayItems([]);
             setShowSettings(false);
@@ -3919,7 +3680,7 @@ function NativePopupPanel({ visible, onClose, panelStyle, children, dismissible 
     <View accessibilityElementsHidden style={styles.sheetGrabber} />
     <View accessibilityViewIsModal style={[panelStyle, styles.nativeSheetContent]}>{children}</View>
   </SafeAreaLayout>;
-  return <Modal visible={visible} presentationStyle="pageSheet" animationType={reduceMotion ? 'none' : 'slide'} onShow={sheet.onShow} allowSwipeDismissal={dismissible} onRequestClose={() => { if (dismissible) onClose(); }}>
+  return <Modal visible={visible} presentationStyle={Platform.OS === 'ios' && Platform.isPad ? 'formSheet' : 'pageSheet'} animationType={reduceMotion ? 'none' : 'slide'} onShow={sheet.onShow} allowSwipeDismissal={dismissible} onRequestClose={() => { if (dismissible) onClose(); }}>
     <SafeAreaProvider>
       <View ref={sheet.host} collapsable={false} onLayout={sheet.onLayout} style={styles.root}>
         {keyboardAvoidance ? <SheetKeyboardAvoidingView backgroundColor={theme.field}>{content}</SheetKeyboardAvoidingView> : content}
@@ -4105,6 +3866,36 @@ function LanguagePicker({
   );
 }
 
+async function pickConfigFile(): Promise<string | undefined> {
+  const result = await DocumentPicker.getDocumentAsync({
+    type: ['text/plain', 'application/octet-stream', '*/*'],
+    copyToCacheDirectory: true, multiple: false, base64: false,
+  });
+  if (result.canceled) return;
+  const asset = result.assets[0];
+  if (!asset) throw new Error('No config file was selected.');
+  let payload: string;
+  if (Platform.OS === 'web') {
+    try {
+      if (!asset.file) throw new Error('Unable to read this settings file.');
+      payload = await asset.file.text();
+    } finally {
+      if (asset.uri.startsWith('blob:')) URL.revokeObjectURL(asset.uri);
+    }
+  } else {
+    const copy = new File(asset.uri);
+    try { payload = await copy.text(); }
+    finally {
+      // Remove only the disposable sandbox copy made by the picker.
+      if (copy.uri.startsWith(Paths.cache.uri.replace(/\/+$/, '') + '/')) {
+        try { if (copy.exists) copy.delete(); } catch { /* The OS also evicts cache files. */ }
+      }
+    }
+  }
+  if (!payload.trim()) throw new Error('The selected config file is empty.');
+  return payload.trim();
+}
+
 function SetupWizard({
   visible,
   onComplete,
@@ -4163,10 +3954,6 @@ function SetupWizard({
     return () => clearTimeout(timer);
   }, [auditScene, visible]);
 
-  const updateGeneralAI = (patch: Partial<AISettings['generalAI']>) => {
-    setDraft((current) => ({ ...current, generalAI: { ...current.generalAI, ...patch } }));
-  };
-
   const updateSpeech = (patch: Partial<AISettings['speechRecognition']>) => {
     setDraft((current) => ({ ...current, speechRecognition: { ...current.speechRecognition, ...patch } }));
   };
@@ -4176,7 +3963,7 @@ function SetupWizard({
   };
 
   const canContinueTranslation = configMode === 'general'
-    ? Boolean(hasProviderConnection(draft.generalAI))
+    ? hasGeneralAISettings(draft)
     : Boolean(hasProviderConnection(draft));
 
   const completeWithDraft = async () => {
@@ -4191,7 +3978,7 @@ function SetupWizard({
   };
 
   const requireConfigPassword = () => {
-    if (!configPassword.trim()) {
+    if (!configPassword) {
       setConfigStatus('Enter the config password first.');
       return false;
     }
@@ -4199,9 +3986,16 @@ function SetupWizard({
   };
 
   const handlePasteConfig = async () => {
-    const value = await Clipboard.getStringAsync();
-    setConfigPayload(value.trim());
-    setConfigStatus(value.trim() ? 'Clipboard payload pasted.' : 'Clipboard is empty.');
+    setIsConfigBusy(true);
+    try {
+      const value = (await Clipboard.getStringAsync()).trim();
+      setConfigPayload(value);
+      setConfigStatus(value ? 'Clipboard payload pasted.' : 'Clipboard is empty.');
+    } catch {
+      setConfigStatus('Clipboard unavailable. Paste directly in the text field.');
+    } finally {
+      setIsConfigBusy(false);
+    }
   };
 
   const handleImportConfig = async (payload = configPayload) => {
@@ -4225,27 +4019,13 @@ function SetupWizard({
 
   const handleImportConfigFile = async () => {
     if (!requireConfigPassword()) return;
-
     try {
       setIsConfigBusy(true);
-      const result = await DocumentPicker.getDocumentAsync({
-        type: ['text/plain', 'application/octet-stream', '*/*'],
-        copyToCacheDirectory: true,
-        multiple: false,
-        base64: false,
-      });
-
-      if (result.canceled) {
+      const payload = await pickConfigFile();
+      if (!payload) {
         setConfigStatus('Config file import cancelled.');
         return;
       }
-
-      const asset = result.assets[0];
-      if (!asset) {
-        throw new Error('No config file was selected.');
-      }
-
-      const payload = (await new File(asset.uri).text()).trim();
       setConfigPayload(payload);
       await handleImportConfig(payload);
     } catch (error) {
@@ -4265,11 +4045,19 @@ function SetupWizard({
     <>
     <PopupPanel visible={visible} onClose={onSkip} dismissible={!isSaving && !isConfigBusy} panelStyle={[styles.setupSheet, step !== 'choice' && styles.setupSheetExpanded]} compactHeight={step === 'choice' ? Math.min(windowHeight * 0.85, choiceHeight + headerHeight + 70) : undefined} keyboardAvoidance={false}>
           <View testID="setup-header" onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)} style={styles.setupHeader}>
-            {step !== 'choice' && <IconButton icon={ChevronLeft} label="Back" onPress={goBack} disabled={isSaving || isConfigBusy} compact />}
+            {SystemButton ? <SystemButton style={{ width: 44, height: 44 }}
+              configuration={JSON.stringify({ title: step === 'choice' ? 'Skip' : 'Back', style: 'glass',
+                symbol: step === 'choice' ? 'xmark' : 'chevron.left', disabled: isSaving || isConfigBusy })}
+              onAction={step === 'choice' ? onSkip : goBack} /> :
+              step !== 'choice' && <IconButton icon={ChevronLeft} label="Back" onPress={goBack} disabled={isSaving || isConfigBusy} compact />}
             <View style={styles.sheetHeaderText}>
-              <Text maxFontSizeMultiplier={2} style={styles.setupTitle}>{step === 'choice' ? 'Set up tabitomo' : step === 'translation' ? 'Connect a model' : step === 'import' ? 'Import config' : step === 'speech' ? 'Speech input' : 'Image translation'}</Text>
+              <Text accessibilityRole="header" maxFontSizeMultiplier={2} style={SystemButton ? styles.setupNativeTitle : styles.setupTitle}>{step === 'choice' ? 'Set up tabitomo' : step === 'translation' ? 'Connect a model' : step === 'import' ? 'Import config' : step === 'speech' ? 'Speech input' : 'Image translation'}</Text>
             </View>
-            <IconButton icon={X} label="Skip" onPress={onSkip} disabled={isSaving || isConfigBusy} compact quiet />
+            {SystemButton ? step === 'choice' ? <View style={{ width: 44 }} /> :
+              <SystemButton style={{ width: 44, height: 44 }}
+                configuration={JSON.stringify({ title: 'Skip', symbol: 'xmark', style: 'glass', disabled: isSaving || isConfigBusy })}
+                onAction={onSkip} /> :
+              <IconButton icon={X} label="Skip" onPress={onSkip} disabled={isSaving || isConfigBusy} compact quiet />}
           </View>
 
 
@@ -4277,30 +4065,32 @@ function SetupWizard({
             <View onLayout={step === 'choice' ? (event) => setChoiceHeight(event.nativeEvent.layout.height + 14) : undefined} style={styles.setupContentGroup}>
             {step === 'choice' && (
               <>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Connect AI"
-                  onPress={() => changeStep('translation')}
-                  style={({ pressed }) => [styles.setupChoice, styles.setupChoicePrimary, pressed && styles.buttonPressed]}
-                >
-                  <View style={[styles.setupChoiceIcon, styles.setupChoiceIconPrimary]}><Plug size={22} color={theme.inverseText} strokeWidth={1.8} /></View>
-                  <View style={styles.setupChoiceTextWrap}>
-                    <Text style={[styles.setupChoiceTitle, styles.setupChoiceTitlePrimary]}>Connect AI</Text>
-                  </View>
-                  <ChevronRight size={18} color={theme.inverseText} />
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Import config"
-                  onPress={() => changeStep('import')}
-                  style={({ pressed }) => [styles.setupChoice, pressed && styles.buttonPressed]}
-                >
-                  <View style={styles.setupChoiceIcon}><Import size={21} color={theme.accentStrong} strokeWidth={1.8} /></View>
-                  <View style={styles.setupChoiceTextWrap}>
-                    <Text style={styles.setupChoiceTitle}>Import config</Text>
-                  </View>
-                  <ChevronRight size={18} color={theme.mutedText} />
-                </Pressable>
+                <View style={styles.setupChoiceGroup}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Connect AI"
+                    onPress={() => changeStep('translation')}
+                    style={({ pressed }) => [styles.setupChoice, pressed && styles.buttonPressed]}
+                  >
+                    <View style={styles.setupChoiceIcon}><Plug size={22} color={theme.accentStrong} strokeWidth={1.8} /></View>
+                    <View style={styles.setupChoiceTextWrap}>
+                      <Text style={styles.setupChoiceTitle}>Connect AI</Text>
+                    </View>
+                    <ChevronRight size={18} color={theme.mutedText} />
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Import config"
+                    onPress={() => changeStep('import')}
+                    style={({ pressed }) => [styles.setupChoice, styles.setupChoiceNext, pressed && styles.buttonPressed]}
+                  >
+                    <View style={styles.setupChoiceIcon}><Import size={21} color={theme.accentStrong} strokeWidth={1.8} /></View>
+                    <View style={styles.setupChoiceTextWrap}>
+                      <Text style={styles.setupChoiceTitle}>Import config</Text>
+                    </View>
+                    <ChevronRight size={18} color={theme.mutedText} />
+                  </Pressable>
+                </View>
                 <View style={styles.setupFooter}>
                   <PrivacyControls compact leading={Platform.OS === 'ios' ? (
                     <Pressable accessibilityRole="button" accessibilityLabel="About iCloud sync" onPress={() => Alert.alert('iCloud sync', `Sync is ${getMobileSettingsSyncEnabled() ? 'on' : 'off'}. When enabled, settings and API keys are encrypted in your private iCloud database. You can change this in Settings.`)} style={styles.setupSyncInfo}>
@@ -4316,18 +4106,14 @@ function SetupWizard({
             {step === 'translation' && (
               <View style={styles.setupForm}>
                 <ChoiceRow
-                  options={['general', 'translation']}
+                  segmented options={['general', 'translation']}
                   value={configMode}
                   labels={{ general: 'General AI', translation: 'Translation only' }}
                   onChange={(value) => setConfigMode(value)}
                 />
                 {configMode === 'general' ? (
                   <>
-                    {visible && <AIConnection theme={theme} value={draft.generalAI} onChange={(generalAI) => setDraft((current) => ({ ...current, generalAI }))}>
-                      <Field label="Endpoint" value={draft.generalAI.endpoint} onChangeText={(endpoint) => updateGeneralAI({ endpoint })} placeholder="https://api.openai.com/v1" />
-                      <Field label="API key" value={draft.generalAI.apiKey} onChangeText={(apiKey) => updateGeneralAI({ apiKey })} secureTextEntry placeholder="sk-..." />
-                      <Field label="Model" value={draft.generalAI.modelName} onChangeText={(modelName) => updateGeneralAI({ modelName })} placeholder="Model ID" />
-                    </AIConnection>}
+                    {visible && <ModelFields settings={draft} onChange={setDraft} />}
                   </>
                 ) : (
                   <>
@@ -4340,16 +4126,14 @@ function SetupWizard({
             {step === 'speech' && (
               <SettingsSection title="Speech input">
                 <ChoiceRow
-                  options={['web-speech', 'openai-compatible', 'local']}
-                  labels={{ 'web-speech': 'Native', 'openai-compatible': 'Cloud API', local: 'Local' }}
+                  segmented options={['web-speech', 'openai-compatible', 'local']}
+                  labels={{ 'web-speech': 'Native', 'openai-compatible': 'Server', local: 'Local' }}
                   value={draft.speechRecognition.provider}
                   onChange={(provider) => updateSpeech({ provider: provider as SpeechRecognitionProvider })}
                 />
                 {draft.speechRecognition.provider === 'openai-compatible' && (
                   <>
-                    <Field label="Endpoint" value={draft.speechRecognition.endpoint || ''} onChangeText={(endpoint) => updateSpeech({ endpoint })} placeholder="https://api.example.com/v1" />
-                    <Field label="Model" value={draft.speechRecognition.modelName || ''} onChangeText={(modelName) => updateSpeech({ modelName })} placeholder="Transcription model" />
-                    <Field label="API key" value={draft.speechRecognition.apiKey || ''} onChangeText={(apiKey) => updateSpeech({ apiKey })} secureTextEntry placeholder="Provider API key" />
+                    <SpeechConnection value={draft.speechRecognition} patch={updateSpeech} />
                   </>
                 )}
                 {draft.speechRecognition.provider === 'local' && (
@@ -4365,15 +4149,8 @@ function SetupWizard({
                 </SettingsSection>
 
                 <SettingsSection title="VLM image translation">
-                  <ChoiceRow
-                    options={['general', 'ocr', 'custom']}
-                    labels={{ general: 'General AI', ocr: 'OCR settings', custom: 'Custom' }}
-                    value={draft.vlm.useGeneralAI ? 'general' : draft.vlm.useCustom ? 'custom' : 'ocr'}
-                    onChange={(mode) => updateVLM({
-                      useGeneralAI: mode === 'general',
-                      useCustom: mode === 'custom',
-                    })}
-                  />
+                  <ChoiceRow segmented options={VISION_SOURCES} labels={VISION_LABELS} value={visionSource(draft.vlm)}
+                    onChange={mode => updateVLM(selectVisionSource(mode))} />
                   <SettingToggle label="Show thinking" value={draft.vlm.enableThinking} onValueChange={(enableThinking) => updateVLM({ enableThinking })} />
                   {!draft.vlm.useGeneralAI && !draft.vlm.useCustom && (
                     <Text style={styles.settingsHelp}>{['local-ppocr', 'jina'].includes(draft.imageOCR.provider)
@@ -4382,7 +4159,7 @@ function SetupWizard({
                   )}
                   {draft.vlm.useCustom && (
                     <>
-                      <Field label="VLM endpoint" value={draft.vlm.endpoint || ''} onChangeText={(endpoint) => updateVLM({ endpoint })} placeholder="https://api.example.com/v1" />
+                      <Field label="VLM endpoint" value={draft.vlm.endpoint || ''} onChangeText={(endpoint) => updateVLM({ endpoint, apiKey: '' })} placeholder="https://api.example.com/v1" />
                       <Field label="VLM model" value={draft.vlm.modelName || ''} onChangeText={(modelName) => updateVLM({ modelName })} placeholder="Vision model ID" />
                       <Field label="VLM API key" value={draft.vlm.apiKey || ''} onChangeText={(apiKey) => updateVLM({ apiKey })} secureTextEntry placeholder="Optional custom VLM key" />
                     </>
@@ -4393,7 +4170,11 @@ function SetupWizard({
 
             {step === 'import' && (
               <SettingsSection title="Import encrypted config" help="Import a .ttconfig file or QR from tabitomo on any device. Use the password chosen during export; it is not stored.">
-                <Field label="Password" value={configPassword} onChangeText={setConfigPassword} secureTextEntry placeholder="Required for import" />
+                <Field
+                  label="Password" value={configPassword} editable={!isConfigBusy}
+                  onChangeText={value => { setConfigPassword(value); setConfigStatus(null); }}
+                  secureTextEntry placeholder="Required for import"
+                />
                 <View style={styles.configActionGrid}>
                   <ConfigAction icon={Import} label="Paste" onPress={handlePasteConfig} disabled={isConfigBusy} />
                   <ConfigAction icon={Upload} label="Import file" onPress={handleImportConfigFile} disabled={isConfigBusy} />
@@ -4401,7 +4182,7 @@ function SetupWizard({
                 </View>
                 <TextInput
                   value={configPayload}
-                  onChangeText={setConfigPayload}
+                  editable={!isConfigBusy} onChangeText={setConfigPayload}
                   placeholder="Encrypted .ttconfig payload"
                   placeholderTextColor={theme.placeholder}
                   multiline
@@ -4440,7 +4221,7 @@ function SetupWizard({
                 disabled={isSaving || (step === 'translation' && !canContinueTranslation)}
                 onPress={() => step === 'speech' ? changeStep('image') : void completeWithDraft()}
               >
-                <Text style={styles.wizardButtonPrimaryText}>{isSaving ? 'Saving…' : step === 'translation' ? 'Start translating' : step === 'image' ? 'Finish setup' : 'Continue'}</Text>
+                <Text style={styles.wizardButtonPrimaryText}>{isSaving ? 'Saving…' : step === 'translation' || step === 'image' ? 'Finish setup' : 'Continue'}</Text>
               </Pressable>
             </View>
           )}
@@ -4806,6 +4587,7 @@ function SettingsSheet({
 }) {
   const { styles, theme } = useAppTheme();
   const [draft, setDraft] = useState<AISettings>(settings);
+  const whisperHint = whisperLanguageHint(draft.speechRecognition.whisperLanguage);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const handleSave = async () => {
@@ -4832,6 +4614,7 @@ function SettingsSheet({
   const [modelPackManifestUrl, setModelPackManifestUrl] = useState('');
   const [modelPackSmokeRunKey, setModelPackSmokeRunKey] = useState<string | null>(null);
   const [activeSettingsCategory, setActiveSettingsCategory] = useState<SettingsCategoryId>('general');
+  const cloudAction = useRef(0);
   const [cloudSyncStatus, setCloudSyncStatus] = useState(getMobileSettingsSyncStatus());
   const [cloudSyncEnabled, setCloudSyncEnabled] = useState(getMobileSettingsSyncEnabled());
   const [settingsContentReady, setSettingsContentReady] = useState(Platform.OS === 'web');
@@ -4870,15 +4653,20 @@ function SettingsSheet({
   }, [initialJumpId, smokeVariant, visible]);
 
   useEffect(() => {
+    const request = ++cloudAction.current;
     if (!visible) return;
     const task = InteractionManager.runAfterInteractions(() => {
-      void Promise.all([
-        loadMobileSettingsSyncEnabled(),
-        refreshMobileSettingsSyncStatus(),
-      ]).then(([enabled, status]) => {
+      void loadMobileSettingsSyncEnabled().then(async enabled => {
+        if (request !== cloudAction.current) return;
         setCloudSyncEnabled(enabled);
+        const status = await refreshMobileSettingsSyncStatus();
+        if (request !== cloudAction.current) return;
+        // A changed account or deletion marker may have turned sync off.
+        setCloudSyncEnabled(getMobileSettingsSyncEnabled());
         setCloudSyncStatus(status);
-      }).catch(() => setCloudSyncStatus({ state: 'unavailable', detail: 'Could not read iCloud status. Local settings are still available.' }));
+      }).catch(() => {
+        if (request === cloudAction.current) setCloudSyncStatus({ state: 'unavailable', detail: 'Could not read iCloud status. Local settings are still available.' });
+      });
     });
     return () => task.cancel();
   }, [visible]);
@@ -4899,19 +4687,11 @@ function SettingsSheet({
     if (visible) {
       setDraft(settings);
       setSaveError(null);
-      setConfigPassword(smokeVariant === 'qr-export'
-        ? 'tabitomo-smoke-password'
-        : smokeVariant === 'qr-import'
-          ? SMOKE_QR_IMPORT_PASSWORD
-          : '');
-      setConfigPayload(smokeVariant === 'qr-export' ? SMOKE_CONFIG_PAYLOAD : '');
+      setConfigPassword(smokeVariant === 'qr-import' ? SMOKE_QR_IMPORT_PASSWORD : '');
+      setConfigPayload('');
       setQrImportSmokePayload(null);
-      setConfigStatus(smokeVariant === 'qr-export'
-          ? 'Encrypted .ttconfig payload copied. QR is ready below.'
-          : smokeVariant === 'qr-import'
-            ? 'Smoke: preparing encrypted QR import payload...'
-          : null);
-      setQrPayload(smokeVariant === 'qr-export' ? SMOKE_CONFIG_PAYLOAD : null);
+      setConfigStatus(smokeVariant === 'qr-import' ? 'Smoke: preparing encrypted QR import payload...' : null);
+      setQrPayload(null);
       setShowQrScanner(false);
       setIsConfigBusy(false);
       setLocalRuntimeStatuses({});
@@ -4940,10 +4720,6 @@ function SettingsSheet({
     }
   }, [initialJumpId, refreshInstalledModelPacks, settings, smokeModelPackManifestUrl, smokeVariant, visible]);
 
-  const updateGeneralAI = (patch: Partial<AISettings['generalAI']>) => {
-    setDraft((current) => ({ ...current, generalAI: { ...current.generalAI, ...patch } }));
-  };
-
   const updateTranslation = (patch: Partial<AISettings>) => {
     setDraft((current) => ({ ...current, ...patch }));
   };
@@ -4957,18 +4733,21 @@ function SettingsSheet({
   };
 
   const requireConfigPassword = (password = configPassword) => {
-    if (!password.trim()) {
+    if (!password) {
       setConfigStatus('Enter an export/import password first.');
       return false;
     }
     return true;
   };
 
+  useEffect(() => {
+    if (!smokeVariant) setQrPayload(null);
+  }, [draft, configPassword, smokeVariant]);
+
   const exportCurrentConfigPayload = async () => {
     const payload = await exportConfigPayload(draft, configPassword);
     setConfigPayload(payload);
-    setQrPayload(payload.length <= 2953 ? payload : null);
-    await Clipboard.setStringAsync(payload);
+    setQrPayload(payload.length <= CONFIG_QR_MAX_BYTES ? payload : null);
     return payload;
   };
 
@@ -4977,7 +4756,8 @@ function SettingsSheet({
     try {
       setIsConfigBusy(true);
       const payload = await exportCurrentConfigPayload();
-      setConfigStatus(payload.length <= 2953
+      await Clipboard.setStringAsync(payload);
+      setConfigStatus(payload.length <= CONFIG_QR_MAX_BYTES
         ? 'Encrypted .ttconfig payload copied. QR is ready below.'
         : 'Encrypted .ttconfig payload copied. It is too large for QR.');
     } catch (error) {
@@ -4994,21 +4774,26 @@ function SettingsSheet({
       setIsConfigBusy(true);
       const payload = await exportCurrentConfigPayload();
       if (!(await Sharing.isAvailableAsync())) {
-        setConfigStatus(payload.length <= 2953
+        await Clipboard.setStringAsync(payload);
+        setConfigStatus(payload.length <= CONFIG_QR_MAX_BYTES
           ? 'File sharing is unavailable here. Payload was copied and QR is ready below.'
           : 'File sharing is unavailable here. Payload was copied.');
         return;
       }
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
       const file = new File(Paths.cache, `tabitomo-config-${timestamp}.ttconfig`);
-      file.create({ overwrite: true });
-      file.write(payload);
-      await Sharing.shareAsync(file.uri, {
-        mimeType: 'text/plain',
-        UTI: 'public.plain-text',
-        dialogTitle: 'Export tabitomo settings',
-      });
-      setConfigStatus('Encrypted .ttconfig file is ready to share. Payload was also copied.');
+      try {
+        file.create({ overwrite: true });
+        file.write(payload);
+        await Sharing.shareAsync(file.uri, {
+          mimeType: 'text/plain',
+          UTI: 'public.plain-text',
+          dialogTitle: 'Export tabitomo settings',
+        });
+        setConfigStatus('Prepared the encrypted settings file.');
+      } finally {
+        if (file.exists) file.delete();
+      }
     } catch (error) {
       setConfigStatus(error instanceof Error ? error.message : 'Config file export failed.');
     } finally {
@@ -5017,9 +4802,16 @@ function SettingsSheet({
   };
 
   const handlePasteConfig = async () => {
-    const value = await Clipboard.getStringAsync();
-    setConfigPayload(value.trim());
-    setConfigStatus(value.trim() ? 'Clipboard payload pasted.' : 'Clipboard is empty.');
+    setIsConfigBusy(true);
+    try {
+      const value = (await Clipboard.getStringAsync()).trim();
+      setConfigPayload(value);
+      setConfigStatus(value ? 'Clipboard payload pasted.' : 'Clipboard is empty.');
+    } catch {
+      setConfigStatus('Clipboard unavailable. Paste directly in the text field.');
+    } finally {
+      setIsConfigBusy(false);
+    }
   };
 
   const handleImportConfig = async (
@@ -5063,37 +4855,15 @@ function SettingsSheet({
 
   const handleImportConfigFile = async () => {
     if (!requireConfigPassword()) return;
-
     try {
       setIsConfigBusy(true);
-      const result = await DocumentPicker.getDocumentAsync({
-        type: ['text/plain', 'application/octet-stream', '*/*'],
-        copyToCacheDirectory: true,
-        multiple: false,
-        base64: false,
-      });
-
-      if (result.canceled) {
+      const payload = await pickConfigFile();
+      if (!payload) {
         setConfigStatus('Config file import cancelled.');
         return;
       }
-
-      const asset = result.assets[0];
-      if (!asset) {
-        throw new Error('No config file was selected.');
-      }
-
-      const payload = (await new File(asset.uri).text()).trim();
-      if (!payload) {
-        throw new Error('The selected config file is empty.');
-      }
-
-      const imported = await importConfigPayload(payload, configPassword);
-      setDraft(imported);
       setConfigPayload(payload);
-      setQrPayload(payload.length <= 2953 ? payload : null);
-      await onSave(imported);
-      setConfigStatus(`${asset.name || '.ttconfig'} imported and saved.`);
+      await handleImportConfig(payload);
     } catch (error) {
       setConfigStatus(error instanceof Error ? error.message : 'Config file import failed.');
     } finally {
@@ -5233,13 +5003,22 @@ function SettingsSheet({
     }
   };
 
-  const handleInstallOfflineModel = async (modelId: OfflineModelId) => {
+  const handleInstallOfflineModel = async (modelId: OfflineModelId, fromFiles = false) => {
+    if (modelPackBusyKey) return;
     const model = getOfflineModelDefinition(modelId);
     setModelPackBusyKey(model.id);
     setModelPackStatus(`Preparing ${model.label}...`);
+    let sourceUris: string[] | undefined;
     try {
+      if (fromFiles) {
+        const selection = await DocumentPicker.getDocumentAsync({
+          type: '*/*', multiple: true, copyToCacheDirectory: true,
+        });
+        if (selection.canceled) { setModelPackStatus(null); return; }
+        sourceUris = selection.assets.map(asset => asset.uri);
+      }
       const result = await installOfflineModel({
-        modelId,
+        modelId, sourceUris,
         existingInstalled: installedModelPacks,
         validateInstalledPack: async (installedPack) => {
           await unloadNativeLocalModelAsync(model.id, installedPack.rootUri);
@@ -5247,7 +5026,7 @@ function SettingsSheet({
             await validateNativeLocalModelPackAsync(model.id, installedPack.rootUri);
           } catch (error) {
             await unloadNativeLocalModelAsync(model.id, installedPack.rootUri);
-            throw new Error(`${model.label} downloaded but failed native runtime validation: ${
+            throw new Error(`${model.label} failed native runtime validation: ${
               error instanceof Error ? error.message : 'unknown validation error'
             }`);
           }
@@ -5270,23 +5049,32 @@ function SettingsSheet({
       ));
       await saveInstalledModelPacks(installed);
       setInstalledModelPacks(installed);
-      setModelPackStatus(`${model.label} was downloaded and verified.`);
+      setModelPackStatus(`${model.label} was installed and verified.`);
     } catch (error) {
-      setModelPackStatus(error instanceof Error ? error.message : `${model.label} download failed.`);
+      setModelPackStatus(error instanceof Error ? error.message : `${model.label} installation failed.`);
     } finally {
+      // Only clear copies created by the document picker inside our own cache.
+      for (const uri of sourceUris ?? []) {
+        if (uri.startsWith(Paths.cache.uri.replace(/\/+$/, '') + '/')) {
+          try { const copy = new File(uri); if (copy.exists) copy.delete(); } catch { /* The OS also evicts cache files. */ }
+        }
+      }
       setModelPackBusyKey(null);
     }
   };
 
   const handleCloudSyncChange = async (enabled: boolean) => {
+    const request = ++cloudAction.current;
     setCloudSyncEnabled(enabled);
     try {
       await setMobileSettingsSyncEnabled(enabled);
-      if (enabled) {
-        await loadMobileSettings();
-      }
-      setCloudSyncStatus(await refreshMobileSettingsSyncStatus());
+      if (request !== cloudAction.current) return;
+      const status = await refreshMobileSettingsSyncStatus();
+      if (request !== cloudAction.current) return;
+      setCloudSyncEnabled(getMobileSettingsSyncEnabled());
+      setCloudSyncStatus(status);
     } catch (error) {
+      if (request !== cloudAction.current) return;
       setCloudSyncEnabled(getMobileSettingsSyncEnabled());
       setCloudSyncStatus({
         state: 'error',
@@ -5330,14 +5118,14 @@ function SettingsSheet({
   ];
   const ppocrOfflineModel = getOfflineModelDefinition('ppocr-v6-small');
   useEffect(() => {
-    if (!visible || smokeVariant !== 'qr-import') {
+    if (!visible || (smokeVariant !== 'qr-import' && smokeVariant !== 'qr-export')) {
       return;
     }
 
     let isCancelled = false;
 
     const runSmoke = async () => {
-      writeQrImportSmokeResult({
+      if (smokeVariant === 'qr-import') writeQrImportSmokeResult({
         passed: false,
         status: 'running',
         privacy: {
@@ -5354,9 +5142,10 @@ function SettingsSheet({
           return;
         }
 
+        setQrPayload(payload.length <= CONFIG_QR_MAX_BYTES ? payload : null);
+        if (smokeVariant === 'qr-export') return;
         setConfigPayload(payload);
         setQrImportSmokePayload(payload);
-        setQrPayload(payload.length <= 2953 ? payload : null);
         setConfigStatus('Smoke: generated encrypted QR payload; scanning it through the native QR callback...');
         setShowQrScanner(true);
       } catch (error) {
@@ -5533,6 +5322,8 @@ function SettingsSheet({
         panelStyle={styles.settingsSheet}
         baseBottomPadding={10}
       >
+          {SystemButton ? <SettingsToolbar active={activeSettingsCategory} onChange={setActiveSettingsCategory}
+            busy={isSaving || isConfigBusy} onClose={onClose} onSave={() => void handleSave()} /> : <>
           <View style={[styles.sheetHeader, styles.settingsHeader]}>
             <View style={styles.sheetHeaderText}>
               <Text maxFontSizeMultiplier={2} style={styles.sheetTitle}>Settings</Text>
@@ -5544,6 +5335,7 @@ function SettingsSheet({
             active={activeSettingsCategory}
             onChange={setActiveSettingsCategory}
           />
+          </>}
 
           <ScrollView
             keyboardShouldPersistTaps="handled"
@@ -5559,12 +5351,8 @@ function SettingsSheet({
             ) : (
               <>
             {activeSettingsCategory === 'config' && smokeVariant === 'qr-export' && (
-              <SettingsSection title="Import / Export preview">
-                <Text style={styles.settingsHelp}>
-                  Deterministic preview for the encrypted settings QR surface.
-                </Text>
-                <QRCodePreview payload={SMOKE_CONFIG_PAYLOAD} />
-                <Text style={styles.configStatus}>Encrypted .ttconfig payload copied. QR is ready below.</Text>
+              <SettingsSection title="Import / Export">
+                {qrPayload && <QRCodePreview payload={qrPayload} />}
               </SettingsSection>
             )}
 
@@ -5660,21 +5448,17 @@ function SettingsSheet({
 
             {activeSettingsCategory === 'general' && <SettingsSection
               title="General AI"
-              help="Enter your provider API key and choose a model. Compatible API formats are detected automatically. Choose an image-capable model for direct photo translation."
+              help="Choose a chat model for trip ideas, guidance, phrases and translation. Photo translation needs an image-capable model. A local server may forward requests depending on its settings."
             >
-              {visible && <AIConnection theme={theme} value={draft.generalAI} onChange={(generalAI) => setDraft((current) => ({ ...current, generalAI }))}>
-                <Field label="Endpoint" value={draft.generalAI.endpoint} onChangeText={(endpoint) => updateGeneralAI({ endpoint })} placeholder="https://api.openai.com/v1" />
-                <Field label="API key" value={draft.generalAI.apiKey} onChangeText={(apiKey) => updateGeneralAI({ apiKey })} secureTextEntry placeholder="sk-..." />
-                <Field label="Model" value={draft.generalAI.modelName} onChangeText={(modelName) => updateGeneralAI({ modelName })} placeholder="Model ID" />
-              </AIConnection>}
+              {visible && <ModelFields settings={draft} onChange={setDraft} />}
             </SettingsSection>}
 
             {activeSettingsCategory === 'translation' && <SettingsSection
               title="Translation model"
-              help="Use General AI or connect a separate translation model with its endpoint, API key and model ID. Load the provider catalog or enter a model ID manually. Plain text works with specialized translation models, including Hy-MT2; structured output is available under More options."
+              help="Use General AI or connect a separate translation model with its endpoint, API key and model ID. Load the provider catalog or enter a model ID manually. Plain text works with specialized translation models, including Hy-MT3 and TranslateGemma. Structured output is available under More options."
             >
               <ChoiceRow
-                options={['general', 'custom']}
+                segmented options={['general', 'custom']}
                 labels={{ general: 'General AI', custom: 'Separate model' }}
                 value={hasTranslationOverride(draft) ? 'custom' : 'general'}
                 onChange={(mode) => mode === 'general'
@@ -5688,19 +5472,17 @@ function SettingsSheet({
             {activeSettingsCategory === 'speech' && (
             <SettingsSection
               title="Speech"
-              help="Native uses Apple Speech. Cloud API uploads a recording to your configured transcription provider. Local uses a downloaded Whisper or SenseVoice model when the compatible native runtime is available, with Apple on-device Speech as fallback."
+              help="Native uses Apple Speech. Server sends recordings to your configured transcription endpoint. Local uses a downloaded Whisper or SenseVoice model when the compatible native runtime is available, with Apple on-device Speech as fallback."
             >
               <ChoiceRow
-                options={['web-speech', 'openai-compatible', 'local']}
-                labels={{ 'web-speech': 'Native', 'openai-compatible': 'Cloud API', local: 'Local' }}
+                segmented options={['web-speech', 'openai-compatible', 'local']}
+                labels={{ 'web-speech': 'Native', 'openai-compatible': 'Server', local: 'Local' }}
                 value={draft.speechRecognition.provider}
                 onChange={(provider) => updateSpeech({ provider: provider as SpeechRecognitionProvider })}
               />
               {draft.speechRecognition.provider === 'openai-compatible' && (
                 <>
-                  <Field label="Endpoint" value={draft.speechRecognition.endpoint || ''} onChangeText={(endpoint) => updateSpeech({ endpoint })} placeholder="https://api.example.com/v1" />
-                  <Field label="Model" value={draft.speechRecognition.modelName || ''} onChangeText={(modelName) => updateSpeech({ modelName })} placeholder="Transcription model" />
-                  <Field label="API key" value={draft.speechRecognition.apiKey || ''} onChangeText={(apiKey) => updateSpeech({ apiKey })} secureTextEntry placeholder="Provider API key" />
+                  <SpeechConnection value={draft.speechRecognition} patch={updateSpeech} />
                 </>
               )}
               {draft.speechRecognition.provider === 'local' && (
@@ -5751,7 +5533,13 @@ function SettingsSheet({
                     </>
                   ) : (
                     <>
-                      <Field label="Whisper language" value={draft.speechRecognition.whisperLanguage || 'auto'} onChangeText={(whisperLanguage) => updateSpeech({ whisperLanguage })} placeholder="auto / en / ja / zh" />
+                      <Field
+                        label="Whisper language"
+                        value={draft.speechRecognition.whisperLanguage ?? 'auto'}
+                        onChangeText={(whisperLanguage) => updateSpeech({ whisperLanguage })}
+                        placeholder="auto / en / ja / zh"
+                      />
+                      {!!whisperHint && <Text style={styles.settingsHelp}>{whisperHint}</Text>}
                       <ChoiceRow
                         options={['transcribe', 'translate']}
                         value={draft.speechRecognition.whisperTask || 'transcribe'}
@@ -5813,7 +5601,7 @@ function SettingsSheet({
 
             <SettingsSection
               title="Local models"
-              help="Offline models are downloaded only from tabitomo's fixed asset domain, verified before activation, and stored on this device. They are not included in iCloud sync or configuration exports. Downloading a larger model can improve accuracy but uses more storage."
+              help="Download pinned files from Hugging Face or import all matching files together. Each model is verified on this device. Models stay out of iCloud settings sync and configuration exports."
             >
               <LocalModelStatusRow
                 icon={Mic}
@@ -5827,8 +5615,8 @@ function SettingsSheet({
               />
               <LocalModelStatusRow
                 icon={Download}
-                label="Downloaded models"
-                detail={`${installedModelPacks.length} downloaded · ${readyModelPackCount} runtime-ready · ${formatModelPackBytes(installedModelPackBytes)}`}
+                label="Installed models"
+                detail={`${installedModelPacks.length} installed · ${readyModelPackCount} runtime-ready · ${formatModelPackBytes(installedModelPackBytes)}`}
               />
               {[...speechOfflineModels, ppocrOfflineModel].map((model) => {
                 const installed = installedModelPacks.find((pack) => pack.id === model.packId);
@@ -5840,6 +5628,7 @@ function SettingsSheet({
                     busy={modelPackBusyKey === model.id}
                     disabled={modelPackBusyKey !== null && modelPackBusyKey !== model.id}
                     onDownload={() => handleInstallOfflineModel(model.id)}
+                    onImport={() => handleInstallOfflineModel(model.id, true)}
                     onDelete={() => installed && handleDeleteModelPack(installed)}
                   />
                 );
@@ -5854,15 +5643,8 @@ function SettingsSheet({
               title="VLM image translation"
               help="A VLM translates an image directly. General AI reuses the main model. OCR settings reuse your configured vision model. The legacy Qwen adapter uses its corresponding vision endpoint. Custom uses a dedicated vision model."
             >
-              <ChoiceRow
-                options={['general', 'ocr', 'custom']}
-                labels={{ general: 'General AI', ocr: 'OCR settings', custom: 'Custom' }}
-                value={draft.vlm.useGeneralAI ? 'general' : draft.vlm.useCustom ? 'custom' : 'ocr'}
-                onChange={(mode) => updateVLM({
-                  useGeneralAI: mode === 'general',
-                  useCustom: mode === 'custom',
-                })}
-              />
+              <ChoiceRow segmented options={VISION_SOURCES} labels={VISION_LABELS} value={visionSource(draft.vlm)}
+                onChange={mode => updateVLM(selectVisionSource(mode))} />
               <SettingToggle label="Show thinking" value={draft.vlm.enableThinking} onValueChange={(enableThinking) => updateVLM({ enableThinking })} />
               {!draft.vlm.useGeneralAI && !draft.vlm.useCustom && (
                 <View style={styles.linkedSettingsPanel}>
@@ -5873,7 +5655,7 @@ function SettingsSheet({
               )}
               {draft.vlm.useCustom && (
                 <>
-                  <Field label="VLM endpoint" value={draft.vlm.endpoint || ''} onChangeText={(endpoint) => updateVLM({ endpoint })} placeholder="Optional custom VLM endpoint" />
+                  <Field label="VLM endpoint" value={draft.vlm.endpoint || ''} onChangeText={(endpoint) => updateVLM({ endpoint, apiKey: '' })} placeholder="Optional custom VLM endpoint" />
                   <Field label="VLM model" value={draft.vlm.modelName || ''} onChangeText={(modelName) => updateVLM({ modelName })} placeholder="Vision model ID" />
                   <Field label="VLM API key" value={draft.vlm.apiKey || ''} onChangeText={(apiKey) => updateVLM({ apiKey })} secureTextEntry placeholder="Optional custom VLM key" />
                 </>
@@ -5883,9 +5665,10 @@ function SettingsSheet({
 
             {activeSettingsCategory === 'config' && (
               <>
-            <PrivacyControls disabled={isConfigBusy || isSaving} onBusyChange={setIsConfigBusy} onSettingsDeleted={onSettingsDeleted} onCloudDeleted={() => { setCloudSyncEnabled(false); setCloudSyncStatus(getMobileSettingsSyncStatus()); }} />
+            {Platform.OS === 'ios' && <TravelCloudControls disabled={isConfigBusy || isSaving} />}
+            <PrivacyControls disabled={isConfigBusy || isSaving} onBusyChange={setIsConfigBusy} onSettingsDeleted={onSettingsDeleted} onCloudDeleted={() => { cloudAction.current++; setCloudSyncEnabled(getMobileSettingsSyncEnabled()); setCloudSyncStatus(getMobileSettingsSyncStatus()); }} />
             <SettingsSection
-              title="iCloud sync"
+              title="iCloud for settings"
               help="Enabled by default. Includes API keys stored in encrypted iCloud fields. Changes are merged by settings section; the newer edit wins. Sync retries while the app is active and pauses if your iCloud account changes or the cloud copy is deleted. Downloaded model files never sync. Turning this off keeps the current local settings and stops uploading or applying changes."
             >
               <SettingToggle
@@ -5896,20 +5679,27 @@ function SettingsSheet({
               />
               <LocalModelStatusRow
                 icon={Cloud}
-                label={cloudSyncEnabled ? 'iCloud sync' : 'Sync disabled'}
+                label={cloudSyncEnabled ? 'Settings sync' : 'Settings sync off'}
                 detail={cloudSyncStatus.detail}
               />
             </SettingsSection>
 
             <SettingsSection
               title="Import / Export"
-              help="Export creates an encrypted .ttconfig payload compatible with tabitomo Web and Mobile. The password encrypts the payload and is not stored. Downloaded offline models and the iCloud opt-out choice are device-specific and are not exported."
+              help="Export creates an encrypted .ttconfig payload compatible with tabitomo Web and Mobile. The password encrypts the payload and is not stored. Trips, footprints, downloaded models and sync preferences are excluded."
             >
-              <Field label="Password" value={configPassword} onChangeText={setConfigPassword} secureTextEntry placeholder="Required for export/import" />
+              <Field
+                label="Password" value={configPassword} editable={!isConfigBusy}
+                onChangeText={value => { setConfigPassword(value); setConfigStatus(null); }}
+                secureTextEntry placeholder="Required for export/import"
+              />
               <View style={styles.configActionGrid}>
                 <ConfigAction icon={Download} label="Export" onPress={handleExportConfig} disabled={isConfigBusy} />
                 <ConfigAction icon={Share2} label="Share file" onPress={handleShareConfigFile} disabled={isConfigBusy} />
-                <ConfigAction icon={Copy} label="Copy" onPress={() => Clipboard.setStringAsync(configPayload)} disabled={!configPayload || isConfigBusy} />
+                <ConfigAction icon={Copy} label="Copy" onPress={() => {
+                  void Clipboard.setStringAsync(configPayload).then(() => setConfigStatus('Copied encrypted settings.'))
+                    .catch(() => setConfigStatus('Clipboard unavailable. Select the text to copy it.'));
+                }} disabled={!configPayload || isConfigBusy} />
                 <ConfigAction icon={Import} label="Paste" onPress={handlePasteConfig} disabled={isConfigBusy} />
                 <ConfigAction icon={Upload} label="Import file" onPress={handleImportConfigFile} disabled={isConfigBusy} />
                 <ConfigAction icon={QrCode} label="Scan QR" onPress={() => setShowQrScanner(true)} disabled={isConfigBusy} />
@@ -5917,7 +5707,7 @@ function SettingsSheet({
               <TextInput
                 accessibilityLabel="Encrypted config payload"
                 value={configPayload}
-                onChangeText={setConfigPayload}
+                editable={!isConfigBusy} onChangeText={setConfigPayload}
                 placeholder="Encrypted .ttconfig payload"
                 placeholderTextColor={theme.placeholder}
                 multiline
@@ -5938,7 +5728,7 @@ function SettingsSheet({
               >
                 <Text style={styles.importPayloadButtonText}>Import pasted payload</Text>
               </Pressable>
-              {qrPayload && <QRCodePreview payload={qrPayload} />}
+              {qrPayload && qrPayload === configPayload && <QRCodePreview payload={qrPayload} />}
               {configStatus && <Text style={styles.configStatus}>{configStatus}</Text>}
             </SettingsSection>
               </>
@@ -5948,7 +5738,7 @@ function SettingsSheet({
           </ScrollView>
 
           {saveError && <Text accessibilityRole="alert" style={styles.configStatus}>{saveError}</Text>}
-          <View style={styles.settingsFooter}>
+          {!SystemButton && <View style={styles.settingsFooter}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Cancel"
@@ -5971,7 +5761,7 @@ function SettingsSheet({
             >
               <Text style={styles.footerButtonPrimaryText}>{isSaving ? 'Saving…' : 'Save'}</Text>
             </Pressable>
-          </View>
+          </View>}
       <QRScannerSheet
         visible={showQrScanner}
         onClose={() => setShowQrScanner(false)}
@@ -5987,8 +5777,22 @@ function QRCodePreview({ payload }: { payload: string }) {
   const { styles, theme } = useAppTheme();
   const qr = useMemo<QRCodeModel>(() => QRCode.create(payload, { errorCorrectionLevel: 'M' }), [payload]);
   const size = qr.modules.size;
-  const modules = Array.from(qr.modules.data);
   const quietZone = 4;
+  // A level-M export can fill a 177 × 177 matrix. Draw contiguous dark
+  // runs in a single path instead of mounting thousands of native views.
+  const pixels = useMemo(() => {
+    const lines: string[] = [];
+    for (let y = 0; y < size; y++) {
+      let x = 0;
+      while (x < size) {
+        if (!qr.modules.data[y * size + x]) { x++; continue; }
+        const from = x;
+        while (x < size && qr.modules.data[y * size + x]) x++;
+        lines.push(`M${from + quietZone} ${y + quietZone}h${x - from}v1h-${x - from}z`);
+      }
+    }
+    return lines.join('');
+  }, [qr, size]);
   const viewBoxSize = size + quietZone * 2;
 
   return (
@@ -5999,12 +5803,7 @@ function QRCodePreview({ payload }: { payload: string }) {
     >
       <Svg width={220} height={220} viewBox={`0 0 ${viewBoxSize} ${viewBoxSize}`}>
         <Rect x={0} y={0} width={viewBoxSize} height={viewBoxSize} fill={theme.qrLight} />
-        {modules.map((active, index) => {
-          if (!active) return null;
-          const x = (index % size) + quietZone;
-          const y = Math.floor(index / size) + quietZone;
-          return <Rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={theme.qrDark} />;
-        })}
+        <Path d={pixels} fill={theme.qrDark} />
       </Svg>
       <Text style={styles.qrCaption}>Scan this from web or another device.</Text>
     </View>
@@ -6025,59 +5824,55 @@ function QRScannerSheet({
   const { styles } = useAppTheme();
   const [permissionGranted, setPermissionGranted] = useState(false);
   const [permissionPending, setPermissionPending] = useState(true);
-  const [hasScanned, setHasScanned] = useState(false);
-
+  // Native barcode events can arrive twice before React commits a state change.
+  const accepting = useRef(false);
+  const close = () => { accepting.current = false; onClose(); };
+  const background = useEffectEvent(close);
+  const accept = (payload: string) => {
+    if (!visible || !payload || !accepting.current) return;
+    accepting.current = false;
+    void onScanned(payload);
+  };
+  const injectFixture = useEffectEvent(accept);
   useEffect(() => {
-    if (!visible) {
-      setHasScanned(false);
-      return;
-    }
-
+    if (!visible) return;
     let active = true;
+    accepting.current = true;
     setPermissionPending(true);
-    ExpoCamera.requestCameraPermissionsAsync().then((permission) => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'background') background();
+    });
+    ExpoCamera.requestCameraPermissionsAsync().then(permission => {
       if (active) setPermissionGranted(permission.granted);
     }).catch(() => { if (active) setPermissionGranted(false); })
       .finally(() => { if (active) setPermissionPending(false); });
-    return () => { active = false; };
+    return () => {
+      active = accepting.current = false;
+      subscription.remove();
+    };
   }, [visible]);
 
   useEffect(() => {
-    if (!visible || hasScanned || !smokeAutoScanPayload) {
-      return;
-    }
-
-    const timeout = setTimeout(() => {
-      setHasScanned(true);
-      void onScanned(smokeAutoScanPayload);
-    }, 250);
-
+    if (!visible || !smokeAutoScanPayload) return;
+    const timeout = setTimeout(() => injectFixture(smokeAutoScanPayload), 250);
     return () => clearTimeout(timeout);
-  }, [hasScanned, onScanned, smokeAutoScanPayload, visible]);
-
-  const handleBarcodeScanned = (result: BarcodeScanningResult) => {
-    if (hasScanned || !result.data) {
-      return;
-    }
-    setHasScanned(true);
-    void onScanned(result.data);
-  };
+  }, [smokeAutoScanPayload, visible]);
 
   return (
-    <PopupPanel visible={visible} onClose={onClose} panelStyle={styles.qrScannerSheet}>
+    <PopupPanel visible={visible} onClose={close} panelStyle={styles.qrScannerSheet}>
           <View style={styles.sheetHeader}>
             <View style={styles.sheetHeaderText}>
               <Text maxFontSizeMultiplier={2} style={styles.sheetTitle}>Scan settings QR</Text>
             </View>
-            <IconButton icon={X} label="Close" onPress={onClose} compact />
+            <IconButton icon={X} label="Close" onPress={close} compact />
           </View>
-          {permissionPending ? <ActivityIndicator accessibilityLabel="Requesting camera access" /> : permissionGranted ? (
+          {!visible ? null : permissionPending ? <ActivityIndicator accessibilityLabel="Requesting camera access" /> : permissionGranted ? (
             <View style={styles.cameraShell}>
               <CameraView
                 style={styles.cameraPreview}
                 facing="back"
                 barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-                onBarcodeScanned={hasScanned ? undefined : handleBarcodeScanned}
+                onBarcodeScanned={(result: BarcodeScanningResult) => accept(result.data)}
               />
               <View style={styles.scanFrame} pointerEvents="none" />
             </View>
@@ -6349,10 +6144,9 @@ function DeviceQASheet({
       throw new Error('Cloud speech provider is required. Local Apple Speech is covered by the Apple Speech and On-device ASR checks.');
     }
 
-    const apiKey = settings.speechRecognition.apiKey || settings.apiKey || settings.generalAI.apiKey;
-    const endpoint = settings.speechRecognition.endpoint || settings.endpoint || settings.generalAI.endpoint;
+    const { endpoint, apiKey } = getSpeechConnection(settings);
 
-    if (!apiKey) {
+    if (!apiKey && !isLocalProviderEndpoint(endpoint)) {
       throw new Error('Speech API key is not configured.');
     }
     if (!endpoint) {
@@ -6404,7 +6198,7 @@ function DeviceQASheet({
             useInverseTextNormalization: settings.speechRecognition.senseVoiceUseItn ?? true,
           }
         : {
-            language: settings.speechRecognition.whisperLanguage || 'auto',
+            language: normalizeWhisperLanguage(settings.speechRecognition.whisperLanguage),
             task: settings.speechRecognition.whisperTask || 'transcribe',
           }
     );
@@ -7198,6 +6992,7 @@ function OfflineModelRow({
   busy,
   disabled,
   onDownload,
+  onImport,
   onDelete,
 }: {
   model: OfflineModelDefinition;
@@ -7205,58 +7000,110 @@ function OfflineModelRow({
   busy: boolean;
   disabled: boolean;
   onDownload: () => void;
+  onImport?: () => void;
   onDelete: () => void;
 }) {
   const { styles, theme } = useAppTheme();
   return (
-    <View style={styles.modelPackRow}>
-      <View style={styles.runtimeCheckIcon}>
-        {installed
-          ? <Check size={17} color={theme.accentStrong} strokeWidth={2.5} />
-          : <Download size={17} color={theme.accentStrong} strokeWidth={2.5} />}
-      </View>
-      <View style={styles.runtimeCheckText}>
-        <Text style={styles.runtimeCheckTitle}>{model.label}</Text>
-        <Text style={styles.runtimeCheckDetail}>
+    <View style={{ gap: 4 }}>
+      <View style={styles.modelPackRow}>
+        <View style={styles.runtimeCheckIcon}>
           {installed
-            ? `Downloaded · ${installed.version} · ${formatModelPackBytes(installed.bytes)}`
-            : model.description}
-        </Text>
-      </View>
-      <View style={styles.offlineModelActions}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${installed ? 'Update' : 'Download'} ${model.label}`}
-          onPress={onDownload}
-          disabled={disabled}
-          style={({ pressed }) => [
-            styles.modelPackDelete,
-            disabled && styles.disabled,
-            pressed && !disabled && styles.buttonPressed,
-          ]}
-        >
-          {busy
-            ? <ActivityIndicator size="small" color={theme.accentStrong} />
-            : <Download size={16} color={theme.accentStrong} strokeWidth={2.5} />}
-        </Pressable>
-        {installed && (
+            ? <Check size={17} color={theme.accentStrong} strokeWidth={2.5} />
+            : <Download size={17} color={theme.accentStrong} strokeWidth={2.5} />}
+        </View>
+        <View style={styles.runtimeCheckText}>
+          <Text style={styles.runtimeCheckTitle}>{model.label}</Text>
+          <Text style={styles.runtimeCheckDetail}>
+            {installed
+              ? `Installed · ${installed.version} · ${formatModelPackBytes(installed.bytes)}`
+              : model.description}
+          </Text>
+        </View>
+        <View style={styles.offlineModelActions}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Delete ${model.label}`}
-            onPress={onDelete}
-            disabled={disabled}
+            accessibilityLabel={`${installed ? 'Update' : 'Download'} ${model.label}`}
+            onPress={onDownload}
+            disabled={disabled || busy}
             style={({ pressed }) => [
               styles.modelPackDelete,
               disabled && styles.disabled,
               pressed && !disabled && styles.buttonPressed,
             ]}
           >
-            <Eraser size={16} color={theme.accentStrong} strokeWidth={2.5} />
+            {busy
+              ? <ActivityIndicator size="small" color={theme.accentStrong} />
+              : <Download size={16} color={theme.accentStrong} strokeWidth={2.5} />}
           </Pressable>
-        )}
+          {installed && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Delete ${model.label}`}
+              onPress={onDelete}
+              disabled={disabled || busy}
+              style={({ pressed }) => [
+                styles.modelPackDelete,
+                disabled && styles.disabled,
+                pressed && !disabled && styles.buttonPressed,
+              ]}
+            >
+              <Eraser size={16} color={theme.accentStrong} strokeWidth={2.5} />
+            </Pressable>
+          )}
+        </View>
       </View>
+      {onImport && Platform.OS !== 'web' && <Pressable accessibilityRole="button"
+        accessibilityLabel={'Import ' + model.label + ' from Files'} disabled={disabled || busy}
+        onPress={onImport} style={({ pressed }) => [styles.importModel, pressed && styles.buttonPressed]}>
+        <Text style={[styles.fieldLabel, { color: theme.accentStrong }]}>Import from Files</Text>
+        <Text style={styles.runtimeCheckDetail}>{offlineFileNames(model.id).join(' · ')}</Text>
+      </Pressable>}
     </View>
   );
+}
+
+function TravelCloudControls({ disabled, compact = false }: { disabled: boolean; compact?: boolean }) {
+  const { styles, theme } = useAppTheme();
+  const status = useSyncExternalStore(mobileTravelSync.subscribe, mobileTravelSync.snapshot);
+  useEffect(() => { void mobileTravelSync.initialize(); }, []);
+  const removing = status.state === 'deleting';
+  const retryDisable = status.state === 'disable-failed';
+  const busy = disabled || removing || status.state === 'syncing';
+  const remove = () => Alert.alert('Delete iCloud travel copy?',
+    'Remove all synced trips, footprints, pins and notes from this iCloud account? Local copies stay on each device. Travel sync will turn off here and pause on other devices when they reconnect.',
+    [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => void mobileTravelSync.deleteCloud() }]);
+  const detail = status.state === 'synced' && status.lastSyncedAt
+    ? status.detail + ' ' + new Date(status.lastSyncedAt).toLocaleString() : status.detail;
+  const controls = <>
+    <SettingToggle label="Sync trips and footprints" value={status.enabled} disabled={disabled || removing || retryDisable}
+      onValueChange={value => void mobileTravelSync.setEnabled(value)} />
+    <Text accessibilityLiveRegion="polite" style={styles.settingsHelp}>{detail}</Text>
+    {retryDisable && <Pressable accessibilityRole="button" disabled={busy} onPress={() => void mobileTravelSync.setEnabled(false)}
+      style={({ pressed }) => [styles.travelCloudAction, (pressed || busy) && styles.disabled]}>
+      <Text style={{ color: theme.accentStrong }}>Retry turning off sync</Text>
+    </Pressable>}
+    {!status.enabled && !removing && !retryDisable && <Text style={styles.settingsHelp}>
+      Turning this on merges your trips, pins and notes with the current iCloud account.
+    </Text>}
+    {status.enabled && <Pressable accessibilityRole="button" disabled={busy} onPress={() => void mobileTravelSync.sync()}
+      style={({ pressed }) => [styles.travelCloudAction, (pressed || busy) && styles.disabled]}>
+      <Text style={{ color: theme.accentStrong }}>Sync travel now</Text>
+    </Pressable>}
+  </>;
+  if (compact) return <View style={{ gap: 12 }}>
+    {controls}
+    <Text style={styles.settingsHelp}>Changes and deletions sync across your devices. Saved conversations stay here.</Text>
+    <Text style={styles.settingsHelp}>Manage local and iCloud copies in Settings → Data.</Text>
+  </View>;
+  return <SettingsSection title="iCloud for travel"
+    help="Merges local trips, stops, visit times, footprints, saved pins and notes with your private iCloud database. Changes and deletions sync when the app is open. Saved conversations stay on this device. Turning this off keeps both copies.">
+    {controls}
+    <Pressable accessibilityRole="button" disabled={busy} onPress={remove}
+      style={({ pressed }) => [styles.travelCloudAction, (pressed || busy) && styles.disabled]}>
+      <Text style={{ color: theme.travelDanger }}>Delete iCloud travel copy</Text>
+    </Pressable>
+  </SettingsSection>;
 }
 
 function ConfigAction({
@@ -7289,6 +7136,34 @@ function ConfigAction({
   );
 }
 
+const settingsSymbols: Record<SettingsCategoryId, string> = {
+  general: 'cpu', translation: 'character.book.closed', speech: 'waveform',
+  image: 'photo', offline: 'arrow.down.circle', config: 'externaldrive',
+};
+
+function SettingsToolbar({ active, onChange, busy, onClose, onSave }: {
+  active: SettingsCategoryId; onChange(id: SettingsCategoryId): void;
+  busy: boolean; onClose(): void; onSave(): void;
+}) {
+  const { styles } = useAppTheme();
+  if (!SystemButton) return null;
+  const items = SETTINGS_CATEGORY_ITEMS.map(({ id, label }) =>
+    ({ id, title: label, symbol: settingsSymbols[id], selected: id === active }));
+  return <View style={[styles.sheetHeader, styles.settingsHeader]}>
+    <SystemButton style={{ width: 44, height: 44 }} onAction={onClose}
+      configuration={JSON.stringify({ title: 'Cancel', style: 'glass', symbol: 'xmark', disabled: busy })} />
+    <SystemButton style={{ flex: 1, height: 44 }}
+      configuration={JSON.stringify({ title: 'Settings sections', caption: 'Settings', style: 'plain', symbol: 'chevron.down', items, disabled: busy })}
+      onAction={({ nativeEvent }) => {
+        const item = items.find(({ id }) => id === nativeEvent.id);
+        if (!item || item.selected) return;
+        Keyboard.dismiss(); selectionFeedback(); onChange(item.id);
+      }} />
+    <SystemButton style={{ width: 44, height: 44 }} onAction={onSave}
+      configuration={JSON.stringify({ title: 'Save settings', style: 'primary', symbol: 'checkmark', disabled: busy })} />
+  </View>;
+}
+
 function SettingsCategoryBar({ active, onChange }: {
   active: SettingsCategoryId;
   onChange: (id: SettingsCategoryId) => void;
@@ -7315,6 +7190,7 @@ function SettingsCategoryBar({ active, onChange }: {
     keyboardShouldPersistTaps="handled"
     showsHorizontalScrollIndicator={false}
     style={styles.settingsCategoryScroll}
+    contentContainerStyle={{ flexGrow: 1 }}
     onLayout={(event) => { viewportWidth.current = event.nativeEvent.layout.width; revealActiveTab(); }}
     onContentSizeChange={revealActiveTab}
   >
@@ -7369,6 +7245,52 @@ function SettingsSection({
   );
 }
 
+function ModelFields({ settings, onChange }: { settings: AISettings; onChange: (settings: AISettings) => void }) {
+  const { styles, theme } = useAppTheme();
+  const [available, setAvailable] = useState<boolean | null>(null);
+  const { inference } = settings;
+  const { mode } = inference;
+  const local = mode === 'local';
+  const value = local ? inference.local : settings.generalAI;
+  const update = (changes: Partial<AISettings['generalAI']>) => {
+    const profile = { ...value, ...changes };
+    if (profile.endpoint.trim() !== value.endpoint.trim()) profile.apiKey = '';
+    onChange(local ? { ...settings, inference: { ...inference, local: profile } } : { ...settings, generalAI: profile });
+  };
+  useEffect(() => {
+    let live = true;
+    void deviceTextStatus().then(status => { if (live) setAvailable(status === 'ready'); });
+    return () => { live = false; };
+  }, []);
+  const direct = !!searchCredential({ ...settings, inference: { ...inference, searchKey: '' } });
+  return <View style={{ gap: 12 }}>
+    <ChoiceRow<ModelMode> segmented options={['provider', 'local', 'device']} labels={MODEL_MODES} value={mode}
+      disabledOptions={available ? [] : ['device']} onChange={next => onChange({ ...settings, inference: { ...inference, mode: next } })} />
+    {available === false && <Text style={styles.settingsHelp}>On-device AI needs Apple Intelligence enabled on a supported iPhone with iOS 26 or later.</Text>}
+    {mode === 'device' ? <Text style={styles.settingsHelp}>Text uses the Apple system language model. Choose a separate model for photos. Language support varies by device.</Text> :
+      <>
+        {local && <Text style={styles.settingsHelp}>Choose an installed chat model such as Qwen3 on your own server. Check whether the server forwards requests.</Text>}
+        <AIConnection key={mode} scope={mode} theme={theme} value={value} onChange={update}>
+          <Field label="Endpoint" value={value.endpoint} onChangeText={endpoint => update({ endpoint })}
+            placeholder={local ? 'http://192.168.1.2:11434/v1' : 'https://api.openai.com/v1'} />
+          {local && !isLocalProviderEndpoint(value.endpoint) &&
+            <Text accessibilityRole="alert" style={styles.settingsHelp}>Enter a loopback or private network address.</Text>}
+          <Field label={local ? 'API key (optional)' : 'API key'} value={value.apiKey} onChangeText={apiKey => update({ apiKey })}
+            secureTextEntry placeholder={local ? "Optional" : "sk-..."} />
+          <Field label="Model" value={value.modelName} onChangeText={modelName => update({ modelName })} placeholder="Model ID" />
+          {local && /(?:^|[-:])cloud$/i.test(value.modelName.trim()) &&
+            <Text accessibilityRole="alert" style={styles.settingsHelp}>Choose an installed model, or use Remote.</Text>}
+          {value.endpoint === DEEPSEEK_ENDPOINT && <ChoiceRow options={['deepseek-flash','deepseek-v4-pro']} value={value.modelName}
+            labels={{ 'deepseek-flash': 'Flash', 'deepseek-v4-pro': 'V4 Pro' }} onChange={modelName => update({ modelName })} />}
+        </AIConnection>
+      </>}
+    <Field label="DeepSeek Web Search" value={inference.searchKey} secureTextEntry
+      placeholder={direct ? 'Uses your DeepSeek API key' : 'Optional DeepSeek API key'}
+      onChangeText={searchKey => onChange({ ...settings, inference: { ...inference, searchKey } })} />
+    <Text style={styles.settingsHelp}>{SERVICE_DISCLOSURE}</Text>
+  </View>;
+}
+
 function TranslationConnectionFields({ settings, onChange }: { settings: AISettings; onChange: (settings: AISettings) => void }) {
   const { styles, theme } = useAppTheme();
   const [advanced, setAdvanced] = useState(false);
@@ -7376,10 +7298,11 @@ function TranslationConnectionFields({ settings, onChange }: { settings: AISetti
   const update = (patch: Partial<typeof connection>) => onChange(updateTranslationConnection(settings, { ...connection, ...patch }));
   return <>
     <AIConnection purpose="translation" theme={theme} value={connection} onChange={(value) => onChange(updateTranslationConnection(settings, value))}>
-      <Field label="Endpoint" value={connection.endpoint} onChangeText={(endpoint) => update({ endpoint })} placeholder="https://api.example.com/v1" />
+      <Field label="Endpoint" value={connection.endpoint} onChangeText={(endpoint) => update({ endpoint, apiKey: '' })} placeholder="https://api.example.com/v1" />
       <Field label="API key" value={connection.apiKey} onChangeText={(apiKey) => update({ apiKey })} secureTextEntry placeholder="Provider API key" />
       <Field label="Model" value={connection.modelName} onChangeText={(modelName) => update({ modelName })} placeholder="Model ID" />
     </AIConnection>
+    <Text style={styles.settingsHelp}>Use Hy-MT3 or TranslateGemma with a compatible server. Select its exact model ID for specialized translation prompts.</Text>
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: advanced }} onPress={() => setAdvanced(!advanced)} style={styles.ocrSettingsLink}>
       <Text style={styles.ocrSettingsLinkText}>{advanced ? 'Fewer options' : 'More options'}</Text>
     </Pressable>
@@ -7409,7 +7332,7 @@ function OCRFields({ settings, onChange }: { settings: AISettings; onChange: (se
       <Field label={mode === 'qwen' ? 'Alibaba Model Studio API key' : 'OCR API key'} value={ocr.apiKey} onChangeText={(apiKey) => update({ apiKey })} secureTextEntry placeholder={mode === 'qwen' ? 'DashScope API key' : 'Optional for local servers'} />
       {mode === 'qwen' && <Pressable accessibilityRole="button" accessibilityState={{ expanded: advanced }} onPress={() => setAdvanced(!advanced)} style={styles.ocrSettingsLink}><Text style={styles.ocrSettingsLinkText}>{advanced ? 'Fewer options' : 'More options'}</Text></Pressable>}
       {(mode === 'custom' || advanced) && <>
-      <Field label={mode === 'qwen' ? 'Alibaba OCR endpoint' : 'Custom OCR endpoint'} value={ocr.endpoint} onChangeText={(endpoint) => update({ endpoint })} placeholder={mode === 'qwen' ? DASHSCOPE_OCR_INTL_ENDPOINT : 'https://api.example.com/v1'} />
+      <Field label={mode === 'qwen' ? 'Alibaba OCR endpoint' : 'Custom OCR endpoint'} value={ocr.endpoint} onChangeText={(endpoint) => update({ endpoint, apiKey: '' })} placeholder={mode === 'qwen' ? DASHSCOPE_OCR_INTL_ENDPOINT : 'https://api.example.com/v1'} />
       <Field label="OCR model" value={ocr.modelName || ''} onChangeText={(modelName) => update({ modelName })} placeholder={mode === 'qwen' ? 'qwen3.5-ocr' : 'Vision model ID'} />
       </>}
     </>}
@@ -7422,12 +7345,14 @@ function Field({
   onChangeText,
   placeholder,
   secureTextEntry = false,
+  editable = true,
 }: {
   label: string;
   value: string;
   onChangeText: (value: string) => void;
   placeholder?: string;
   secureTextEntry?: boolean;
+  editable?: boolean;
 }) {
   const { styles, theme } = useAppTheme();
   const [secureTextVisible, setSecureTextVisible] = useState(false);
@@ -7451,6 +7376,7 @@ function Field({
           <TextInput
             accessibilityLabel={label}
             value={value}
+            editable={editable}
             onChangeText={onChangeText}
             placeholder={placeholder}
             placeholderTextColor={theme.placeholder}
@@ -7475,6 +7401,7 @@ function Field({
         <TextInput ref={inputRef}
           accessibilityLabel={label}
           value={value}
+          editable={editable}
           onChangeText={onChangeText}
           placeholder={placeholder}
           placeholderTextColor={theme.placeholder}
@@ -7490,23 +7417,49 @@ function Field({
   );
 }
 
+function SpeechConnection({ value, patch }: {
+  value: AISettings['speechRecognition'];
+  patch(change: Partial<AISettings['speechRecognition']>): void;
+}) {
+  const { styles } = useAppTheme();
+  return <>
+    <Field label="Endpoint" value={value.endpoint || ''} onChangeText={endpoint => patch({ endpoint, apiKey: '' })} placeholder="https://api.example.com/v1" />
+    <Text style={styles.settingsHelp}>Use an audio/transcriptions server. For local speech, use the computer’s LAN address.</Text>
+    <Field label="Model" value={value.modelName || ''} onChangeText={modelName => patch({ modelName })} placeholder="Transcription model" />
+    <ChoiceRow options={ASR_SERVER_MODELS.map(m => m.id)} value={value.modelName || ''}
+      labels={Object.fromEntries(ASR_SERVER_MODELS.map(m => [m.id, m.label]))} onChange={modelName => patch({ modelName })} />
+    <Field label="API key" value={value.apiKey || ''} onChangeText={apiKey => patch({ apiKey })} secureTextEntry placeholder="Optional for local servers" />
+  </>;
+}
+
 function ChoiceRow<T extends string>({
   options,
   value,
   labels,
   disabledOptions = [],
+  segmented = false,
   onChange,
 }: {
   options: readonly T[];
   value: T;
   labels?: Record<string, string>;
   disabledOptions?: readonly T[];
+  segmented?: boolean;
   onChange: (value: T) => void;
 }) {
   const { styles } = useAppTheme();
+  const { fontScale, width } = useWindowDimensions();
   const disabledSet = new Set(disabledOptions);
+  const compact = fontScale <= 1.25 && width >= 360;
+  if (segmented && compact && SystemSegments) return <SystemSegments style={{ height: 44 }}
+    labels={options.map(option => labels?.[option] || option)} selection={options.indexOf(value)}
+    disabled={disabledOptions.map(option => options.indexOf(option))}
+    onSelect={({ nativeEvent: { index } }) => {
+      const option = options[index];
+      if (option && option !== value && !disabledSet.has(option)) { Keyboard.dismiss(); selectionFeedback(); onChange(option); }
+    }} />;
   return (
-    <View style={styles.choiceRow}>
+    <View style={[styles.choiceRow, segmented && !compact && { flexDirection: 'column' }]}>
       {options.map((option) => {
         const active = option === value;
         const disabled = disabledSet.has(option);
@@ -7556,8 +7509,8 @@ function SettingToggle({
         value={value}
         disabled={disabled}
         onValueChange={onValueChange}
-        trackColor={{ false: theme.switchTrackOff, true: theme.switchTrackOn }}
-        thumbColor={value ? theme.accent : theme.switchThumbOff}
+        trackColor={{ false: Platform.OS === 'ios' ? undefined : theme.switchTrackOff, true: theme.accent }}
+        thumbColor={Platform.OS === 'ios' ? undefined : theme.switchThumbOff}
       />
     </View>
   );
@@ -7572,6 +7525,15 @@ function createStyles(theme: AppTheme) {
   headerSettingsMaterial: { width: 44, height: 44, borderRadius: 22 },
   nativeModeControl: { height: 44, marginBottom: 8 },
   nativeCategoryControl: { height: 44, marginBottom: 10 },
+  tabletModes: { maxWidth: 420, width: '100%', alignSelf: 'center', marginVertical: 12 },
+  translationColumns: { flexDirection: 'row', alignItems: 'stretch', gap: 20 },
+  translationColumn: {
+    flex: 1, minWidth: 0, borderRadius: 24, borderCurve: 'continuous', overflow: 'hidden',
+    backgroundColor: theme.panel, borderTopWidth: 0,
+  },
+  tabletPanel: { padding: 20, flexGrow: 1 },
+  tabletInput: { minHeight: 280, maxHeight: 440, fontSize: 24, lineHeight: 34 },
+  tabletToolbar: { marginHorizontal: 12, paddingBottom: 10 },
   translationSheet: { borderRadius: 24, borderCurve: 'continuous', backgroundColor: theme.panel, borderWidth: StyleSheet.hairlineWidth, borderColor: theme.border },
   inputDock: { marginTop: 14, borderRadius: 24 },
   nativeSheetContent: { flex: 1, minHeight: 0, maxHeight: '100%', borderRadius: 0, paddingTop: 4, paddingHorizontal: 16, backgroundColor: theme.field, paddingBottom: 0 },
@@ -8131,6 +8093,7 @@ function createStyles(theme: AppTheme) {
   },
   setupSheetExpanded: { height: '88%' },
   setupHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 18 },
+  setupNativeTitle: { color: theme.text, fontSize: 17, fontWeight: '600', textAlign: 'center' },
   setupTitle: { color: theme.text, fontSize: 23, fontWeight: '700', letterSpacing: -0.65, flexShrink: 1 },
   setupChoiceScroll: { flexGrow: 0, flexShrink: 1 },
   setupFormScroll: { flex: 1 },
@@ -8138,9 +8101,8 @@ function createStyles(theme: AppTheme) {
   setupForm: { gap: 16 },
   setupLaterButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 14 },
   setupChoiceIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  setupChoiceIconPrimary: { borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.12)' },
-  setupChoicePrimary: { backgroundColor: theme.accent, borderColor: 'transparent' },
-  setupChoiceTitlePrimary: { color: theme.inverseText },
+  setupChoiceGroup: { borderRadius: 18, backgroundColor: theme.panel, overflow: 'hidden' },
+  setupChoiceNext: { borderTopColor: theme.border, borderTopWidth: StyleSheet.hairlineWidth },
   setupFooter: { paddingTop: 4, paddingHorizontal: 2 },
   setupSyncInfo: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
   setupFootnote: { fontSize: 13, color: theme.mutedText },
@@ -8183,9 +8145,9 @@ function createStyles(theme: AppTheme) {
   languageRowName: {
     color: theme.text, fontSize: 17, fontWeight: '400',
   },
-  settingsCategoryBar: { flexDirection: 'row', alignItems: 'stretch', gap: 4 },
+  settingsCategoryBar: { flexDirection: 'row', alignItems: 'stretch', flexGrow: 1 },
   settingsCategoryTab: {
-    minHeight: 48, paddingHorizontal: 14, paddingVertical: 12,
+    minWidth: 44, flexGrow: 1, minHeight: 48, paddingHorizontal: 6, paddingVertical: 12,
     alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2,
     borderBottomColor: 'transparent',
   },
@@ -8199,16 +8161,14 @@ function createStyles(theme: AppTheme) {
     paddingBottom: 14,
   },
   setupChoice: {
-    minHeight: 68,
+    minHeight: 58,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    borderRadius: 18,
+    gap: 10,
     backgroundColor: theme.panel,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.border,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    marginLeft: 12,
+    paddingRight: 14,
+    paddingVertical: 9,
   },
   setupChoiceTextWrap: {
     flex: 1,
@@ -8216,8 +8176,8 @@ function createStyles(theme: AppTheme) {
   },
   setupChoiceTitle: {
     color: theme.text,
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 17,
+    fontWeight: '400',
   },
   wizardStepRow: {
     flexDirection: 'row',
@@ -8381,6 +8341,7 @@ function createStyles(theme: AppTheme) {
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
+  importModel: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, gap: 3 },
   modelPackRow: {
     minHeight: 58,
     flexDirection: 'row',
@@ -8461,6 +8422,7 @@ function createStyles(theme: AppTheme) {
   // iOS Switch supplies alignSelf: 'flex-start', overriding the row's centering.
   // Keep its intrinsic system size and center it even when the label wraps.
   toggleSwitch: { alignSelf: 'center', flexShrink: 0 },
+  travelCloudAction: { minHeight: 44, justifyContent: 'center' },
   configActionGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

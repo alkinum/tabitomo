@@ -1,5 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
+import { nativeModelFileDigest } from '@tabitomo/native-local-models';
+import fixedModels from './offlineModels.json';
 import {
   assertModelPackFileIntegrity,
   assertSafeModelPackFileName,
@@ -17,7 +19,8 @@ import {
 const MODEL_PACKS_WEB_ROOT = 'web-local-storage://tabitomo/model-packs';
 const MODEL_PACKS_TMP_DIR = 'tabitomo-model-pack-downloads';
 
-export const TABITOMO_MODEL_ASSET_ORIGIN = 'https://assets.tabitomo.alkinum.io';
+const MODEL_ASSET_ORIGIN = 'https://huggingface.co';
+const catalog = normalizeModelPackManifest(fixedModels);
 
 export type OfflineModelId =
   | 'whisper-base'
@@ -30,12 +33,7 @@ export interface OfflineModelDefinition {
   label: string;
   feature: 'asr' | 'ocr';
   description: string;
-  manifestUrl: string;
 }
-
-const modelManifestUrl = (feature: 'asr' | 'ocr', id: OfflineModelId): string => (
-  `${TABITOMO_MODEL_ASSET_ORIGIN}/models/${feature}/${id}/manifest.json`
-);
 
 export const OFFLINE_MODEL_DEFINITIONS: readonly OfflineModelDefinition[] = [
   {
@@ -44,7 +42,6 @@ export const OFFLINE_MODEL_DEFINITIONS: readonly OfflineModelDefinition[] = [
     label: 'Whisper Base',
     feature: 'asr',
     description: 'About 153 MB · Broad multilingual coverage; a starting point for travel.',
-    manifestUrl: modelManifestUrl('asr', 'whisper-base'),
   },
   {
     id: 'sensevoice-small',
@@ -52,7 +49,6 @@ export const OFFLINE_MODEL_DEFINITIONS: readonly OfflineModelDefinition[] = [
     label: 'SenseVoice Small',
     feature: 'asr',
     description: 'About 228 MB · Chinese, Cantonese, English, Japanese and Korean.',
-    manifestUrl: modelManifestUrl('asr', 'sensevoice-small'),
   },
   {
     id: 'ppocr-v6-small',
@@ -60,7 +56,6 @@ export const OFFLINE_MODEL_DEFINITIONS: readonly OfflineModelDefinition[] = [
     label: 'PP-OCR v6 Small',
     feature: 'ocr',
     description: 'About 30 MB · Text and positions on device; Apple Vision fallback on iOS.',
-    manifestUrl: modelManifestUrl('ocr', 'ppocr-v6-small'),
   },
 ] as const;
 
@@ -86,26 +81,44 @@ export interface InstallModelPackOptions {
 }
 
 export interface InstallOfflineModelOptions {
+  /** Provided by the native document picker. No user-controlled manifest or filenames. */
+  sourceUris?: string[];
   modelId: OfflineModelId;
   existingInstalled: readonly InstalledModelPack[];
   validateInstalledPack?: (pack: InstalledModelPack) => Promise<void>;
   onStatus?: (status: string) => void;
 }
 
+export function offlineFileNames(id: OfflineModelId) {
+  return selectModelPack(catalog, id).files.map(file => file.name);
+}
+
 export async function installOfflineModel({
-  modelId,
-  existingInstalled,
-  validateInstalledPack,
-  onStatus,
+  modelId, sourceUris, existingInstalled, validateInstalledPack, onStatus,
 }: InstallOfflineModelOptions): Promise<InstallModelPackResult> {
-  const model = getOfflineModelDefinition(modelId);
-  return installModelPackFromManifestUrl({
-    manifestUrl: model.manifestUrl,
-    existingInstalled,
-    packId: model.packId,
-    allowedAssetOrigin: TABITOMO_MODEL_ASSET_ORIGIN,
-    validateInstalledPack,
-    onStatus,
+  if (Platform.OS === 'web') throw new Error('Offline model installation needs the native app.');
+  const pack = selectModelPack(catalog, modelId);
+  const manifest = { schemaVersion: catalog.schemaVersion, packs: [pack] };
+  // Some upstream models share the same source filename. Match by byte length,
+  // then require the bundled SHA-256 for every file before swapping directories.
+  const inputs = sourceUris?.map(uri => new File(uri));
+  if (inputs && (inputs.length !== pack.files.length || pack.files.some(expected =>
+    inputs.filter(file => file.size === expected.bytes).length !== 1))) {
+    throw new Error('Select all model files together: ' + offlineFileNames(modelId).join(', '));
+  }
+  return installPreparedModelPack({
+    manifest, manifestSha256: sha256Utf8Hex(JSON.stringify(manifest)), existingInstalled, packId: modelId,
+    allowedAssetOrigin: MODEL_ASSET_ORIGIN, validateInstalledPack, onStatus,
+    writeFileToTemp: async (file, tempFile) => {
+      if (inputs) {
+        onStatus?.('Importing ' + file.name + '…');
+        await inputs.find(input => input.size === file.bytes)!.copy(tempFile, { overwrite: true });
+      } else {
+        onStatus?.('Downloading ' + file.name + '…');
+        try { await File.downloadFileAsync(file.url, tempFile, { idempotent: true }); }
+        catch { throw new Error('Download failed. Retry or choose the matching files in Settings → Offline.'); }
+      }
+    },
   });
 }
 
@@ -126,7 +139,7 @@ interface InstallPreparedModelPackOptions {
   allowedAssetOrigin?: string;
   validateInstalledPack?: (pack: InstalledModelPack) => Promise<void>;
   onStatus?: (status: string) => void;
-  writeFileToTemp: (file: ModelPackFile, tempFile: File) => Promise<Uint8Array>;
+  writeFileToTemp: (file: ModelPackFile, tempFile: File) => Promise<void>;
 }
 
 export function getModelPackRootUri(): string {
@@ -293,8 +306,7 @@ export async function installModelPackFromManifestUrl({
     writeFileToTemp: async (file, tempFile) => {
       assertSafeModelPackFileName(file.name);
       onStatus?.(`Downloading ${file.name}...`);
-      const downloaded = await File.downloadFileAsync(file.url, tempFile, { idempotent: true });
-      return new Uint8Array(await downloaded.arrayBuffer());
+      await File.downloadFileAsync(file.url, tempFile, { idempotent: true });
     },
   });
 }
@@ -326,7 +338,6 @@ export async function installModelPackFromBytes({
       }
       onStatus?.(`Writing ${file.name}...`);
       tempFile.write(bytes);
-      return bytes;
     },
   });
 }
@@ -383,10 +394,13 @@ async function installPreparedModelPack({
     for (const file of pack.files) {
       assertSafeModelPackFileName(file.name);
       const tempFile = new File(tempDirectory, file.name);
-      const bytes = await writeFileToTemp(file, tempFile);
+      await writeFileToTemp(file, tempFile);
 
       onStatus?.(`Verifying ${file.name}...`);
-      assertModelPackFileIntegrity(file, bytes);
+      if (tempFile.size !== file.bytes) throw new Error(file.name + ' has the wrong size. Try a fresh copy.');
+      const digest = await nativeModelFileDigest(tempFile.uri);
+      if (digest === undefined) assertModelPackFileIntegrity(file, await tempFile.bytes());
+      else if (digest !== file.sha256.toLowerCase()) throw new Error('Model pack file "' + file.name + '" failed checksum verification.');
     }
 
     onStatus?.('Preparing verified model pack...');

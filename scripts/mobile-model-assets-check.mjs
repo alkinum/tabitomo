@@ -1,4 +1,11 @@
-const ASSET_ORIGIN = 'https://assets.tabitomo.alkinum.io';
+import { readFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createHash } from 'node:crypto';
+
+const ASSET_ORIGIN = 'https://huggingface.co';
+const manifest = JSON.parse(await readFile(new URL('../apps/mobile/src/offlineModels.json', import.meta.url), 'utf8'));
+const offline = process.argv.includes('--offline');
 const MODELS = [
   {
     id: 'whisper-base',
@@ -28,16 +35,11 @@ const assert = (condition, message) => {
 };
 
 for (const expected of MODELS) {
-  const manifestUrl = `${ASSET_ORIGIN}/models/${expected.feature}/${expected.id}/manifest.json`;
-  const response = await fetch(manifestUrl, { cache: 'no-store' });
-  assert(response.ok, `${expected.id} manifest is reachable`);
-  if (!response.ok) continue;
-
-  const manifest = await response.json();
-  assert(manifest.schemaVersion === 1, `${expected.id} manifest schema is supported`);
-  assert(Array.isArray(manifest.packs) && manifest.packs.length === 1, `${expected.id} manifest contains one fixed model`);
-  const pack = manifest.packs?.[0];
+  assert(manifest.schemaVersion === 1 && manifest.packs?.length === MODELS.length, 'The bundled catalog is complete');
+  const pack = manifest.packs?.find(entry => entry.id === expected.id);
+  assert(pack, expected.id + ' is in the app catalog');
   if (!pack) continue;
+  const archived = JSON.parse(await readFile(new URL('../output/model-manifests/' + expected.id + '.json', import.meta.url), 'utf8')).packs[0];
   assert(pack.id === expected.id, `${expected.id} manifest ID matches the fixed app model`);
   assert(pack.feature === expected.feature, `${expected.id} feature matches`);
   assert(pack.runtime === expected.runtime, `${expected.id} runtime matches`);
@@ -53,13 +55,24 @@ for (const expected of MODELS) {
     assert(typeof file.name === 'string' && !/[\\/]|\.\./.test(file.name), `${expected.id}/${file.name} has a safe flat file name`);
     assert(typeof file.sha256 === 'string' && /^[a-f0-9]{64}$/.test(file.sha256), `${expected.id}/${file.name} has SHA-256 metadata`);
     assert(Number.isSafeInteger(file.bytes) && file.bytes > 0, `${expected.id}/${file.name} has byte metadata`);
-    assert(typeof file.url === 'string' && file.url.startsWith(`${ASSET_ORIGIN}/models/`), `${expected.id}/${file.name} uses the fixed asset origin`);
+    assert(typeof file.url === 'string' && file.url.startsWith(ASSET_ORIGIN + '/') && /\/resolve\/[a-f0-9]{40}\//.test(file.url), `${expected.id}/${file.name} uses the fixed asset origin`);
     totalBytes += file.bytes || 0;
 
-    const head = await fetch(file.url, { method: 'HEAD', cache: 'no-store' });
-    assert(head.ok, `${expected.id}/${file.name} is reachable`);
-    const contentLength = Number(head.headers.get('content-length'));
-    assert(contentLength === file.bytes, `${expected.id}/${file.name} content length matches manifest`);
+    const previous = archived.files.find(candidate => candidate.name === file.name);
+    assert(previous?.sha256 === file.sha256 && previous.bytes === file.bytes, file.name + ' matches the archived runtime');
+    if (offline) continue;
+    if (!file.url.startsWith(ASSET_ORIGIN + '/')) continue;
+    console.log('Verifying pinned file ' + file.name);
+    const download = spawn('curl', ['--disable', '--fail', '--silent', '--show-error', '--location',
+      '--proto', '=https', '--proto-redir', '=https', '--max-time', '240', file.url],
+    { stdio: ['ignore', 'pipe', 'inherit'] });
+    const result = once(download, 'close');
+    const hash = createHash('sha256');
+    let bytes = 0;
+    for await (const chunk of download.stdout) { hash.update(chunk); bytes += chunk.length; }
+    const [code] = await result;
+    assert(code === 0, file.name + ' is reachable');
+    assert(bytes === file.bytes && hash.digest('hex') === file.sha256, file.name + ' downloaded bytes match the catalog');
   }
   assert(totalBytes === pack.bytes, `${expected.id} total bytes match its files`);
 }

@@ -1,1 +1,1 @@
-First release of tabitomo for iOS: text, speech and photo input; translation, explanations and language Q&A; configurable AI connections; local recognition options; encrypted configuration transfer and private iCloud settings sync.
+Plan a trip manually or with a guide, check transport options between stops, practice local conversations and choose where to run your text model. Browse past trips by month, keep notes on places you visited and optionally sync trips and footprints with iCloud. Translation, speech and photo tools remain available.

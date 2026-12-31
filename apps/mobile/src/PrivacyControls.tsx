@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import licenses from './licenses.json';
 import { Alert, Linking, Platform, Pressable, Text, View, useColorScheme } from 'react-native';
-import { darkTheme, lightTheme, PRIVACY_SECTIONS, PRIVACY_UPDATED, PRIVACY_POLICY_URL, SUPPORT_URL, revokeSharingConsent } from '@tabitomo/core';
+import { darkTheme, lightTheme, PRIVACY_SECTIONS, PRIVACY_UPDATED, SUPPORT_URL } from '@tabitomo/core';
+import { mobileTravel } from './travel/platform';
+import { mobileTravelSync } from './travel/cloud';
 import { deleteSavedCloudSettings, deleteSavedLocalSettings } from './storage';
 
 export function PrivacyControls({ compact = false, leading, disabled = false, onSettingsDeleted, onCloudDeleted, onBusyChange }: { compact?: boolean; leading?: ReactNode; disabled?: boolean; onSettingsDeleted?: () => void; onCloudDeleted?: () => void; onBusyChange?: (busy: boolean) => void }) {
@@ -18,13 +20,25 @@ export function PrivacyControls({ compact = false, leading, disabled = false, on
     try { await task(); setStatus(message); } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not complete this action. Please retry.'); }
     finally { setBusy(false); onBusyChange?.(false); }
   };
-  const confirmDelete = (cloud: boolean) => {
-    const message = cloud ? 'Delete the settings and API keys stored in your private iCloud database? Sync will be turned off. Other devices keep their local settings and pause sync when they reconnect. Turning sync on again can upload the local copy.' : 'Delete the saved settings and API keys from this device? iCloud sync will be turned off. Use Delete iCloud copy separately to remove the cloud copy.';
+  const deleteTrips = () => {
+    const question = 'Delete all trips, footprints and saved conversations on this device?' + (Platform.OS === 'ios'
+      ? ' Travel sync will turn off here. The iCloud travel copy and other devices will be unchanged.' : '');
     const perform = () => void run(async () => {
-      revokeSharingConsent();
+      if (Platform.OS === 'ios' && !await mobileTravelSync.setEnabled(false)) throw new Error(mobileTravelSync.snapshot().detail);
+      await mobileTravel.load();
+      mobileTravel.clearAll();
+      await mobileTravel.flush();
+      if (mobileTravel.snapshot().storageError) throw new Error('Could not delete travel data. Try again.');
+    }, 'Trips, footprints and saved conversations deleted.');
+    if (Platform.OS === 'web') { if (globalThis.confirm(question)) perform(); }
+    else Alert.alert('Delete travel data?', question, [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: perform }]);
+  };
+  const confirmDelete = (cloud: boolean) => {
+    const message = cloud ? 'Delete the settings and API keys stored in your private iCloud database? Sync will be turned off. Other devices keep their local settings and pause sync when they reconnect. Turning sync on again can upload the local copy.' : 'Delete the saved settings and API keys from this device? iCloud settings sync will be turned off. Use Delete iCloud settings separately to remove the cloud copy.';
+    const perform = () => void run(async () => {
       if (cloud) { try { await deleteSavedCloudSettings(); } finally { onCloudDeleted?.(); } }
       else { await deleteSavedLocalSettings(); onSettingsDeleted?.(); }
-    }, cloud ? 'iCloud copy deleted. Sync is off.' : 'Saved settings deleted.');
+    }, cloud ? 'iCloud settings deleted. Settings sync is off.' : 'Saved settings deleted.');
     if (Platform.OS === 'web') { if (globalThis.confirm(message)) perform(); }
     else Alert.alert('Delete saved data?', message, [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: perform }]);
   };
@@ -40,15 +54,14 @@ export function PrivacyControls({ compact = false, leading, disabled = false, on
     {expanded && <View style={{ gap: 12 }}>
       <Text style={{ color: theme.mutedText }}>Updated {PRIVACY_UPDATED}</Text>
       {PRIVACY_SECTIONS.map((section) => <View key={section.title} style={{ gap: 4 }}><Text style={{ color: theme.text, fontWeight: '700' }}>{section.title}</Text><Text style={{ color: theme.text, lineHeight: 21 }}>{section.body}</Text></View>)}
-      {button('Privacy policy website', () => { void run(() => Linking.openURL(PRIVACY_POLICY_URL), ''); })}
     </View>}
     {!compact && <>
       {button(showLicenses ? 'Close open-source licenses' : 'Open-source licenses', () => setShowLicenses(!showLicenses))}
       {showLicenses && licenses.map((license, index) => <View key={index}>{button(license.title, () => setSelectedLicense(selectedLicense === index ? null : index))}{selectedLicense === index && <Text selectable style={{ color: theme.text, lineHeight: 20 }}>{license.text}</Text>}</View>)}
       {button('Support', () => { void run(() => Linking.openURL(SUPPORT_URL), ''); })}
-      {button('Reset sharing permissions', () => { revokeSharingConsent(); setStatus('Sharing permission revoked. The next request will ask again.'); })}
+      {button('Delete travel data', deleteTrips)}
       {button('Delete saved settings', () => confirmDelete(false))}
-      {Platform.OS === 'ios' && button('Delete iCloud copy', () => confirmDelete(true))}
+      {Platform.OS === 'ios' && button('Delete iCloud settings', () => confirmDelete(true))}
     </>}
     {!!status && <Text accessibilityRole="alert" style={{ color: theme.mutedText, lineHeight: 20 }}>{status}</Text>}
   </View>;

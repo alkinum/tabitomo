@@ -2,7 +2,7 @@
 
 Container: `iCloud.com.backrunner.tabitomo`; team: `PB8H83VL3Z`; app: `com.alkinum.tabitomo`.
 
-`development.ckdb` is the canonical schema exported after its initial Development import on 2026-09-24. Production has not been deployed. `TabitomoSettings` has only two application fields: `payload ENCRYPTED STRING` and `updatedAt DOUBLE`. Settings use the private database and default zone; payload has no indexes. Never replace the encrypted field with a plain String.
+`development.ckdb` matches the Development export after adding the travel record on 2027-01-01 (Singapore time). The live comparison at that point showed Production had not been deployed. `TabitomoSettings` has only two application fields: `payload ENCRYPTED STRING` and `updatedAt DOUBLE`. Settings use the private database and default zone; payload has no indexes. Never replace the encrypted field with a plain String.
 
 The stable record ID for the corrected protocol is **`settings-v2`**. Uploaded prerelease build 1 used `settings-v1` and an unconditional whole-settings writer. Both environments had no `TabitomoSettings` type before this change, so there is no production record to migrate. Isolating the record IDs prevents build 1 from overwriting corrected clients. Retire build 1 from TestFlight before enabling Production for the replacement build; it is not a supported synchronization client.
 
@@ -10,7 +10,19 @@ The encrypted JSON envelope remains version 2. Settings contain per-section time
 
 Each save first merges local and cloud settings, then writes conditionally using the server's record change tag. A conflict causes a fresh read and merge, up to five attempts. No additional application schema fields are needed for change tags. Local writes are independent of pending network requests. Uploads/deletions serialize, and disabling sync invalidates stale completions. A device-only opaque account binding and per-operation expected identity prevent a detected iCloud account switch from silently uploading the previous account's settings. Both the coordinator and native bridge check identity across network boundaries, including deletion. Explicit enable consent is pinned to the account present at that action; enabling while signed out never pre-authorizes a different account that appears later. This does not replace signed-device account-switch acceptance.
 
-Read-only checks:
+## Travel history
+
+The app keeps bundle ID `com.alkinum.tabitomo` and its existing iCloud container. Travel sync starts off independently of settings sync. The switch and opaque account binding live only in this device’s Keychain. The [travel coordinator](../../packages/tabitomo-core/src/travel/sync.ts) reads and writes the fixed private record `journeys-v1` of type `TabitomoJournal` in the default zone.
+
+- `contents ASSET` contains the versioned trips, stop visits, independent footprints and revision information. `updatedAt DOUBLE` records the write time. Both fields are unindexed. Only the creator can read and write records. See Apple’s [record limits](https://developer.apple.com/documentation/cloudkit/ckrecord), [asset staging](https://developer.apple.com/documentation/cloudkit/ckasset) and [CloudKit encryption](https://developer.apple.com/documentation/cloudkit/encrypting-user-data).
+- The app limits each asset to 32 MiB. The bridge stages uploads in a file with complete data protection and removes the file when the operation finishes. The next app process clears any staging files left behind by an interrupted upload. It reads downloaded assets in the fetch callback. A missing or invalid asset, an unrecognized document or a local write failure stops sync. Local edits remain available.
+- The [document codec](../../packages/tabitomo-core/src/travel/cloud.ts) excludes the selected day, saved dialogues, settings, location samples and unsaved drafts. Saved place coordinates, addresses, notes and actual visit times are included. A stop visit is derived from that stop and has no second copy.
+- An enabled device syncs on startup, return to the foreground, after edits and on **Sync travel now**. While active it checks the version every two minutes. When the local revision and server tag match the last completed sync it skips the asset download. The app defers incoming changes while a form or map picker is open. A stale server change tag triggers a fresh read and merge with up to five attempts. A newer local edit during a request also forces another merge. An account change suspends sync until explicit re-enablement.
+- Temporary connectivity errors retry while the app is active. The app distinguishes account, permission, iCloud quota, staging and damaged record errors. If Keychain cannot store the off switch, sync pauses immediately. Use **Retry turning off sync** before closing the app to prevent resuming with the previous preference.
+- [Revision tracking](../../packages/tabitomo-core/src/travel/versions.ts) separates trip details from day layout and stop details from check-ins. Concurrent changes to the same group resolve by the most recent device timestamp, with a stable tie-breaker. Clock skew can affect this ordering. Independent additions survive. Exceeding the daily stop limit pauses the merge until the traveler moves or removes a stop.
+- Individual deletions retain opaque IDs to prevent resurrection. **Delete travel data** disables this device’s travel sync and clears its journal. **Delete iCloud travel copy** replaces only the travel asset with an empty marker and a new generation. Other devices retain local copies and pause, even if they first reconnect after recreation. Re-enabling can merge the local copy back into iCloud. Settings have a separate switch and deletion action.
+
+## Read-only checks
 
 ```sh
 rtk pnpm test:mobile:cloudkit-schema

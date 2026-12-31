@@ -26,7 +26,8 @@ const rejectAllPending = (error: Error) => {
   pendingRequests.clear();
 };
 
-const resetWorker = (error: Error) => {
+const resetWorker = (source: Worker, error: Error) => {
+  if (source !== worker) return;
   if (worker) {
     worker.terminate();
     worker = null;
@@ -37,7 +38,7 @@ const resetWorker = (error: Error) => {
 const getWorker = (): Worker => {
   if (worker) return worker;
 
-  worker = new Worker(new URL('./localPpocrWorker.ts', import.meta.url), {
+  const source = worker = new Worker(new URL('./localPpocrWorker.ts', import.meta.url), {
     type: 'module',
   });
 
@@ -57,54 +58,61 @@ const getWorker = (): Worker => {
   };
 
   worker.onerror = (event) => {
-    resetWorker(new Error(event.message || 'Local PP-OCR worker failed'));
+    resetWorker(source, new Error(event.message || 'Local PP-OCR worker failed'));
   };
 
   worker.onmessageerror = () => {
-    resetWorker(new Error('Local PP-OCR worker message failed'));
+    resetWorker(source, new Error('Local PP-OCR worker message failed'));
   };
 
   return worker;
 };
 
-const imageBase64ToImageData = (imageBase64: string): Promise<ImageData> => (
-  new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = img.naturalWidth || img.width;
-      canvas.height = img.naturalHeight || img.height;
+async function imageDataFromUrl(url: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  signal?.throwIfAborted();
+  if (!img.naturalWidth || !img.naturalHeight) throw new Error('Unable to open this photo.');
+  // Downscale large camera originals before allocating a full RGBA bitmap.
+  // The overlay also skips these large photos and retains the text result.
+  const scale = Math.min(1, Math.sqrt(16_777_216 / (img.naturalWidth * img.naturalHeight)));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.floor(img.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.floor(img.naturalHeight * scale));
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Failed to create image canvas');
+  context.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return context.getImageData(0, 0, canvas.width, canvas.height);
+}
 
-      const context = canvas.getContext('2d');
-      if (!context) {
-        reject(new Error('Failed to create image canvas'));
-        return;
-      }
-
-      context.drawImage(img, 0, 0);
-      resolve(context.getImageData(0, 0, canvas.width, canvas.height));
-    };
-    img.onerror = () => reject(new Error('Failed to decode image for local OCR'));
-    img.src = imageBase64;
-  })
-);
-
-export async function performLocalPpocr(imageBase64: string): Promise<OCRTextLocation[]> {
-  console.log('[Local PP-OCR] Queueing local OCR request');
-
+export async function performLocalPpocr(imageBase64: string, signal?: AbortSignal): Promise<OCRTextLocation[]> {
+  const imageData = await imageDataFromUrl(imageBase64, signal);
+  signal?.throwIfAborted();
+  const current = getWorker();
   const id = ++requestId;
-  const currentWorker = getWorker();
-  const imageData = await imageBase64ToImageData(imageBase64);
-
-  return new Promise((resolve, reject) => {
-    pendingRequests.set(id, { resolve, reject });
-
-    const message: LocalPpocrWorkerRequest = { id, imageData };
-    try {
-      currentWorker.postMessage(message);
-    } catch (error) {
-      pendingRequests.delete(id);
-      reject(error);
-    }
-  });
+  let timer = 0;
+  const cancel = (error: Error) => {
+    const pending = pendingRequests.get(id);
+    if (!pending) return;
+    pendingRequests.delete(id);
+    pending.reject(error);
+    // End downloads and inference as well as discarding the result. A late
+    // error from this worker cannot terminate a newer worker on retry.
+    if (!pendingRequests.size) resetWorker(current, error);
+  };
+  const abort = () => cancel(new DOMException('Cancelled', 'AbortError'));
+  try {
+    return await new Promise<OCRTextLocation[]>((resolve, reject) => {
+      signal?.addEventListener('abort', abort, { once: true });
+      timer = window.setTimeout(() => cancel(new Error('Local OCR timed out. Check the model download and try again.')), 120000);
+      const message: LocalPpocrWorkerRequest = { id, imageData };
+      current.postMessage(message, [imageData.data.buffer]);
+      pendingRequests.set(id, { resolve, reject });
+    });
+  } finally {
+    signal?.removeEventListener('abort', abort);
+    window.clearTimeout(timer);
+  }
 }

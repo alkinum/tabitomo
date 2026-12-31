@@ -1,24 +1,23 @@
-# App Privacy 填报工作表
+# App Privacy 核对表
 
-按 2026-09-23 实现准备。最终回答须与上线服务条款、CDN 日志配置及 Archive 隐私报告一致。API key 属于用户提供并关联服务商账号的凭据，不能因没有 tabitomo 账号而把所有数据归为“未关联”。
+本稿对应 2027-01-01 的旅行助手。发布前按实际出包内容、接入的服务商及其保留政策完成申报，参考 [Apple App Privacy Details](https://developer.apple.com/app-store/app-privacy-details/)。应用内说明由 [legal.ts](../../packages/tabitomo-core/src/legal.ts) 生成。系统权限、用户选择的网络服务和商店申报分别核查。
 
-| 数据 | 接收方 / 路径 | 建议申报 | 用途 / 关联 / 跟踪 |
-| --- | --- | --- | --- |
-| 输入文本、解释/问答内容、OCR/语音结果 | 用户配置的 AI 服务，可能经 OpenRouter 到模型厂商 | User Content → Other User Content | App Functionality / Linked to User / No tracking |
-| 图片 | 用户选定的 VLM、Jina、Qwen 或兼容 OCR 服务 | User Content → Photos or Videos | App Functionality / Linked to User / No tracking |
-| 录音 | 用户配置的 ASR 服务 | User Content → Audio Data | App Functionality / Linked to User / No tracking |
-| API key 对应的服务商账号身份 | 对应 API endpoint；私有 CloudKit 同步保存密钥 | Identifiers → User ID（认证凭据关联） | App Functionality / Linked to User / No tracking |
-| IP、请求元数据 | 服务商；模型下载 CDN/服务器 | 必须核实保留与用途；按 Diagnostics 或相关标识/位置的实际使用申报 | 目前无自建 analytics；不得据此假设 CDN 不保留日志 |
-| 用户主动报告的问题 | GitHub issue，属于公开外站 | 在政策中说明公开性；如果未来加入应用内支持收集，再审核 Customer Support 类别 | 不收集私密信息；要求先申请私密联系渠道 |
+| 数据 | 处理位置与触发方式 | 需要核实的事项 |
+| --- | --- | --- |
+| 行程、足迹和收藏 | 手动创建、到访与跳过状态、时间、地图标记和笔记写入本机，iOS 使用 Application Support 文件保护并排除备份 | 旅行数据不进入配置迁移或设置同步。向导可使用已选日程中的名称和到访状态。收藏会话留在本机。 |
+| iCloud 旅行同步 | iOS 独立开关，默认关闭。开启后，行程、足迹、时间、地址、已保存的精确坐标和笔记经 CloudKit 同步至私人数据库。删除单项会同步，保留随机标识防止恢复 | 核对用户内容、精确位置、目的地和账号关联的实际处理。分别验证删除本机旅行记录与删除 iCloud 旅行副本的行为。 |
+| 站点与位置 | 用户主动加载 Apple 地图、选点、搜地点、查路线或比较从当前位置出发的交通方式 | 可选的行程页前台提醒在本机定期取位置。不会自动打卡或记录轨迹。足迹支持单次定位，保存后才写入坐标。主动查耗时或搜地点可使用精确位置。核对 Apple 地图及其区域服务商的实际处理。 |
+| 向导和对话 | 所选模型接收问题、近期轮次、语言、场景、日期、站名、时间安排、已到访标记、地图候选名称及距离、检索片段 | 设备坐标在模型消息中只保留两位小数。不会主动带入实际到访和出发时间、私人备注、地址字段或完整坐标。用户输入本身可能包含个人数据。 |
+| 搜索 | 用户打开 Web Search 后，DeepSeek 接收问题及相关区域、日期、场景或站名 | 能获取地区名时优先使用地区名。必要时带入可见的近似坐标。检索需核实 Search History、Coarse Location 和服务商留存。 |
+| 文字、图片和录音 | 由实际选择的翻译、识图、视觉和语音服务处理。文本可能在输入时自动请求 | 核对 Other User Content、Photos or Videos、Audio Data。专用服务独立于通用模型。标准 Apple Speech 可能联网。 |
+| 密钥和身份 | iOS Keychain、默认启用的私有 CloudKit 加密字段及对应服务商请求 | 核实账号关联和密钥处理。关闭同步和删除云端副本是两个操作。 |
+| 下载与网络元数据 | 原生可选识别包下载源为固定上游文件，服务商和文件托管方可见请求和 IP 等信息 | 无项目自建模型托管。核对第三方实际日志保留方式和用途。 |
+| 反馈 | GitHub Issues 是公开渠道 | 不应公开密钥、行程、截图里的个人信息、录音或配置文件。 |
 
-**不选 Data Not Collected。** 自带 key、可取消、只在用户触发时发生，均不能自动豁免核心翻译功能的披露。Apple 定义“收集”为第三方能够访问且保留超过实时请求所需时间；当前无法保证所有任意自定义 endpoint 零保留，因此使用保守内容申报。不要承诺所有服务商不训练或零日志。
+目前无广告跟踪。iOS 隐私清单声明用户内容、照片、录音、账号标识、精确位置、近似位置和搜索历史。清单需要和最终归档及服务条款逐项核实。
 
-仅在设备处理且不离开设备的数据，不作为“收集”。Apple 自己提供的 Speech / CloudKit 服务依 Apple 文档，不由开发者重复申报 Apple 自身的收集；但仍必须在政策说明。云服务 API 请求携带账号凭据时，文本不能宣称匿名。
+**第三方 AI**。应用在配置处说明数据发送，使用服务时不逐次弹窗。[Apple 审核指南 5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/#data-use-and-sharing) 对个人数据交给第三方 AI 有明确披露和事先取得明确许可的要求。发布前应核实设置保存、导入配置、iCloud 恢复配置和首次使用各入口是否满足要求。不要将普通系统定位权限等同于第三方数据授权。
 
-App Tracking：No。代码没有广告标识符或跨应用广告跟踪；不申请 ATT。不得在引入统计、广告、崩溃或客服 SDK 后直接沿用这个答案。
+相机、麦克风、语音识别、照片选择器、局域网及仅使用期间的定位均为可选。没有后台定位、后台录音或通知需求。可以在系统设置中撤销权限。应用内提供删除本机旅行数据、删除 iCloud 旅行副本、删除本机配置、删除 iCloud 设置和移除本机模型等独立入口。
 
-权限：Camera、Microphone、Speech Recognition、Photos（系统选择器）、Local Network（仅用户配置 LAN）。无通讯录、健康、定位、通知、后台音频需求。手工输入和可选权限拒绝不应互相阻塞。
-
-Privacy Policy URL：`https://tabitomo.alkinum.io/privacy.html`。中文文案位于 `/privacy.zh-CN.html`。2026-09-23 覆盖部署后公网检查通过，均返回实际隐私正文；Cloudflare 将 `.html` 规范化为无扩展名的同一静态页面。桌面与手机浏览器均已验证可阅读。
-
-政策由 `packages/tabitomo-core/src/legal.ts` 提供英文单一源，原生与 Web 内嵌阅读一致；静态页面通过 `rtk pnpm store:prepare-pages` 生成。权限决定只保存在运行内存，不存入配置或 iCloud。网站访问标记只在浏览器本地使用，不传给分析服务器。
+原站点已下线。隐私政策和支持页是仓库内静态文件，当前没有已核验的公开地址。运行 `rtk pnpm store:prepare-pages` 可重新生成页面。

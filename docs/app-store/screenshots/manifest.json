@@ -1,53 +1,81 @@
 {
-  "preparedAt": "2026-09-23T18:36:08.982498+00:00",
+  "preparedAt": "2026-12-31T09:40:41.002933+00:00",
   "version": "0.1.0",
   "buildNumber": "1",
-  "runtime": "Native iOS 27 Release simulator; iPhone 17 Pro Max / iPad Pro 13-inch (M5)",
-  "content": "Handwritten, non-sensitive representative examples rendered by the actual native app. Simulator-only store scenes; no live provider inference or quality claim.",
-  "processing": "System status bar set to 9:41 / full battery before capture. Removed entirely opaque alpha channel; no resizing, compositing or content retouching.",
-  "status": "Visually reviewed submission candidates; recheck against the final release candidate and real provider behavior before uploading.",
+  "runtime": "Native iOS 27.2 Release simulator, iPhone 17 Pro Max and iPad Pro 13-inch (M5)",
+  "content": "Actual app UI with editable Kyoto sample, Apple MapKit, offline starter dialogue and a handwritten translation for a demonstration profile. No real trip, credential or provider inference in these screenshots.",
+  "processing": "Simulator status bar set to 9:41 and full battery. Removed opaque alpha channel only. Native pixel sizes retained.",
+  "status": "Development candidates. Recheck against the signed final build and real provider behavior before submission.",
   "screenshots": [
     {
-      "file": "iphone/01-translation.png",
+      "file": "iphone/01-day-trips.png",
       "width": 1320,
       "height": 2868,
-      "sha256": "aa3509cb30a26fa5bc07a208f9f01a8f2e932d04f9c0fcae6d52d9d5b777b33b",
-      "source": "tabitomo-ios-smoke-hNqmdq/artifacts/smoke-store-translation.png"
+      "sha256": "dbc1c139b2ed57af1ccac963d6d358acc53791b29042588aaaff68615831d9aa",
+      "source": "tabitomo-ios-smoke-BB2Hch/artifacts/smoke-travel-home.png"
     },
     {
-      "file": "iphone/02-explanation.png",
+      "file": "iphone/02-itinerary.png",
       "width": 1320,
       "height": 2868,
-      "sha256": "16e03cc20fe09712ccdcc8d4508d76ea1397a3486278626852c9b43eb9e640d3",
-      "source": "tabitomo-ios-smoke-hNqmdq/artifacts/smoke-store-explanation.png"
+      "sha256": "8cb93b1198bc94025dacdca9e3919025a486d2404f9b24a3d3c285fbd83b315b",
+      "source": "tabitomo-ios-smoke-BB2Hch/artifacts/smoke-travel-plan.png"
     },
     {
-      "file": "iphone/03-language-question.png",
+      "file": "iphone/03-map.png",
       "width": 1320,
       "height": 2868,
-      "sha256": "37b411d12354627f4418184f1aee21f0e2e7c7bda5745064dde0dea698d5e777",
-      "source": "tabitomo-ios-smoke-hNqmdq/artifacts/smoke-store-qa.png"
+      "sha256": "9dd7c62c9d15c5a827f685b19953ed6dde8c120ebd686cff3ea89dd8ac60b94a",
+      "source": "tabitomo-ios-smoke-BB2Hch/artifacts/smoke-travel-map.png"
     },
     {
-      "file": "ipad/01-translation.png",
-      "width": 2064,
-      "height": 2752,
-      "sha256": "505fb3fd22c057a4b6ba39ce25f6e235ff4fcceb647686b8699c4cfa2ae6527a",
-      "source": "tabitomo-ios-smoke-e83Gvk/artifacts/smoke-store-translation.png"
+      "file": "iphone/04-phrases.png",
+      "width": 1320,
+      "height": 2868,
+      "sha256": "c7b51e48444dcf205973b25e270e811ef330a333f04c11abc6e56b16509b3d58",
+      "source": "tabitomo-ios-smoke-BB2Hch/artifacts/smoke-travel-phrases.png"
     },
     {
-      "file": "ipad/02-explanation.png",
-      "width": 2064,
-      "height": 2752,
-      "sha256": "0e6b93c717b0fc73e3ace5a704c9d564bfac0ef7551fd9000b05e881ca6a3555",
-      "source": "tabitomo-ios-smoke-e83Gvk/artifacts/smoke-store-explanation.png"
+      "file": "iphone/05-translation.png",
+      "width": 1320,
+      "height": 2868,
+      "sha256": "17849cc1eba5a6836820d3c2d7010ded33135c746cf2e231a210edced1ecb41c",
+      "source": "tabitomo-ios-smoke-BB2Hch/artifacts/smoke-store-translation.png"
     },
     {
-      "file": "ipad/03-language-question.png",
+      "file": "ipad/01-day-trips.png",
       "width": 2064,
       "height": 2752,
-      "sha256": "a2e2075a1d6f211b98f788a43d1aa71eb7fac124d2fb1f3e5de5eeaffc61aee7",
-      "source": "tabitomo-ios-smoke-e83Gvk/artifacts/smoke-store-qa.png"
+      "sha256": "cc65c395ad18ffed751970851ef4c836eb7c68c1d6103e868549cf59adf8d9cb",
+      "source": "tabitomo-ios-smoke-63JCTL/artifacts/smoke-travel-home.png"
+    },
+    {
+      "file": "ipad/02-itinerary.png",
+      "width": 2064,
+      "height": 2752,
+      "sha256": "a43c9c88622ed914cb0ca7c3df69778d9c2c8fdd4ea5060bc514971f4734d35b",
+      "source": "tabitomo-ios-smoke-63JCTL/artifacts/smoke-travel-plan.png"
+    },
+    {
+      "file": "ipad/03-map.png",
+      "width": 2064,
+      "height": 2752,
+      "sha256": "7c1a1a959d921afe2e89ece9fd0abe82944272aed4fe0d183dc8e4068ca2fecf",
+      "source": "tabitomo-ios-smoke-63JCTL/artifacts/smoke-travel-map.png"
+    },
+    {
+      "file": "ipad/04-phrases.png",
+      "width": 2064,
+      "height": 2752,
+      "sha256": "3db957889a1d01da23b4c213cae1bd0d486f341048cf4ceaaafda5b18427f979",
+      "source": "tabitomo-ios-smoke-63JCTL/artifacts/smoke-travel-phrases.png"
+    },
+    {
+      "file": "ipad/05-translation.png",
+      "width": 2064,
+      "height": 2752,
+      "sha256": "bc8c22308bd27ee7f79fe672c548f874039072db2c84e7e72bc0ccc16941a431",
+      "source": "tabitomo-ios-smoke-63JCTL/artifacts/smoke-store-translation.png"
     }
   ]
 }

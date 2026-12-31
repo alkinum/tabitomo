@@ -1,41 +1,39 @@
 <!doctype html>
-<html lang="en" style="background-color: #eef2ff;">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
     <!-- Primary Meta Tags -->
-    <title>tabitomo · A little closer, in every language</title>
-    <meta name="title" content="tabitomo · Your AI translation companion" />
-    <meta name="description" content="Translate text, voice, and photos with your own AI provider. Understand expressions and ask language questions with tabitomo, your travel companion." />
-    <meta name="keywords" content="translator, AI translation, multilingual, OCR, image translation, voice translation, Japanese translator, Chinese translator, travel companion, tabitomo" />
+    <title>tabitomo · Your travel companion</title>
+    <meta name="title" content="tabitomo · Your travel companion" />
+    <meta name="description" content="Plan an itinerary, check routes, ask about nearby places and practice conversations. Translate text, voice and photos on the go." />
+    <meta name="keywords" content="travel planner, itinerary, local guide, phrasebook, AI translation, OCR, image translation, voice translation, Japanese translator, Chinese translator, travel companion, tabitomo" />
     <meta name="author" content="tabitomo" />
 
-    <!-- Theme Color -->
-    <meta name="theme-color" content="#eef2ff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1e1b4b" media="(prefers-color-scheme: dark)" />
-    <meta name="msapplication-TileColor" content="#eef2ff" />
+    <!-- Match the app canvas before the JS bundle has loaded. -->
+    <style>
+      :root { color-scheme: light dark; background-color: #f2f2f7; }
+      @media (prefers-color-scheme: dark) { :root { background-color: #000; } }
+    </style>
+    <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <meta name="msapplication-TileColor" content="#f2f2f7" />
 
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://tabitomo.alkinum.io/" />
-    <meta property="og:title" content="tabitomo · Your AI translation companion" />
-    <meta property="og:description" content="Less lost. More hello. Translate text, voice, and photos with your own AI provider, and understand the little nuances along the way." />
-    <meta property="og:image" content="https://tabitomo.alkinum.io/icons/buddy.png" />
-    <meta property="og:image:width" content="512" />
-    <meta property="og:image:height" content="512" />
+    <meta property="og:title" content="tabitomo · Your travel companion" />
+    <meta property="og:description" content="Plan the day, find your way and learn what to say when you get there." />
+    <meta property="og:image" content="/icons/buddy.png" />
+    <meta property="og:image:width" content="1254" />
+    <meta property="og:image:height" content="1254" />
     <meta property="og:locale" content="en_US" />
 
     <!-- Twitter -->
     <meta property="twitter:card" content="summary" />
-    <meta property="twitter:url" content="https://tabitomo.alkinum.io/" />
-    <meta property="twitter:title" content="tabitomo · Your AI translation companion" />
-    <meta property="twitter:description" content="Less lost. More hello. Translate text, voice, and photos with your own AI provider, and understand the little nuances along the way." />
-    <meta property="twitter:image" content="https://tabitomo.alkinum.io/icons/buddy.png" />
-
-    <!-- Favicons -->
-    <link rel="icon" href="/favicon.ico" sizes="48x48" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
+    <meta property="twitter:title" content="tabitomo · Your travel companion" />
+    <meta property="twitter:description" content="Plan the day, find your way and learn what to say when you get there." />
+    <meta property="twitter:image" content="/icons/buddy.png" />
 
     <!-- PWA -->
     <meta name="mobile-web-app-capable" content="yes" />
@@ -43,7 +41,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="tabitomo" />
   </head>
-  <body style="background-color: #eef2ff;">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/index.tsx"></script>
   </body>

@@ -16,7 +16,10 @@ export function useKeyboardVisible() {
   return visible;
 }
 
-type Bounds = { x: number; y: number; width: number; height: number; scaleX?: number; scaleY?: number };
+type Bounds = {
+  x: number; y: number; width: number; height: number; scaleX?: number; scaleY?: number;
+  safeTop?: number; safeBottom?: number; safeLeft?: number; safeRight?: number;
+};
 const nativeLayout = Platform.OS === 'ios' ? requireOptionalNativeModule<{
   getScreenFrameAsync(tag: number): Promise<Bounds | null>;
   setSheetHeightAsync(tag: number, height: number | null, animated: boolean): Promise<boolean>;
@@ -138,8 +141,14 @@ export function SafeAreaLayout({ children, name, topSpacing = 0, bottomSpacing =
         bottom: inner.y + inner.height <= outer.y + outer.height - (bottomInset + bottomSpacing) * scaleY + 1,
         keyboard: !keyboardAware || !keyboardVisible || (!!keyboard && inner.y + inner.height <= keyboard.screenY + 1),
         focusedInput: name !== 'sheet' || !keyboardVisible || !focusedInput || (!!keyboard && focusedInput.y >= inner.y - 1 && focusedInput.y + focusedInput.height <= keyboard.screenY + 1.5),
-        // Root iPhone scenes must observe the real status bar / home indicator.
-        nativeInsets: name !== 'workspace' || (insets.top > 0 && insets.bottom > 0),
+        // Root insets come from the window. A Home button iPhone can have
+        // zero bottom inset, and sheets have their own safe area.
+        nativeInsets: name !== 'workspace' || (
+          Math.abs(insets.top - (outer.safeTop ?? NaN)) <= 1
+          && Math.abs(insets.bottom - (outer.safeBottom ?? NaN)) <= 1
+          && Math.abs(insets.left - (outer.safeLeft ?? NaN)) <= 1
+          && Math.abs(insets.right - (outer.safeRight ?? NaN)) <= 1
+        ),
         nativeScreenCoordinates: Boolean(nativeLayout),
       };
       try {

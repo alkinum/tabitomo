@@ -1,5 +1,18 @@
 DEFINE SCHEMA
 
+    RECORD TYPE TabitomoJournal (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        contents        ASSET,
+        updatedAt       DOUBLE,
+        GRANT READ, WRITE TO "_creator",
+        GRANT CREATE TO "_icloud"
+    );
+
     RECORD TYPE TabitomoSettings (
         "___createTime" TIMESTAMP,
         "___createdBy"  REFERENCE,

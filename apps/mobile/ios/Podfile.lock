@@ -2150,6 +2150,28 @@ PODS:
     - React-utils (= 0.86.0)
     - ReactNativeDependencies
   - ReactNativeDependencies (0.86.0)
+  - RNDateTimePicker (9.1.0):
+    - hermes-engine
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-Core-prebuilt
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - ReactNativeDependencies
+    - Yoga
   - RNSVG (15.15.4):
     - hermes-engine
     - RCTRequired
@@ -2205,6 +2227,8 @@ PODS:
   - TabitomoNativeSpeech (0.1.0):
     - ExpoModulesCore
   - TabitomoNativeVision (0.1.0):
+    - ExpoModulesCore
+  - TabitomoTravel (1.0.0):
     - ExpoModulesCore
   - Yoga (0.0.0)
 
@@ -2320,12 +2344,14 @@ DEPENDENCIES:
   - ReactCodegen (from `build/generated/ios/ReactCodegen`)
   - "ReactCommon/turbomodule/core (from `../../../node_modules/.pnpm/react-native@0.86.0_@babel+core@7.29.7_supports-color@10.2.2__@types+react@19.2.17_react@19.2.3_supports-color@10.2.2/node_modules/react-native/ReactCommon`)"
   - "ReactNativeDependencies (from `../../../node_modules/.pnpm/react-native@0.86.0_@babel+core@7.29.7_supports-color@10.2.2__@types+react@19.2.17_react@19.2.3_supports-color@10.2.2/node_modules/react-native/third-party-podspecs/ReactNativeDependencies.podspec`)"
+  - "RNDateTimePicker (from `../../../node_modules/.pnpm/@react-native-community+datetimepicker@9.1.0_expo@57.0.4_react-native@0.86.0_@babel+cor_5b00a77badac98b75f87d061b18e31b6/node_modules/@react-native-community/datetimepicker`)"
   - "RNSVG (from `../../../node_modules/.pnpm/react-native-svg@15.15.4_react-native@0.86.0_@babel+core@7.29.7_supports-color@10.2.2___5a100775053ad1569a39a3b059e9c25a/node_modules/react-native-svg`)"
   - TabitomoLayout (from `../modules/tabitomo-layout/ios`)
   - TabitomoNativeCloudKit (from `../../../packages/tabitomo-native-cloudkit/ios`)
   - TabitomoNativeLocalModels (from `../../../packages/tabitomo-native-local-models/ios`)
   - TabitomoNativeSpeech (from `../../../packages/tabitomo-native-speech/ios`)
   - TabitomoNativeVision (from `../../../packages/tabitomo-native-vision/ios`)
+  - TabitomoTravel (from `../modules/tabitomo-travel/ios`)
   - "Yoga (from `../../../node_modules/.pnpm/react-native@0.86.0_@babel+core@7.29.7_supports-color@10.2.2__@types+react@19.2.17_react@19.2.3_supports-color@10.2.2/node_modules/react-native/ReactCommon/yoga`)"
 
 SPEC REPOS:
@@ -2554,6 +2580,8 @@ EXTERNAL SOURCES:
     :path: "../../../node_modules/.pnpm/react-native@0.86.0_@babel+core@7.29.7_supports-color@10.2.2__@types+react@19.2.17_react@19.2.3_supports-color@10.2.2/node_modules/react-native/ReactCommon"
   ReactNativeDependencies:
     :podspec: "../../../node_modules/.pnpm/react-native@0.86.0_@babel+core@7.29.7_supports-color@10.2.2__@types+react@19.2.17_react@19.2.3_supports-color@10.2.2/node_modules/react-native/third-party-podspecs/ReactNativeDependencies.podspec"
+  RNDateTimePicker:
+    :path: "../../../node_modules/.pnpm/@react-native-community+datetimepicker@9.1.0_expo@57.0.4_react-native@0.86.0_@babel+cor_5b00a77badac98b75f87d061b18e31b6/node_modules/@react-native-community/datetimepicker"
   RNSVG:
     :path: "../../../node_modules/.pnpm/react-native-svg@15.15.4_react-native@0.86.0_@babel+core@7.29.7_supports-color@10.2.2___5a100775053ad1569a39a3b059e9c25a/node_modules/react-native-svg"
   TabitomoLayout:
@@ -2566,6 +2594,8 @@ EXTERNAL SOURCES:
     :path: "../../../packages/tabitomo-native-speech/ios"
   TabitomoNativeVision:
     :path: "../../../packages/tabitomo-native-vision/ios"
+  TabitomoTravel:
+    :path: "../modules/tabitomo-travel/ios"
   Yoga:
     :path: "../../../node_modules/.pnpm/react-native@0.86.0_@babel+core@7.29.7_supports-color@10.2.2__@types+react@19.2.17_react@19.2.3_supports-color@10.2.2/node_modules/react-native/ReactCommon/yoga"
 
@@ -2681,12 +2711,14 @@ SPEC CHECKSUMS:
   ReactCodegen: 57bd1fbb2426732b98161f5495e4fb2ddfe1f017
   ReactCommon: d5c1bb4427bf51c443de5926aac332c89ddd9363
   ReactNativeDependencies: fa0a54b3f5319ae0e3b9aff32bfee7a424b88e66
+  RNDateTimePicker: 7b2738f1e595f83c14580a11c476872755c5befc
   RNSVG: 3fe8590403ac9f107b4d14591bc6e54da4894e5c
   TabitomoLayout: 69b4689bc14c4a9d725fd6cdc068d00845d53b59
   TabitomoNativeCloudKit: bca804e67aaa6548149e4633645f101c92e5294b
-  TabitomoNativeLocalModels: ce25e9d65a417681bf152a7e27a493b9b26ac4cc
+  TabitomoNativeLocalModels: 20609fcc05c78c9c067ac50ea309aea7be2098e9
   TabitomoNativeSpeech: bf2bd8bdc1800ec2d32b2fa34c4a39513ba9669d
   TabitomoNativeVision: 82d65fcc485dc23e139025be5c9a1e28fb2cb28c
+  TabitomoTravel: b11b9c6ea289d13288e4e871a1c41f81dd992415
   Yoga: fe50ab299e578f397fef753cf309c6703a4db29b
 
 PODFILE CHECKSUM: b66717a5cb0e83f1130ab272bca5240c4e20b88c

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Check, ChevronDown, ChevronUp, RefreshCw } from 'lucide-react-native';
-import { fetchAvailableModels, GENERAL_AI_PRESETS, TRANSLATION_PROVIDER_PRESETS, type AppTheme, type AvailableModel, type GeneralAISettings } from '@tabitomo/core';
+import { isLocalProviderEndpoint, fetchAvailableModels, GENERAL_AI_PRESETS, TRANSLATION_PROVIDER_PRESETS, type AppTheme, type AvailableModel, type GeneralAISettings } from '@tabitomo/core';
 import { createControlStyles } from './controlStyles';
 
-export function AIConnection({ value, onChange, theme, children, purpose = 'general' }: { purpose?: 'general' | 'translation'; value: GeneralAISettings; children?: ReactNode; onChange: (value: GeneralAISettings) => void; theme: AppTheme }) {
-  const presets = purpose === 'translation' ? TRANSLATION_PROVIDER_PRESETS : GENERAL_AI_PRESETS;
+export function AIConnection({ value, onChange, theme, children, purpose = 'general', scope }: { scope?: 'provider' | 'local'; purpose?: 'general' | 'translation'; value: GeneralAISettings; children?: ReactNode; onChange: (value: GeneralAISettings) => void; theme: AppTheme }) {
+  const presets = purpose === 'translation' ? TRANSLATION_PROVIDER_PRESETS : GENERAL_AI_PRESETS
+    .filter(p => !scope || isLocalProviderEndpoint(p.endpoint) === (scope === 'local'));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [models, setModels] = useState<AvailableModel[]>([]);
@@ -47,7 +48,7 @@ export function AIConnection({ value, onChange, theme, children, purpose = 'gene
     model: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: theme.border, flexDirection: 'row', gap: 8, justifyContent: 'space-between' },
     modelText: { color: theme.text, fontSize: 13, fontWeight: '600' },
   });
-  const visible = models.filter((m) => (!visionOnly || m.vision) && `${m.label} ${m.id}`.toLowerCase().includes(query.toLowerCase()));
+  const visible = models.filter(m => scope !== 'local' || !/(?:^|[-:])cloud$/i.test(m.id)).filter((m) => (!visionOnly || m.vision) && `${m.label} ${m.id}`.toLowerCase().includes(query.toLowerCase()));
   const selectedProvider = presets.find((p) => p.endpoint.replace(/\/+$/, '') === value.endpoint.trim().replace(/\/+$/, ''));
   const ProviderChevron = providersExpanded ? ChevronUp : ChevronDown;
   return <View style={styles.root}>
@@ -60,7 +61,7 @@ export function AIConnection({ value, onChange, theme, children, purpose = 'gene
     </View>}
     {value.endpoint.includes('localhost') && <Text style={styles.detail}>On an iPhone, replace localhost with your computer’s LAN address. Use a reachable HTTPS endpoint if your build blocks HTTP.</Text>}
     {children}
-    <Pressable accessibilityRole="button" accessibilityLabel="Load available models" disabled={busy || !value.endpoint} onPress={loadModels} style={({ pressed }) => [styles.loadButton, { opacity: busy || !value.endpoint ? 0.5 : pressed ? 0.7 : 1 }]}><View style={{ width: 20, alignItems: 'center' }}>{busy ? <ActivityIndicator color={theme.accentStrong} /> : <RefreshCw size={15} color={theme.accentStrong} />}</View><Text style={styles.loadLabel}>Load available models</Text><View style={{ width: 20 }} /></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel="Load available models" disabled={busy || !value.endpoint || (scope === 'local' && !isLocalProviderEndpoint(value.endpoint))} onPress={loadModels} style={({ pressed }) => [styles.loadButton, { opacity: busy || !value.endpoint ? 0.5 : pressed ? 0.7 : 1 }]}><View style={{ width: 20, alignItems: 'center' }}>{busy ? <ActivityIndicator color={theme.accentStrong} /> : <RefreshCw size={15} color={theme.accentStrong} />}</View><Text style={styles.loadLabel}>Load available models</Text><View style={{ width: 20 }} /></Pressable>
     {!!models.length && <View style={{ gap: 8 }}>
       <TextInput accessibilityLabel="Search models" placeholder="Search models…" placeholderTextColor={theme.placeholder} value={query} onChangeText={setQuery} onFocus={() => setFocusedInput('query')} onBlur={() => setFocusedInput(null)} style={[styles.input, focusedInput === 'query' && controls.focused]} />
       {purpose === 'general' && models.some((m) => m.vision !== undefined) && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: visionOnly }} onPress={() => setVisionOnly(!visionOnly)} style={styles.choice}><Text style={styles.choiceText}>{visionOnly ? '✓ ' : ''}Image-capable models</Text></Pressable>}

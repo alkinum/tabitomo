@@ -139,7 +139,8 @@ await includesAll('apps/mobile/App.tsx', 'Native shell', [
   ['visible primary action', 'styles.translateButtonText'],
   ['quiet input tools', 'styles.iconButtonQuiet'],
   ['system segmented control', '<SegmentedControl'],
-  ['native sheet presentation', 'presentationStyle="pageSheet"'],
+  ['native sheet presentation', "Platform.isPad ? 'formSheet' : 'pageSheet'"],
+  ['tablet translation columns', 'splitTranslation ? styles.translationColumns'],
   ['interactive sheet dismissal', 'allowSwipeDismissal'],
   ['native material controls', '<NativeMaterial'],
   ['language search', 'accessibilityLabel="Search languages"'],
@@ -154,9 +155,11 @@ await includesAll('apps/mobile/src/NativeChrome.tsx', 'iOS material availability
   ['older iOS material fallback', '<BlurView'],
   ['reduced transparency preference', 'isReduceTransparencyEnabled()'],
   ['reduced motion preference', 'isReduceMotionEnabled()'],
+  ['iOS contrast preference', 'isDarkerSystemColorsEnabled()'], ['live contrast changes', 'darkerSystemColorsChanged'],
   ['selection haptic', 'Haptics.selectionAsync()'],
 ]);
 await includesAll('packages/tabitomo-core/src/designTokens.ts', 'Shared design tokens', [
+  ['increased contrast', 'function displayTheme('],
   ['accessible indigo action color', "accent: '#5856d6'"],
   ['neutral light background', "field: '#f5f5f7'"],
   ['neutral dark background', "field: '#111113'"],
@@ -214,6 +217,7 @@ await includesAll('src/components/TranslationTool.tsx', 'Web text/image source f
   ['translation flow', 'handleTranslate'],
   ['explanation flow', 'handleWordExplanation'],
   ['Q&A flow', 'handleQA'],
+  ['prepare a question in Guide', 'stageGuideQuestion(sourceText)'],
   ['assistant target-only language bar', 'For explanation and Q/A: Only show target language'],
   ['VLM flow', 'streamTranslateImageWithVLM'],
   ['OCR flow', 'performOCR'],
@@ -258,10 +262,10 @@ await includesAll('apps/mobile/App.tsx', 'Mobile text/image parity features', [
   ['cancel work on input changes', 'onChangeText={handleEditSource}'],
   ['cancel image requests', 'imageActionAbortRef.current?.abort()'],
   ['large-text scrollable navigation', '{usesLargeText && workspaceNavigation}'],
-  ['bounded wordmark scaling', 'maxFontSizeMultiplier={1.3}'],
   ['large-text language labels', 'numberOfLines={fontScale > 1.3 ? undefined : 1}'],
   ['stop result audio', "label={isSpeaking ? 'Stop audio' : 'Listen'}"],
   ['settings save feedback', 'Could not save settings. Try again.'],
+  ['open the question in Guide', '<GuideQuestionLink'],
   ['same-language assistant requests', "mode === 'translation' && sourceLang === targetLang"],
   ['markdown renderer', 'function MarkdownText'],
   ['furigana renderer', 'function FuriganaText'],
@@ -270,12 +274,21 @@ await includesAll('apps/mobile/App.tsx', 'Mobile text/image parity features', [
   ['targeted settings jump from guidance', 'settingsInitialJumpId'],
 ]);
 
-await includesAll('apps/mobile/App.tsx', 'Audio parity features', [
+await includesAll('apps/mobile/src/useVoiceInput.ts', 'Voice capture lifecycle', [
+  ['abortable transcription', 'transcribeAudioFile(file, settings, session.abort.signal)'],
+  ['cancel native recording', 'cancelNativeSpeechRecognitionAsync'],
+  ['remove temporary audio', 'removeRecording(uri)'],
+  ['background cancellation', "state === 'background'"],
   ['Expo audio recording', "from 'expo-audio'"],
   ['cloud ASR upload', 'transcribeAudioFile'],
   ['native speech module', "from '@tabitomo/native-speech'"],
   ['standard iOS Speech', 'startNativeSpeechRecognitionAsync(locale)'],
   ['on-device iOS Speech', 'startNativeSpeechRecognitionAsync(locale, true)'],
+]);
+
+await includesAll('apps/mobile/App.tsx', 'Audio parity features', [
+  ['voice input', 'useVoiceInput({'],
+  ['profile change cancels old requests', 'stopProfileWork'],
   ['microphone permission QA', "'mic-permission'"],
   ['speech provider QA', "'provider-speech'"],
 ]);
@@ -296,6 +309,7 @@ await includesAll('apps/mobile/App.tsx', 'Image parity features', [
 ]);
 
 await includesAll('src/components/SettingsPanel.tsx', 'Web settings surface', [
+  ['Whisper language hint', 'whisperLanguageHint('],
   ['shared section order', 'SETTINGS_SECTIONS'],
   ['Data tab', 'value="config"'],
   ['embedded config transfer', 'ImportExportDialog embedded'],
@@ -303,14 +317,17 @@ await includesAll('src/components/SettingsPanel.tsx', 'Web settings surface', [
   ['Translation tab', 'value="translation"'],
   ['Speech tab', 'value="speech"'],
   ['Image tab', 'value="image"'],
-  ['General AI key', 'settings.generalAI.apiKey'],
   ['shared translation form', '<TranslationConnection'],
   ['speech provider', 'settings.speechRecognition.provider'],
   ['local ASR engine', 'localEngine'],
   ['shared OCR form', '<OCRSettings'],
   ['VLM settings', 'settings.vlm'],
-  ['AI connection', '<AIConnection'],
-  ['editable speech endpoint', 'id="speechEndpoint"'],
+  ['AI connection', '<ModelControls'],
+  ['editable speech endpoint', '<SpeechConnection'],
+]);
+await includesAll('src/components/SpeechConnection.tsx', 'Speech server', [
+  ['editable speech endpoint', 'id="speechEndpoint"'], ['Qwen ASR presets', 'ASR_SERVER_MODELS'],
+  ['endpoint resets the speech key', "endpoint: e.target.value, apiKey: ''"],
 ]);
 
 await includesAll('src/components/ui/Tabs.tsx', 'Accessible settings navigation', [
@@ -321,7 +338,7 @@ await includesAll('src/components/ui/Tabs.tsx', 'Accessible settings navigation'
 
 for (const file of ['src/components/SettingsPanel.tsx', 'src/components/WelcomeWizard.tsx']) {
   await includesAll(file, 'Shared setup and settings forms', [
-    ['AI connection', '<AIConnection'], ['OCR configuration', '<OCRSettings'], ['translation configuration', '<TranslationConnection'],
+    ['AI connection', '<ModelControls'], ['OCR configuration', '<OCRSettings'], ['translation configuration', '<TranslationConnection'],
   ]);
 }
 await includesAll('src/components/OCRSettings.tsx', 'Provider-independent OCR form', [
@@ -330,7 +347,7 @@ await includesAll('src/components/OCRSettings.tsx', 'Provider-independent OCR fo
 await includesAll('src/utils/translation/translation.ts', 'Shared Web text requests', [['core translator', 'tabitomo-core/src/translation']]);
 await includesAll('src/utils/translation/explanation.ts', 'Shared Web assistant requests', [['core assistant', 'tabitomo-core/src/assistant']]);
 await includesAll('src/utils/image/imageOcr.ts', 'Shared Web image requests', [['core image', 'tabitomo-core/src/image']]);
-await includesAll('src/designTheme.ts', 'Web shared palette', [['light tokens', 'lightTheme'], ['dark tokens', 'darkTheme']]);
+await includesAll('src/designTheme.ts', 'Web shared palette', [['system colors', 'prefers-color-scheme: dark'], ['contrast', 'prefers-contrast: more'], ['shared theme', 'displayTheme(media.matches, contrast.matches)']]);
 for (const file of ['src/components/AIConnection.tsx', 'apps/mobile/src/AIConnection.tsx']) {
   await includesAll(file, 'Provider connection parity', [
     ['provider presets', 'GENERAL_AI_PRESETS'], ['direct connection fields', '{children}'],
@@ -340,7 +357,7 @@ for (const file of ['src/components/AIConnection.tsx', 'apps/mobile/src/AIConnec
 
 await includesAll('apps/mobile/App.tsx', 'Mobile settings parity surface', [
   ['General AI section', 'title="General AI"'],
-  ['General AI secure key', 'value={draft.generalAI.apiKey}'],
+  ['General AI secure key', 'value={value.apiKey} onChangeText={apiKey => update({ apiKey })}'],
   ['Translation model section', 'title="Translation model"'],
   ['Speech section', 'title="Speech"'],
   ['Image OCR section', 'title="Image OCR"'],
@@ -348,6 +365,7 @@ await includesAll('apps/mobile/App.tsx', 'Mobile settings parity surface', [
   ['Import/export section', 'title="Import / Export"'],
   ['Shared popup panel', 'function PopupPanel'],
   ['Settings category bar', 'SettingsCategoryBar'],
+  ['Native settings section menu', '<SettingsToolbar'],
   ['Settings category items', 'SETTINGS_CATEGORY_ITEMS'],
   ['Initial Settings jump target', 'initialJumpId'],
   ['Settings jump category mapping', 'getSettingsCategoryForJump'],
@@ -360,7 +378,11 @@ await includesAll('apps/mobile/App.tsx', 'Mobile settings parity surface', [
   ['Config category view', "activeSettingsCategory === 'config'"],
   ['native runtime section', 'title="Offline checks"'],
   ['local models section', 'title="Local models"'],
-  ['iCloud sync section', 'title="iCloud sync"'],
+  ['iCloud settings section', 'title="iCloud for settings"'],
+  ['Independent travel sync section', 'title="iCloud for travel"'],
+  ['Explicit travel switch', 'Sync trips and footprints'],
+  ['Travel sync retry', 'Sync travel now'],
+  ['Separate travel cloud erasure', 'Delete iCloud travel copy'],
   ['truthful iCloud status', 'cloudSyncStatus.detail'],
   ['iCloud opt-out toggle', 'Sync settings with iCloud'],
   ['iCloud conflict help', 'newer edit wins'],
@@ -411,6 +433,8 @@ await includesAll('apps/mobile/src/storage.ts', 'iOS CloudKit settings sync', [
   ['local sync opt-out behavior', 'settingsStore.setEnabled'],
   ['CloudKit load', 'loadCloudKitSettingsAsync'],
   ['CloudKit save', 'saveCloudKitSettingsAsync'],
+  ['private travel opt-in', 'TRAVEL_SYNC_KEY'],
+  ['travel load', 'loadCloudKitJournalAsync'], ['travel save', 'saveCloudKitJournalAsync'],
   ['CloudKit deletion coordinator', 'settingsStore.deleteCloud'],
   ['shared sync coordinator', 'createSettingsSyncStore'],
   ['account change protection', 'getCloudKitAccountIdentityAsync'],
@@ -439,6 +463,8 @@ await includesAll('packages/tabitomo-native-cloudkit/ios/TabitomoNativeCloudKitM
   ['atomic conditional save', '.ifServerRecordUnchanged'],
   ['native account fence', 'withConfirmedAccount(expectedAccount'],
   ['isolated sync protocol', 'recordName: "settings-v2"'],
+  ['isolated travel protocol', 'recordName: "journeys-v1"'],
+  ['asset for large journals', 'record["contents"] = CKAsset'], ['protected upload', '.completeFileProtection'],
 ]);
 
 await includesAll('.agents/skills/tabitomo-platform-parity/SKILL.md', 'Project platform parity skill', [
@@ -470,6 +496,12 @@ await includesAll('apps/mobile/App.tsx', 'Mobile setup/import parity surface', [
   ['direct setup connection', '<AIConnection'],
 ]);
 
+await includesAll('src/components/ConfigScanner.tsx', 'Web QR camera lifetime', [
+  ['capture at native resolution', 'video.videoWidth'],
+  ['end camera capture', 'track.stop()'],
+  ['release on page hide', 'pagehide'],
+  ['cancel in-flight decrypt', 'if (!disposed) complete(settings)'],
+]);
 await includesAll('src/components/ImportExportDialog.tsx', 'Web config portability', [
   ['settings file export', 'handleExportFile'],
   ['QR export', 'handleExportQR'],
@@ -483,6 +515,10 @@ await includesAll('apps/mobile/App.tsx', 'Mobile config portability', [
   ['encrypted export', 'exportConfigPayload'],
   ['encrypted import', 'importConfigPayload'],
   ['document picker', 'DocumentPicker.getDocumentAsync'],
+  ['release browser picker file', 'URL.revokeObjectURL(asset.uri)'],
+  ['one QR per presentation', 'accepting.current = false'],
+  ['Whisper language hint', 'whisperLanguageHint('],
+  ['discard outdated export', 'qrPayload === configPayload'],
   ['share sheet', 'Sharing.shareAsync'],
   ['secure input show action', "'Show'"],
   ['secure input hide action', "'Hide'"],
@@ -515,7 +551,9 @@ await includesAll('apps/mobile/App.tsx', 'Local model parity track', [
 ]);
 
 await includesAll('apps/mobile/src/modelPacks.ts', 'Fixed tabitomo model assets', [
-  ['asset origin', 'https://assets.tabitomo.alkinum.io'],
+  ['pinned upstream', 'https://huggingface.co'],
+  ['bundled manifest', 'offlineModels.json'],
+  ['manual file import', 'sourceUris'],
   ['Whisper fixed asset', "id: 'whisper-base'"],
   ['SenseVoice fixed asset', "id: 'sensevoice-small'"],
   ['PP-OCR v6 Small fixed asset', "id: 'ppocr-v6-small'"],
@@ -523,7 +561,26 @@ await includesAll('apps/mobile/src/modelPacks.ts', 'Fixed tabitomo model assets'
   ['manifest file origin enforcement', 'allowedAssetOrigin'],
 ]);
 
+await includesAll('src/utils/audio/sherpaOnnxRuntime.ts', 'Web local speech assets', [
+  ['pinned speech library', 'speech-asr/dist/lib/sherpa-onnx-wasm-main-asr.wasm'],
+  ['isolated speech worker', "new URL('./sherpaWorker.ts'"],
+  ['supported Whisper tokens', 'normalizeWhisperLanguage('],
+  ['cancelable assets', 'signal, credentials: \'omit\''],
+]);
+await excludesAll('src/utils/audio/sherpaOnnxRuntime.ts', 'Model host only supplies data', [
+  ['runtime location from user data', 'localAssetBaseUrl'], ['dynamic code', 'new Function('],
+  ['injected script', "createElement('script')"],
+]);
+await includesAll('packages/tabitomo-native-speech/ios/TabitomoNativeSpeechModule.swift', 'Speech completion', [
+  ['wait for the final callback', 'pendingStops.append(promise)'],
+  ['cancel stale permission decisions', 'self.recognitionGeneration == generation'],
+  ['unavailable microphone', 'format.channelCount > 0'],
+]);
+for (const entry of ['src/utils/config/export.ts', 'packages/tabitomo-core/src/configExport.ts']) {
+  await includesAll(entry, 'Validated portable settings', [['shared document parser', 'parseConfigDocument']]);
+}
 await includesAll('src/utils/image/localPpocrWorker.ts', 'Web local OCR model parity', [
+  ['verified worker assets', "crypto.subtle.digest('SHA-256'"],
   ['PP-OCR v6 Small detector', "textDetectionModelName: 'PP-OCRv6_small_det'"],
   ['PP-OCR v6 Small recognizer', "textRecognitionModelName: 'PP-OCRv6_small_rec'"],
 ]);
@@ -547,7 +604,7 @@ await includesAll('packages/tabitomo-native-local-models/ios/TabitomoLocalModels
 ]);
 
 await includesAll('scripts/mobile-model-assets-check.mjs', 'Published local-model runtime assets', [
-  ['fixed asset origin', 'https://assets.tabitomo.alkinum.io'],
+  ['fixed asset origin', 'https://huggingface.co'],
   ['Whisper runtime files', "'base-encoder.int8.onnx', 'base-decoder.int8.onnx', 'base-tokens.txt'"],
   ['SenseVoice runtime files', "'model.int8.onnx', 'tokens.txt'"],
   ['PP-OCR runtime files', "'det.onnx', 'rec.onnx', 'dict.txt'"],
@@ -671,7 +728,14 @@ for (const file of ['src/components/AIConnection.tsx', 'apps/mobile/src/AIConnec
 for (const file of ['src/components/SettingsPanel.tsx', 'src/components/WelcomeWizard.tsx', 'apps/mobile/App.tsx']) {
   await excludesAll(file, 'Automatic API compatibility', [['no protocol picker', 'API_FORMAT_OPTIONS']]);
 }
+for (const file of ['src/components/TranslationTool.tsx', 'apps/mobile/App.tsx']) {
+  await includesAll(file, 'Shared image behavior', [
+    ['resolve active vision source', 'imageSetupIssue('], ['bounded OCR translations', 'translateOCRLines('],
+  ]);
+}
+await excludesAll('src/components/TranslationTool.tsx', 'No photo or translation logs', [['console log', 'console.log(']]);
 await includesAll('packages/tabitomo-core/src/provider.ts', 'Shared API compatibility', [
+  ['provider authentication', 'connectionHeaders(config)'],
   ['automatic transport', 'requestOpenAI'], ['bounded protocol fallback', 'isUnsupportedProtocol'], ['Responses image input', "type: 'input_image'"],
 ]);
 
@@ -701,9 +765,10 @@ await includesAll('apps/mobile/src/SafeAreaLayout.tsx', 'Measured native Safe Ar
   ['bottom padding', 'paddingBottom: bottomInset'], ['screen geometry', 'getScreenFrameAsync'],
   ['sheet keyboard intersection', 'frame.y + frame.height - keyboard.screenY'],
   ['native geometry required in simulator', 'nativeScreenCoordinates: Boolean(nativeLayout)'],
+  ['root insets match UIKit', 'insets.bottom - (outer.safeBottom'],
 ]);
 await includesAll('apps/mobile/modules/tabitomo-layout/ios/TabitomoLayoutModule.swift', 'UIKit coordinate conversion', [
-  ['view lookup', 'findView(withTag: tag'], ['screen conversion', 'window.screen.coordinateSpace'],
+  ['view lookup', 'findView(withTag: tag'], ['screen conversion', 'window.screen.coordinateSpace'], ['measured root insets', 'window.safeAreaInsets'],
   ['main thread', '.runOnQueue(.main)'],
 ]);
 await includesAll('apps/mobile/App.tsx', 'Safe Area host boundaries', [
@@ -713,18 +778,13 @@ await includesAll('apps/mobile/App.tsx', 'Safe Area host boundaries', [
 ]);
 
 await includesAll('packages/tabitomo-core/src/privacy.ts', 'Data sharing boundary', [
-  ['fail closed', 'No data was sent'], ['recipient and data type scope', 'request.recipient}|${kind}'],
+  ['validate every recipient', 'providerOrigin(endpoint)'], ['abort before send', 'signal?.aborted'],
   ['no silent redirects', "redirect: 'error'"], ['no ambient cookies', "credentials: 'omit'"],
 ]);
-for (const file of ['provider.ts', 'image.ts', 'speech.ts', 'connections.ts']) await includesAll(`packages/tabitomo-core/src/${file}`, 'All hosted requests need consent', [['consent transport', 'privateProviderFetch']]);
-for (const file of ['src/components/PrivacyControls.tsx', 'apps/mobile/src/PrivacyControls.tsx']) await includesAll(file, 'Privacy controls parity', [['policy', 'PRIVACY_SECTIONS'], ['revoke', 'revokeSharingConsent'], ['delete settings', 'Delete saved settings']]);
-await includesAll('apps/mobile/src/privacy.ts', 'Native privacy transport', [['Expo redirect enforcement', "from 'expo/fetch'"], ['explicit consent', 'Allow for this session']]);
+for (const file of ['provider.ts', 'image.ts', 'speech.ts', 'connections.ts']) await includesAll(`packages/tabitomo-core/src/${file}`, 'Hosted requests use the common transport', [['provider transport', 'privateProviderFetch']]);
+for (const file of ['src/components/PrivacyControls.tsx', 'apps/mobile/src/PrivacyControls.tsx']) await includesAll(file, 'Privacy controls parity', [['policy', 'PRIVACY_SECTIONS'], ['delete settings', 'Delete saved settings'], ['travel deletion', 'Delete travel data']]);
+await includesAll('apps/mobile/src/privacy.ts', 'Native privacy transport', [['Expo redirect enforcement', "from 'expo/fetch'"], ['configured services', 'setProviderTransport']]);
 await includesAll('src/AppRouter.tsx', 'Web-only marketing entry', [['app route', 'path="/app/*"'], ['return visit', 'HomeRoute'], ['explicit landing', 'path="/welcome"']]);
-
-const failures = checks.filter((check) => !check.ok);
-for (const check of checks) {
-  console.log(`${check.ok ? 'ok' : 'not ok'} - ${check.message}`);
-}
 
 await includesAll('apps/mobile/App.tsx', 'Setup layout and keyboard contract', [
   ['content sized choice sheet', "compactHeight={step === 'choice'"],
@@ -755,6 +815,108 @@ await includesAll('scripts/ios-simulator-smoke.mjs', 'Whole UI review matrix', [
   ['optional speech setup', 'setup-speech'],
   ['optional image setup', 'setup-image'],
 ]);
+
+for (const dir of ['src/travel', 'apps/mobile/src/travel']) {
+  await includesAll(dir + '/Plan.tsx', 'Manual planner', [
+    ['add stop', 'blankStop'], ['reorder', 'moveStop'], ['reservation time', 'visitDetail'],
+    ['history entry point', 'Travel history'], ['completed trip', 'trip.completed'], ['trip notes', 'trip.memory'],
+    ['manual routes', 'legDetail'], ['route query', 'routeDay'], ['geo ordering', 'nearby: true'], ['stop navigation', "case 'directions'"],
+    ['record visits', 'markStop('], ['move to next', 'makeNext('], ['undo skip', 'Restore '],
+    ['visit time', 'visitLabel('], ['skip inactive route legs', 'currentRoute('], ['today', 'tripDayIndex('], ['calendar changes', 'watchLocalDay'],
+    ['common stop menu', 'stopActions('], ['access to all stops', 'More for '], ['date strip only for multiple days', 'trip.days.length > 1'],
+  ]);
+  await includesAll(dir + '/History.tsx', 'Travel history and footprints', [
+    ['shared history', 'historyList('], ['date filters', 'HISTORY_MONTHS'], ['search', 'Search history'],
+    ['manual trip', "kind: 'trip'"], ['manual footprints', 'saveFootprint('], ['check-in review', 'recordVisit('],
+    ['remove log entry', 'removeFootprint('], ['one-time location', 'footprintLocation('],
+    ['map picker', 'pickOnMap('], ['footprint map', 'places={pins}'], ['itinerary return', 'Open trip day'],
+  ]);
+  await includesAll(dir + '/Progress.tsx', 'In-trip guidance', [
+    ['shared time and location logic', 'PlanMonitor'], ['foreground only', 'monitor.setVisible('],
+    ['start and stop explicitly', 'monitor.setTracking('], ['location permission fallback', 'view.issue'],
+    ['quick navigation', 'navigationURL('], ['travel time from here', 'monitor.checkEta('],
+    ['time-based nearby places', 'monitor.findNearby('], ['review insertion', 'nearbyEditor('],
+  ]);
+  await includesAll(dir + '/Editors.tsx', 'Day and transport controls', [
+    ['actual departure preview', 'departurePreview('], ['apply departure', 'adjustDeparture('],
+    ['choose a departure date', 'departureDates('], ['read date and time together', 'departureNow('],
+    ['move existing stop', 'stopPosition('], ['first slot', 'START_OF_DAY'],
+    ['choose insertion point', 'placementOptions('], ['manual time override', 'enteredTime'],
+    ['manual editor', 'saveStop'], ['date span', 'saveTrip'], ['compare modes', 'travel.compare('],
+    ['directions', 'MapsLink'], ['current location handoff', 'directionsFromHere'], ['map pin picker', 'pickOnMap'], ['map search', 'findPlaces'], ['draft preview', 'applyPlan'],
+    ['existing route order', 'applyOrder'], ['pin draft stop', 'pinSuggestion'],
+    ['compare arrival times', 'connectionTiming'], ['fastest returned route', 'fastestMode'],
+    ['local order preview', 'preview.distanceChange'], ['cancel order', 'Keep current order'],
+  ]);
+  await includesAll(dir + '/Companion.tsx', 'Guide and phrasebook', [
+    ['session drafts', 'state.drafts'],
+    ['guide', "generate('ask'"], ['phrases', "generate('phrases'"], ['save offline', 'saveDialogue'],
+    ['map result attribution', 'guideLookupLabel'], ['walking estimates', 'walkLabel'], ['detour insertion', 'suggestedPosition('],
+    ['grounding links', '<Sources'], ['starter conversations', 'starterDialogues'],
+  ]);
+  const web = dir === 'src/travel';
+  await includesAll(dir + (web ? '/TripMap.tsx' : '/platform.tsx'), 'Interactive map', [['map view', 'TripMap']]);
+  await includesAll(dir + (web ? '/platform.ts' : '/platform.tsx'), 'Platform travel adapters', [
+    ['journeys', 'TravelSession'], ['text model', 'setDeviceTextRuntime'],
+    ['platform maps', 'renderer:'], ['Apple guide search', 'withAppleGuide'],
+  ]);
+}
+await includesAll('apps/mobile/src/travel/cloud.ts', 'iOS travel sync lifecycle', [
+  ['native only', "Platform.OS === 'ios'"], ['foreground resume', 'AppState.addEventListener'], ['edit protection', 'setEditing('],
+]);
+await includesAll('packages/tabitomo-core/src/travel/sync.ts', 'Travel CloudKit coordinator', [
+  ['conditional deletion marker', 'deleted: true'], ['account fence', 'this.confirm('],
+  ['conflict merge', 'mergeReplicas('], ['local revision fence', 'acceptSyncedJournal('],
+]);
+await includesAll('apps/mobile/src/travel/TravelRoot.tsx', 'Mobile workspace', [
+  ['native travel sync entry', 'Travel sync settings'], ['system tabs', '<SystemTabs'], ['accessible tab fallback', 'TRAVEL_PAGES'], ['task-specific model status', 'translationControl'],
+]);
+await includesAll('apps/mobile/modules/tabitomo-layout/ios/TravelControls.swift', 'Native interaction', [
+  ['model segments', 'UISegmentedControl()'], ['per-source availability', 'forSegmentAt:'],
+  ['native tab bar', 'UITabBar()'], ['stop actions', 'UIMenu('], ['system symbols', 'UIImage(systemName:'], ['toolbar controls', 'UIButton.Configuration'],
+]);
+await includesAll('src/components/ModelControls.tsx', 'Web general models', [
+  ['General AI key', 'profile.apiKey'], ['catalog', '<AIConnection'], ['on-device', 'deviceTextStatus'],
+  ['network model', 'inference.local'], ['web search', 'inference.searchKey'],
+]);
+await includesAll('apps/mobile/App.tsx', 'Mobile general models', [
+  ['shared forms', '<ModelFields'], ['device', 'deviceTextStatus'], ['local', 'inference.local'], ['search', 'inference.searchKey'],
+]);
+await includesAll('apps/mobile/modules/tabitomo-travel/ios/TabitomoTravelModule.swift', 'Apple adapters', [
+  ['place search', 'MKLocalSearch'], ['route query', 'MKDirections'], ['transit ETA', 'calculateETA'],
+  ['device model', 'LanguageModelSession'], ['location', 'requestLocation()'], ['foreground progress', 'progressLocation'], ['reported accuracy', 'location.horizontalAccuracy'],
+]);
+await includesAll('src/travel/browserJournal.ts', 'Cross-tab storage', [
+  ['version check', 'JournalConflict'], ['reload before leaving', 'pagehide'], ['sync tabs', 'storage'],
+]);
+await includesAll('src/travel/openMap.ts', 'Web keyless map', [
+  ['map renderer', 'maplibre-gl'], ['tile styles', 'tiles.openfreemap.org'], ['persistent attribution', 'compact: false'],
+  ['only provider geometry', 'leg.parts'], ['manual map placement', 'pickedPin'],
+]);
+await includesAll('packages/tabitomo-core/src/travel/progress.ts', 'Trip progress', [
+  ['calendar day', 'progressForDay('], ['precision and age', 'reliableFix('], ['timed map requests', 'optionalMapLookup('],
+]);
+await includesAll('packages/tabitomo-core/src/travel/journal.ts', 'Local visit persistence', [
+  ['visit mark', 'visitedAt'], ['skipped stop', 'skipped'], ['bypass provenance', 'transferFrom'],
+]);
+await includesAll('packages/tabitomo-core/src/travel/nearby.ts', 'Guide place context', [
+  ['bounded map context', 'optionalMapLookup'], ['walking caps applied before inference', 'withinWalkingLimits'],
+  ['Apple estimates', 'walkingEstimate'], ['onward destination', 'next?.coordinate'],
+]);
+await includesAll('server/geoapify.ts', 'Server map tools', [
+  ['bounded schema', 'z.strictObject'], ['Geoapify POI', 'search_places'], ['walking matrix', 'calculate_route_matrix'],
+  ['REST geocoding', '/v1/geocode/search'], ['transit estimates', 'approximated_transit'],
+]);
+await excludesAll('src/travel/geo.ts', 'Browser has no provider keys', [
+  ['Geoapify key', 'GEOAPIFY_API_KEY'], ['raw MCP access', '/v1/mcp'],
+]);
+await includesAll('packages/tabitomo-core/src/travel/guide.ts', 'Search and prompt contract', [
+  ['DeepSeek Web Search', '/v1/tools/search'], ['coarse context', 'toFixed(2)'], ['provider boundary', 'privateProviderFetch'],
+]);
+const failures = checks.filter((check) => !check.ok);
+for (const check of checks) {
+  console.log(`${check.ok ? 'ok' : 'not ok'} - ${check.message}`);
+}
 
 if (failures.length > 0) {
   console.error(`Mobile parity audit failed: ${failures.length}/${checks.length} checks failed.`);

@@ -1,8 +1,9 @@
-import { privateProviderFetch } from './privacy';
+import { translateText } from './translation';
+import { privateProviderFetch, withProviderTimeout } from './privacy';
 import { type LanguageCode, SUPPORTED_LANGUAGES } from './languages';
-import { hasProviderConnection, JINA_OCR_ENDPOINT, JINA_OCR_MODEL, type AISettings, type ImageOCRSettings } from './settings';
+import { activeModel, hasProviderConnection, isLocalProviderEndpoint, DEVICE_ENDPOINT, JINA_OCR_ENDPOINT, JINA_OCR_MODEL, type AISettings, type ImageOCRSettings } from './settings';
 import {
-  formatProviderTextStream,
+  formatProviderText, formatProviderTextStream,
   generateProviderText,
   generateProviderTextStream,
   type ProviderConfig,
@@ -13,6 +14,38 @@ export interface OCRTextLocation {
   text: string;
   location?: [number, number, number, number, number, number, number, number];
   rotate_rect?: [number, number, number, number, number];
+}
+
+/** Preserve OCR order but avoid a burst of one provider request per region.
+ * Stop work as soon as the photo is cancelled or any request fails. */
+export async function translateOCRLines(
+  lines: readonly OCRTextLocation[], from: LanguageCode, to: LanguageCode, settings: AISettings, signal: AbortSignal,
+): Promise<string[]> {
+  const endpoint = hasProviderConnection(settings) ? settings.endpoint : activeModel(settings).endpoint;
+  const limit = endpoint === DEVICE_ENDPOINT || isLocalProviderEndpoint(endpoint) ? 1 : 3;
+  const pending = [...new Set(lines.map(line => line.text))];
+  const results = new Map<string, string>();
+  const batch = new AbortController();
+  const stop = () => batch.abort();
+  const cancelled = () => Object.assign(new Error('Request cancelled.'), { name: 'AbortError' });
+  if (signal.aborted) throw cancelled();
+  signal.addEventListener('abort', stop, { once: true });
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < pending.length && !batch.signal.aborted) {
+      const text = pending[cursor++];
+      const value = await translateText(text, from, to, settings, batch.signal);
+      results.set(text, value);
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(limit, pending.length) }, worker));
+    if (signal.aborted) throw cancelled();
+    return lines.map(item => results.get(item.text)!);
+  } finally {
+    stop();
+    signal.removeEventListener('abort', stop);
+  }
 }
 
 interface OCRWordInfo {
@@ -85,10 +118,7 @@ const getDashScopeCompatibleEndpoint = (endpoint: string): string => {
 export const getVLMModelConfig = (settings: AISettings): VLMModelConfig => {
   if (settings.vlm.useGeneralAI) {
     return {
-      apiFormat: settings.generalAI.apiFormat || 'openai-chat',
-      apiKey: settings.generalAI.apiKey,
-      endpoint: settings.generalAI.endpoint,
-      modelName: settings.generalAI.modelName,
+      ...activeModel(settings),
       useGeneralAI: true,
     };
   }
@@ -105,10 +135,7 @@ export const getVLMModelConfig = (settings: AISettings): VLMModelConfig => {
 
   if (settings.imageOCR.useGeneralAI) {
     return {
-      apiFormat: settings.generalAI.apiFormat || 'openai-chat',
-      apiKey: settings.generalAI.apiKey,
-      endpoint: settings.generalAI.endpoint,
-      modelName: settings.generalAI.modelName,
+      ...activeModel(settings),
       useGeneralAI: true,
     };
   }
@@ -159,13 +186,7 @@ const parseDashScopeOCRResponse = (response: DashScopeOCRResponse): OCRTextLocat
 /** Jina's hosted OCR returns Markdown, without reliable overlay geometry. */
 async function performJinaOCR(image: string, apiKey: string, signal?: AbortSignal): Promise<OCRTextLocation[]> {
   if (!apiKey.trim()) throw new Error('Add your Jina API key in Image OCR settings.');
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  signal?.addEventListener('abort', abort, { once: true });
-  if (signal?.aborted) abort();
-  let timedOut = false;
-  const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 60_000);
-  try {
+  return withProviderTimeout(signal, 60_000, 'Jina OCR timed out. Please try again.', async signal => {
     const response = await privateProviderFetch('image', `${JINA_OCR_ENDPOINT}/chat/completions`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey.trim()}`, 'Content-Type': 'application/json' },
@@ -176,7 +197,7 @@ async function performJinaOCR(image: string, apiKey: string, signal?: AbortSigna
           { type: 'image_url', image_url: { url: image } },
         ] }],
       }),
-      signal: controller.signal,
+      signal,
     });
     // Provider bodies can contain submitted media or credentials; use safe, actionable errors.
     if (response.status === 401 || response.status === 403) throw new Error('Jina OCR could not authorize this key. Check your Jina API key and account access.');
@@ -187,7 +208,7 @@ async function performJinaOCR(image: string, apiKey: string, signal?: AbortSigna
     let payload: { choices?: Array<{ message?: { content?: unknown }; finish_reason?: string }> } | null;
     try { payload = await response.json(); }
     catch (error) {
-      if (controller.signal.aborted) throw error;
+      if (signal.aborted) throw error;
       throw new Error('Jina OCR returned an invalid response. Please try again.');
     }
     const choice = Array.isArray(payload?.choices) ? payload.choices[0] : undefined;
@@ -195,13 +216,7 @@ async function performJinaOCR(image: string, apiKey: string, signal?: AbortSigna
     const text = choice?.message?.content;
     if (typeof text !== 'string') throw new Error('Jina OCR returned an invalid response. Please try again.');
     return text.trim() ? [{ text: text.trim() }] : [];
-  } catch (error) {
-    if (timedOut && !signal?.aborted) throw new Error('Jina OCR timed out. Please try again.');
-    throw error;
-  } finally {
-    clearTimeout(timeout);
-    signal?.removeEventListener('abort', abort);
-  }
+  });
 }
 
 export async function performOCR(
@@ -222,7 +237,7 @@ export async function performOCR(
   if (imageOCR.provider === 'custom' || imageOCR.useGeneralAI) {
     if (imageOCR.useGeneralAI && !isFullAISettings(settings)) throw new Error('General AI settings are required for image recognition.');
     const config = imageOCR.useGeneralAI && isFullAISettings(settings)
-      ? settings.generalAI
+      ? activeModel(settings)
       : { apiFormat: 'openai-chat' as const, apiKey: imageOCR.apiKey, endpoint: imageOCR.endpoint, modelName: imageOCR.modelName || '' };
     if (!hasProviderConnection(config)) throw new Error('Add an endpoint, vision model, and API key for OCR. Local servers may leave the key blank.');
     const text = await generateProviderText(config, [
@@ -230,7 +245,7 @@ export async function performOCR(
       { role: 'user', content: [{ type: 'image_url', image_url: { url: imageBase64 } }] },
     ], abortSignal);
     if (typeof text !== 'string') throw new Error('The OCR provider did not return text. Try another vision model.');
-    return text.trim() ? [{ text: text.trim() }] : [];
+    return text.trim() ? [{ text: formatProviderText(text) }] : [];
   }
 
   if (imageOCR.useGeneralAI || imageOCR.provider !== 'qwen') {
@@ -240,50 +255,52 @@ export async function performOCR(
     throw new Error('Add an Alibaba Cloud Model Studio API key in Image OCR settings.');
   }
 
-  const response = await privateProviderFetch('image', normalizeDashScopeOCREndpoint(imageOCR.endpoint), {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${imageOCR.apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: imageOCR.modelName?.trim() || 'qwen3.5-ocr',
-      input: {
-        messages: [
-          {
-            role: 'user',
-            content: [
-              {
-                image: imageBase64,
-                min_pixels: 3072,
-                max_pixels: 8_388_608,
-                enable_rotate: false,
-              },
-            ],
-          },
-        ],
+  return withProviderTimeout(abortSignal, 90_000, 'Qwen OCR timed out. Please try again.', async signal => {
+    const response = await privateProviderFetch('image', normalizeDashScopeOCREndpoint(imageOCR.endpoint), {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${imageOCR.apiKey}`,
+        'Content-Type': 'application/json',
       },
-      parameters: {
-        ocr_options: {
-          task: 'advanced_recognition',
+      body: JSON.stringify({
+        model: imageOCR.modelName?.trim() || 'qwen3.5-ocr',
+        input: {
+          messages: [
+            {
+              role: 'user',
+              content: [
+                {
+                  image: imageBase64,
+                  min_pixels: 3072,
+                  max_pixels: 8_388_608,
+                  enable_rotate: false,
+                },
+              ],
+            },
+          ],
         },
-      },
-    }),
-    signal: abortSignal,
+        parameters: {
+          ocr_options: {
+            task: 'advanced_recognition',
+          },
+        },
+      }),
+      signal,
+    });
+
+    let payload: DashScopeOCRResponse;
+    try {
+      payload = await response.json() as DashScopeOCRResponse;
+    } catch {
+      throw new Error(`Alibaba Cloud Model Studio OCR returned HTTP ${response.status} without a valid JSON response.`);
+    }
+
+    if (!response.ok) {
+      throw new Error(`Alibaba Cloud Model Studio OCR request failed with HTTP ${response.status}.`);
+    }
+
+    return parseDashScopeOCRResponse(payload);
   });
-
-  let payload: DashScopeOCRResponse;
-  try {
-    payload = await response.json() as DashScopeOCRResponse;
-  } catch {
-    throw new Error(`Alibaba Cloud Model Studio OCR returned HTTP ${response.status} without a valid JSON response.`);
-  }
-
-  if (!response.ok) {
-    throw new Error(`Alibaba Cloud Model Studio OCR request failed with HTTP ${response.status}.`);
-  }
-
-  return parseDashScopeOCRResponse(payload);
 }
 
 const buildImageTranslationSystemPrompt = (

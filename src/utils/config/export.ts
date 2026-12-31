@@ -1,37 +1,15 @@
-import { AISettings } from './settings';
-import { VersionedConfig, CURRENT_SCHEMA_VERSION, AIConfigV1 } from './configSchema';
-import { migrateConfig } from './migration';
-import { validateSchema, aiConfigSchemaV1 } from './configSchema';
-
-// Get app version from package.json
-const APP_VERSION = '0.1.0'; // In production, this would be imported from package.json
-
-type UnknownRecord = Record<string, unknown>;
-
-/**
- * Wrap config in a versioned container for export
- */
-function wrapConfigForExport(config: AISettings): VersionedConfig {
-  // Ensure config has version field
-  const versionedConfig: AIConfigV1 = {
-    ...config,
-    _version: CURRENT_SCHEMA_VERSION,
-  };
-
-  return {
-    version: CURRENT_SCHEMA_VERSION,
-    config: versionedConfig,
-    exportedAt: new Date().toISOString(),
-    appVersion: APP_VERSION,
-  };
-}
+import type { AISettings } from './settings';
+import {
+  CONFIG_QR_MAX_BYTES, normalizeEncryptedConfigPayload, parseConfigDocument, requireExportPassword, versionSettings,
+} from '../../../packages/tabitomo-core/src/configDocument';
 
 /**
  * Encrypt config data with password using AES-GCM
  */
 export async function encryptConfig(config: AISettings, password: string): Promise<string> {
+  requireExportPassword(password);
   const encoder = new TextEncoder();
-  const versionedData = wrapConfigForExport(config);
+  const versionedData = versionSettings(config);
   const data = encoder.encode(JSON.stringify(versionedData));
 
   // Generate a random salt for key derivation
@@ -90,7 +68,7 @@ export async function decryptConfig(encryptedData: string, password: string): Pr
   const encoder = new TextEncoder();
 
   // Decode from base64
-  const combined = Uint8Array.from(atob(encryptedData), c => c.charCodeAt(0));
+  const combined = Uint8Array.from(atob(normalizeEncryptedConfigPayload(encryptedData)), c => c.charCodeAt(0));
 
   // Extract salt, iv, and encrypted data
   const salt = combined.slice(0, 16);
@@ -129,77 +107,7 @@ export async function decryptConfig(encryptedData: string, password: string): Pr
     data
   );
 
-  const jsonString = decoder.decode(decryptedData);
-  const parsed: unknown = JSON.parse(jsonString);
-
-  // Check if this is a versioned config object
-  if (isVersionedConfig(parsed)) {
-    return unwrapAndMigrateConfig(parsed);
-  }
-
-  // Handle legacy config without versioning
-  console.warn('Importing legacy config without version information');
-  return migrateLegacyConfig(parsed as UnknownRecord);
-}
-
-/**
- * Type guard to check if data is a versioned config object
- */
-function isVersionedConfig(data: unknown): data is VersionedConfig {
-  if (typeof data !== 'object' || data === null) {
-    return false;
-  }
-
-  const obj = data as UnknownRecord;
-  return (
-    typeof obj.version === 'number' &&
-    typeof obj.config === 'object' &&
-    obj.config !== null
-  );
-}
-
-/**
- * Unwrap and migrate versioned config to current schema
- */
-function unwrapAndMigrateConfig(versionedData: VersionedConfig): AISettings {
-  const { version, config, exportedAt, appVersion } = versionedData;
-
-  console.log(`Importing config from version ${version} (exported: ${exportedAt}, app: ${appVersion || 'unknown'})`);
-
-  // Migrate config to current version if needed
-  const migratedConfig = migrateConfig(config as UnknownRecord);
-
-  // Validate against current schema
-  const validation = validateSchema<AISettings>(migratedConfig, aiConfigSchemaV1);
-
-  if (!validation.valid) {
-    console.error('Config validation errors:', validation.errors);
-    throw new Error(
-      `Imported config is invalid:\n${validation.errors.join('\n')}\n\n` +
-      'The imported config may be corrupted or incompatible.'
-    );
-  }
-
-  return validation.data as AISettings;
-}
-
-/**
- * Handle legacy config that doesn't have version information
- * Assumes version 0 and migrates to current
- */
-function migrateLegacyConfig(legacyConfig: UnknownRecord): AISettings {
-  const migratedConfig = migrateConfig(legacyConfig);
-
-  // Validate against current schema
-  const validation = validateSchema<AISettings>(migratedConfig, aiConfigSchemaV1);
-
-  if (!validation.valid) {
-    console.error('Legacy config validation errors:', validation.errors);
-    // For legacy config, we're more lenient - apply defaults for invalid fields
-    return validation.data as AISettings;
-  }
-
-  return validation.data as AISettings;
+  return parseConfigDocument(JSON.parse(decoder.decode(decryptedData)));
 }
 
 /**
@@ -234,7 +142,7 @@ export async function generateConfigQRCode(config: AISettings, password: string)
   const encrypted = await encryptConfig(config, password);
 
   // QR codes have a maximum data capacity, so we need to check the size
-  if (encrypted.length > 2953) {
+  if (encrypted.length > CONFIG_QR_MAX_BYTES) {
     throw new Error('Config data is too large for QR code. Please use file export instead.');
   }
 
@@ -242,8 +150,8 @@ export async function generateConfigQRCode(config: AISettings, password: string)
   const QRCode = (await import('qrcode')).default;
   return await QRCode.toDataURL(encrypted, {
     errorCorrectionLevel: 'M',
-    width: 512,
-    margin: 2,
+    scale: 5,
+    margin: 4,
   });
 }
 

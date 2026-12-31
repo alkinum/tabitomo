@@ -2,8 +2,6 @@ import { test, expect } from '@playwright/test';
 import { readTranslationText } from './result-text';
 
 // Route provider requests at the page boundary, including WebKit after PWA activation.
-// Consent for synthetic fixtures goes through the same dialog as production.
-test.beforeEach(({ page }) => { page.on('dialog', dialog => dialog.message().startsWith('Send ') ? dialog.accept() : dialog.dismiss()); });
 
 test.use({ serviceWorkers: 'block' });
 
@@ -25,7 +23,7 @@ for (const width of [1440, 390, 320]) {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.goto('/app');
+      await page.goto('/app/translate');
       await expect(page.getByRole('main', { name: 'Translation workspace' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Copy to clipboard' })).toBeDisabled();
       const source = await page.getByRole('region', { name: 'Source', exact: true }).boundingBox();
@@ -38,11 +36,11 @@ for (const width of [1440, 390, 320]) {
         expect(result!.y).toBeGreaterThan(source!.y + source!.height);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await page.screenshot({ path: `output/playwright/web-${width}-${colorScheme}.png`, fullPage: true });
+      await page.screenshot({ path: `${process.env.TABITOMO_REVIEW_DIR || "output"}/playwright/web-${width}-${colorScheme}.png`, fullPage: true });
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await expect(page.getByLabel('Provider', { exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await page.screenshot({ path: `output/playwright/web-settings-${width}-${colorScheme}.png`, fullPage: true });
+      await page.screenshot({ path: `${process.env.TABITOMO_REVIEW_DIR || "output"}/playwright/web-settings-${width}-${colorScheme}.png`, fullPage: true });
       expect(errors).toEqual([]);
     });
   }
@@ -52,7 +50,7 @@ test('translation, mode switching and clear keep source text usable', async ({ p
   await page.route('https://mock.example/v1/chat/completions', (route) => route.fulfill({ headers: corsHeaders,
     json: { id: 'test', object: 'chat.completion', created: 1, model: 'mock-model', choices: [{ index: 0, message: { role: 'assistant', content: '駅はどこですか' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } },
   }));
-  await page.goto('/app');
+  await page.goto('/app/translate');
   await page.getByRole('textbox', { name: 'Source text' }).fill('Where is the station?');
   await expect(page.getByRole('button', { name: 'Copy to clipboard' })).toBeEnabled();
   await page.getByRole('navigation', { name: 'Assistant mode' }).getByRole('button', { name: 'Explain', exact: true }).click();
@@ -71,7 +69,7 @@ test('OpenRouter API key, vision catalog selection, and manual provider fallback
     { id: 'vendor/vision', name: 'Travel Vision', architecture: { input_modalities: ['text', 'image'] } },
     { id: 'vendor/text', name: 'Travel Text', architecture: { input_modalities: ['text'] } },
   ] } }); });
-  await page.goto('/app');
+  await page.goto('/app/translate');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Provider', { exact: true }).selectOption('openrouter');
   await page.locator('#generalApiKey').fill('mock-direct-key');
@@ -102,7 +100,12 @@ test('OpenRouter API key, vision catalog selection, and manual provider fallback
   expect(responsesCalls).toBe(1);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.locator('#generalApiKey')).toHaveValue('mock-direct-key');
+  await page.getByRole('button', { name: 'Local server', exact: true }).click();
   await page.getByLabel('Provider', { exact: true }).selectOption('local-server');
+  await expect(page.locator('#generalApiKey')).toHaveValue('');
+  await page.getByRole('button', { name: 'Remote', exact: true }).click();
+  await expect(page.locator('#generalApiKey')).toHaveValue('mock-direct-key');
+  await page.getByLabel('Provider', { exact: true }).selectOption('deepseek');
   await expect(page.locator('#generalApiKey')).toHaveValue('');
 });
 
@@ -121,7 +124,7 @@ test('voice input follows Q&A mode and permits the same output language', async 
     requestText = route.request().postData() || '';
     return route.fulfill({ headers: corsHeaders, contentType: 'text/event-stream', body: `data: ${JSON.stringify({ id: 'qa', choices: [{ index: 0, delta: { content: 'Use platform two.' }, finish_reason: null }] })}\n\ndata: [DONE]\n\n` });
   });
-  await page.goto('/app');
+  await page.goto('/app/translate');
   await page.getByRole('combobox', { name: 'Target language' }).click();
   await page.getByRole('option', { name: 'Chinese', exact: true }).click();
   await page.getByRole('button', { name: 'Q&A', exact: true }).click();
@@ -145,7 +148,7 @@ test('custom vision OCR displays translated text without a fabricated overlay', 
     usedVision ||= isOCR;
     return route.fulfill({ headers: corsHeaders, json: { choices: [{ message: { content: isOCR ? 'カフェ' : 'Cafe' } }] } });
   });
-  await page.goto('/app');
+  await page.goto('/app/translate');
   await page.getByRole('button', { name: 'Image input' }).click();
   await page.locator('input[type="file"]').setInputFiles({
     name: 'cafe.png', mimeType: 'image/png',
@@ -169,7 +172,7 @@ for (const width of [390, 320]) {
       return route.fulfill({ headers: corsHeaders, json: { choices: [{ message: { content: '# カフェ\nコーヒー ¥400' } }] } });
     });
     await page.route('https://mock.example/v1/chat/completions', (route) => route.fulfill({ headers: corsHeaders, json: { choices: [{ message: { content: 'Cafe — Coffee ¥400' } }] } }));
-    await page.goto('/app');
+    await page.goto('/app/translate');
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('tab', { name: 'Image', exact: true }).click();
     await page.getByRole('button', { name: 'Alibaba Qwen-OCR' }).click();
@@ -181,7 +184,7 @@ for (const width of [390, 320]) {
     await page.getByLabel('Jina API key', { exact: true }).fill('jina-test-key');
     await expect(page.getByLabel('Jina API key')).toHaveAttribute('type', 'password');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: `output/playwright/web-jina-${width}.png`, fullPage: true });
+    await page.screenshot({ path: `${process.env.TABITOMO_REVIEW_DIR || "output"}/playwright/web-jina-${width}.png`, fullPage: true });
     await page.getByRole('button', { name: 'Save Settings', exact: true }).click();
     await expect(page.getByLabel('Jina API key')).toHaveCount(0);
     await page.reload();
@@ -202,10 +205,15 @@ for (const width of [390, 320]) {
 for (const width of [1440, 390, 320]) {
   test(`settings tabs preserve drafts and keep navigation available at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 320 ? 720 : 844 });
-    await page.goto('/app');
+    await page.goto('/app/translate');
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const tabs = page.getByRole('tablist', { name: 'Settings sections' });
     await expect(tabs).toHaveAttribute('aria-orientation', width >= 700 ? 'vertical' : 'horizontal');
+    await expect.poll(() => tabs.evaluate(list => list.scrollWidth - list.clientWidth)).toBeLessThanOrEqual(1);
+    for (const tab of await tabs.getByRole('tab').all()) {
+      const bounds = (await tab.boundingBox())!;
+      expect(Math.min(bounds.width, bounds.height)).toBeGreaterThanOrEqual(44);
+    }
     await page.locator('#generalModel').fill('unsaved-travel-model');
     await page.getByRole('tab', { name: 'AI', exact: true }).focus();
     await page.keyboard.press(width >= 700 ? 'ArrowDown' : 'ArrowRight');
@@ -232,14 +240,22 @@ for (const width of [1440, 390, 320]) {
     await page.getByRole('tab', { name: 'Data', exact: true }).click();
     await expect(page.getByRole('tab', { name: 'Data', exact: true })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: `output/playwright/web-settings-data-${width}.png`, fullPage: true });
+    await page.screenshot({ path: `${process.env.TABITOMO_REVIEW_DIR || "output"}/playwright/web-settings-data-${width}.png`, fullPage: true });
   });
 }
 
-test('Data tab exports and imports encrypted settings including Jina', async ({ page }) => {
-  await page.goto('/app');
+test('Data tab exports and imports encrypted settings including Jina, local speech, local and remote AI and search', async ({ page }) => {
+  await page.goto('/app/translate');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.locator('#generalModel').fill('exported-draft-model');
+  await page.getByRole('button', { name: 'Local server', exact: true }).click();
+  await page.locator('#generalEndpoint').fill('http://127.0.0.1:11434/v1');
+  await page.locator('#generalModel').fill('qwen3:4b');
+  await page.locator('#tt-search-key').fill('deepseek-export-key');
+  await page.getByRole('tab', { name: 'Speech', exact: true }).click();
+  await page.getByRole('button', { name: 'AI Service', exact: true }).click();
+  await page.locator('#speechEndpoint').fill('http://127.0.0.1:8090/v1');
+  await page.getByRole('button', { name: 'Qwen3-ASR 1.7B', exact: true }).click();
   await page.getByRole('tab', { name: 'Image', exact: true }).click();
   await page.getByRole('button', { name: 'Jina OCR', exact: true }).click();
   await page.getByLabel('Jina API key', { exact: true }).fill('jina-export-key');
@@ -254,15 +270,25 @@ test('Data tab exports and imports encrypted settings including Jina', async ({ 
   for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
   const buffer = Buffer.concat(chunks);
   expect(buffer.toString()).not.toContain('jina-export-key');
+  expect(buffer.toString()).not.toContain('deepseek-export-key');
   await page.getByRole('tab', { name: 'AI', exact: true }).click();
   await page.locator('#generalModel').fill('changed-model');
+  await page.locator('#tt-search-key').fill('changed-key');
+  await page.getByRole('button', { name: 'Remote', exact: true }).click();
   await page.getByRole('tab', { name: 'Data', exact: true }).click();
   await page.getByRole('button', { name: 'Import file', exact: true }).click();
   await page.getByPlaceholder('Enter encryption password').fill('test-export-password');
   await page.locator('.config-inline input[type="file"]').setInputFiles({ name: download.suggestedFilename(), mimeType: 'text/plain', buffer });
   await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Local server', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#generalModel')).toHaveValue('qwen3:4b');
+  await expect(page.locator('#tt-search-key')).toHaveValue('deepseek-export-key');
+  await page.getByRole('button', { name: 'Remote', exact: true }).click();
   await expect(page.locator('#generalModel')).toHaveValue('exported-draft-model');
+  await page.getByRole('tab', { name: 'Speech', exact: true }).click();
+  await expect(page.locator('#speechEndpoint')).toHaveValue('http://127.0.0.1:8090/v1');
+  await expect(page.locator('#speechModelName')).toHaveValue('Qwen/Qwen3-ASR-1.7B');
   await page.getByRole('tab', { name: 'Image', exact: true }).click();
   await expect(page.getByLabel('Jina API key', { exact: true })).toHaveValue('jina-export-key');
 });

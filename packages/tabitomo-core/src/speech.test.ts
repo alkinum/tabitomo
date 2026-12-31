@@ -1,9 +1,7 @@
-import { setSharingConsentHandler } from './privacy';
-setSharingConsentHandler(async () => true);
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { DEFAULT_SETTINGS, normalizeSettings, type AISettings } from './settings';
-import { transcribeAudioFile } from './speech';
+import { speechWav, transcribeAudioFile } from './speech';
 
 const originalFetch = globalThis.fetch;
 
@@ -122,7 +120,7 @@ test('transcribeAudioFile posts OpenAI-compatible transcription form data', asyn
   assert.equal(result, 'Where is the station?');
   assert.equal(requestURL, 'https://speech.example.test/v1/audio/transcriptions');
   assert.equal(requestAuthorization, 'Bearer speech-key');
-  assert.equal(requestSignal, abortController.signal);
+  assert.equal(requestSignal?.aborted, false);
   assert.equal(requestBody.get('model'), 'speech-model');
   assert.ok(requestBody.get('file') instanceof Blob);
 });
@@ -195,4 +193,73 @@ test('ASR never sends another provider key to a new endpoint and accepts keyless
   settings.speechRecognition.modelName = 'local-asr';
   assert.equal(await transcribeAudioFile(makeAudioBlob(), settings), 'local result');
   assert.equal(calls, 1);
+});
+
+test('speech WAV uploads are self-contained mono PCM16 files with clipped samples', () => {
+  const bytes = speechWav(Float32Array.of(-2, -0.5, 0, 0.5, 2));
+  const data = new DataView(bytes.buffer);
+  const text = new TextDecoder().decode(bytes);
+  assert.equal(text.slice(0, 4), 'RIFF');
+  assert.equal(data.getUint32(4, true), bytes.length - 8);
+  assert.equal(text.slice(8, 16), 'WAVEfmt ');
+  assert.equal(data.getUint16(20, true), 1);
+  assert.equal(data.getUint16(22, true), 1);
+  assert.equal(data.getUint32(24, true), 16000);
+  assert.equal(data.getUint16(34, true), 16);
+  assert.equal(text.slice(36, 40), 'data');
+  assert.equal(data.getUint32(40, true), 10);
+  assert.deepEqual([0, 1, 2, 3, 4].map(i => data.getInt16(44 + 2 * i, true)), [-32768, -16384, 0, 16384, 32767]);
+});
+
+test('transcription filenames agree with actual recording formats and invalid responses fail explicitly', async () => {
+  const settings = makeSettings({ speechRecognition: { endpoint: 'http://localhost:8080/v1' } });
+  const names: string[] = [];
+  globalThis.fetch = async (_url, init) => {
+    const file = (init?.body as FormData).get('file') as File;
+    names.push(file.name);
+    return Response.json({ text: ' Spoken phrase ' });
+  };
+  for (const type of ['audio/webm;codecs=opus', 'audio/mp4;codecs=mp4a.40.2', 'audio/x-wav', 'audio/ogg', 'audio/mpeg']) {
+    assert.equal(await transcribeAudioFile(new Blob(['audio'], { type }), settings), 'Spoken phrase');
+  }
+  await transcribeAudioFile(new File(['voice'], 'original.m4a', { type: 'audio/mp4' }), settings);
+  assert.deepEqual(names, ['audio.webm', 'audio.m4a', 'audio.wav', 'audio.ogg', 'audio.mp3', 'original.m4a']);
+  globalThis.fetch = async () => Response.json({ text: ['wrong'] });
+  await assert.rejects(transcribeAudioFile(makeAudioBlob(), settings), /returned no transcript/);
+});
+
+test('a dedicated speech key cannot be sent to a fallback service when its endpoint is missing', async () => {
+  let called = false;
+  globalThis.fetch = async () => { called = true; return Response.json({ text: 'wrong destination' }); };
+  await assert.rejects(transcribeAudioFile(makeAudioBlob(), makeSettings({
+    endpoint: 'https://translation.example/v1', apiKey: 'translator-key',
+    speechRecognition: { apiKey: 'speech-key', endpoint: '' },
+  })), /Speech API endpoint/);
+  assert.equal(called, false);
+});
+
+test('aborting transcription cancels the child upload and stops waiting for an unresponsive native transport', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let calls = 0;
+  let child: AbortSignal | undefined;
+  globalThis.fetch = async (_, init) => {
+    calls++;
+    child = init?.signal ?? undefined;
+    return new Promise<Response>(() => {});
+  };
+  const settings = makeSettings({ endpoint: 'http://localhost:9000/v1' });
+  const parent = new AbortController();
+  const pending = assert.rejects(transcribeAudioFile(makeAudioBlob(), settings, parent.signal), { name: 'AbortError' });
+  parent.abort();
+  await pending;
+  assert.equal(child?.aborted, true);
+  await assert.rejects(transcribeAudioFile(makeAudioBlob(), settings, parent.signal), { name: 'AbortError' });
+  assert.equal(calls, 1);
+  const live = new AbortController();
+  const stalled = assert.rejects(transcribeAudioFile(makeAudioBlob(), settings, live.signal), /timed out/);
+  t.mock.timers.tick(90_000);
+  await stalled;
+  assert.equal(calls, 2);
+  assert.equal(child?.aborted, true);
+  assert.equal(live.signal.aborted, false);
 });

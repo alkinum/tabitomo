@@ -2,9 +2,11 @@
 export * from '../../../packages/tabitomo-core/src/settings';
 import { normalizeSettings, type AISettings } from '../../../packages/tabitomo-core/src/settings';
 
-const SETTINGS_KEY = 'tabitomo_ai_settings';
-export const saveSettings = (settings: AISettings): void => {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(normalizeSettings(settings)));
+export const SETTINGS_KEY = 'tabitomo_ai_settings';
+export const saveSettings = (settings: AISettings): AISettings => {
+  const normalized = normalizeSettings(settings);
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(normalized));
+  return normalized;
 };
 export const loadSettings = (): AISettings | null => {
   try {

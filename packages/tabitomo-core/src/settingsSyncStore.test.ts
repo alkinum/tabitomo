@@ -387,3 +387,38 @@ test('enabling while signed out does not consent to a different account signed i
   await d.store.sync();
   assert.equal(d.store.getStatus().state, 'synced');
 });
+
+test('startup and device writes stay available during a pending iCloud fetch', async () => {
+  const d = device(server(createSettingsSyncSnapshot(editOCR(), 200, base())));
+  const started = deferred(), finish = deferred();
+  d.gateLoad(async () => { started.resolve(); await finish.promise; });
+  const sync = d.store.sync();
+  await started.promise;
+  try {
+    const timeout = new Promise<null>(resolve => setImmediate(() => resolve(null)));
+    const profile = await Promise.race([d.store.loadLocal(), timeout]);
+    assert.ok(profile);
+    assert.equal(profile.speechRecognition.localEngine, base().settings.speechRecognition.localEngine);
+    const saved = await Promise.race([d.store.saveLocal(editSpeech(), profile), timeout]);
+    assert.equal(saved?.speechRecognition.localEngine, 'sensevoice');
+    assert.equal(d.loads(), 1);
+    assert.equal(d.saves(), 0);
+  } finally {
+    finish.resolve();
+  }
+  const result = await sync;
+  assert.equal(result?.imageOCR.provider, 'qwen');
+  assert.equal(result?.speechRecognition.localEngine, 'sensevoice');
+  assert.deepEqual(d.cloudValue().settings, result);
+});
+
+test('a first offline edit does not erase untouched groups on an existing account', async () => {
+  const d = device(server(createSettingsSyncSnapshot(editOCR(), 200, base())), null);
+  d.setOffline(true);
+  await d.store.save(editSpeech(), base().settings);
+  d.setOffline(false);
+  const merged = await d.store.sync();
+  assert.equal(merged?.imageOCR.provider, 'qwen');
+  assert.equal(merged?.speechRecognition.localEngine, 'sensevoice');
+  assert.deepEqual(d.cloudValue().settings, merged);
+});

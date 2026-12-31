@@ -1,5 +1,6 @@
 export * from './languages';
 export * from './settings';
+export * from './device';
 export * from './providerPresets';
 export * from './translation';
 export * from './assistant';
@@ -20,3 +21,5 @@ export * from './translationConnection';
 
 export * from './privacy';
 export * from './legal';
+
+export * from './travel';

@@ -1,4 +1,4 @@
-import { normalizeSettings, type AISettings } from './settings';
+import { normalizeSettings, parseStoredSettings, type AISettings } from './settings';
 
 export const SETTINGS_SYNC_SCHEMA_VERSION = 2;
 
@@ -63,6 +63,7 @@ const groupValue = (settings: AISettings, group: SettingsSyncGroup): unknown => 
       translation: settings.translation,
     };
   }
+  if (group === 'generalAI') return { generalAI: settings.generalAI, inference: settings.inference };
   return settings[group];
 };
 
@@ -85,6 +86,7 @@ const applyGroup = (
       translation: clone(source.translation),
     };
   }
+  if (group === 'generalAI') return { ...target, generalAI: clone(source.generalAI), inference: clone(source.inference) };
   return { ...target, [group]: clone(source[group]) };
 };
 
@@ -113,9 +115,12 @@ export function createSettingsSyncSnapshot(
   const groups = {} as SettingsSyncSnapshot['groups'];
 
   for (const group of SETTINGS_SYNC_GROUPS) {
+    // First setup can finish offline before this device has seen the account.
+    // Untouched defaults must not outrank edits already made on another device.
+    const comparison = previous?.settings ?? baseline;
     groups[group] = {
-      updatedAt: previous && groupEquals(previous.settings, normalized, group)
-        ? previous.groups[group].updatedAt
+      updatedAt: comparison && groupEquals(comparison, normalized, group)
+        ? previous?.groups[group].updatedAt ?? 0
         : timestamp,
     };
   }
@@ -146,10 +151,12 @@ export function normalizeSettingsSyncSnapshot(
     && isRecord(value.settings)
     && isRecord(value.groups);
   const settingsValue = isRecord(value.settings) ? value.settings : value;
-  if (!['generalAI', 'provider', 'endpoint', 'modelName', 'apiKey', 'translation', 'speechRecognition', 'imageOCR', 'vlm']
-    .some(key => key in settingsValue)) return null;
+  // A truncated cloud record must not replace intact groups with defaults.
+  if (isV2 && SETTINGS_SYNC_GROUPS.some(group => !isRecord(settingsValue[group]))) return null;
   const updatedAt = validTimestamp(value.updatedAt, fallbackUpdatedAt);
-  const settings = normalizeSettings(settingsValue as Partial<AISettings>);
+  let settings: AISettings;
+  try { settings = parseStoredSettings(settingsValue); }
+  catch { return null; }
   const groups = {} as SettingsSyncSnapshot['groups'];
 
   for (const group of SETTINGS_SYNC_GROUPS) {

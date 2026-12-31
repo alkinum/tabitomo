@@ -11,7 +11,7 @@ export async function performOCR(
 ): Promise<OCRTextLocation[]> {
   const ocr = 'imageOCR' in settings ? settings.imageOCR : settings;
   if (ocr.provider === 'local-ppocr' && !ocr.useGeneralAI) {
-    return performLocalPpocr(imageBase64);
+    return performLocalPpocr(imageBase64, abortSignal);
   }
   return performCloudOCR(imageBase64, settings, abortSignal);
 }

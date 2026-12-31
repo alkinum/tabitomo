@@ -4,8 +4,57 @@ async function configured(page: Page) {
   await page.addInitScript(() => localStorage.setItem('tabitomo_ai_settings', JSON.stringify({
     generalAI: { endpoint: 'https://mock.example/v1', apiKey: 'mock-key', modelName: 'mock-model' },
   })));
-  await page.goto('/app');
+  await page.goto('/app/translate');
 }
+
+test('system contrast, keyboard focus and selected options remain distinct', async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.emulateMedia({ colorScheme: 'light', contrast: 'no-preference' });
+  await page.goto('/app');
+  const plan = page.getByRole('link', { name: 'Plan', exact: true });
+  await expect(plan).toHaveAttribute('aria-current', 'page');
+  const color = () => page.evaluate(() => document.documentElement.style.getPropertyValue('--tt-travel-muted'));
+  const defaultColor = await color();
+  // Playwright's Firefox backend doesn't emulate prefers-contrast on its own.
+  if (browserName !== 'firefox') {
+    await page.emulateMedia({ contrast: 'more' });
+    await expect.poll(color).not.toBe(defaultColor);
+    await expect(plan).toHaveCSS('text-decoration-line', 'underline');
+    await page.emulateMedia({ contrast: 'no-preference' });
+    await expect.poll(color).toBe(defaultColor);
+  }
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expect(plan).toHaveCSS('text-decoration-line', 'underline');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const speech = page.getByRole('tab', { name: 'Speech', exact: true });
+  await speech.click();
+  await expect(speech).toHaveCSS('text-decoration-line', 'underline');
+  const group = page.getByRole('group', { name: 'Speech provider' });
+  const local = group.getByRole('button', { name: 'Local Model' });
+  await local.focus();
+  await local.press('Space');
+  await expect(local).toHaveAttribute('aria-pressed', 'true');
+  await expect(local).toHaveCSS('text-decoration-line', 'underline');
+  await expect(group.getByRole('button', { name: 'Web Speech' })).toHaveAttribute('aria-pressed', 'false');
+  const toggle = page.getByRole('switch', { name: 'Enable Realtime Transcription' });
+  const checkToggle = () => toggle.evaluate(el => {
+    const track = el.querySelector('.tt-switch-track')!;
+    const thumb = el.querySelector('.tt-switch-thumb')!;
+    const distinct = getComputedStyle(thumb).backgroundColor !== getComputedStyle(track).backgroundColor;
+    const right = thumb.getBoundingClientRect().left - track.getBoundingClientRect().left > 10;
+    return distinct && right === (el.getAttribute('aria-checked') === 'true');
+  });
+  await expect.poll(checkToggle).toBe(true);
+  await toggle.click();
+  await expect.poll(checkToggle).toBe(true);
+  await page.getByRole('tab', { name: 'Image', exact: true }).click();
+  const source = page.getByRole('group', { name: 'Image translation source', exact: true });
+  const ocr = source.getByRole('button', { name: 'OCR settings' });
+  await ocr.click();
+  await expect(ocr).toHaveAttribute('aria-pressed', 'true');
+  await expect(source.getByRole('button', { name: 'General AI' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByText('OCR settings used by VLM')).toBeVisible();
+});
 
 for (const width of [320, 390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
   test(`all settings sections stay usable at ${width}px ${colorScheme}`, async ({ page }, testInfo) => {
@@ -26,7 +75,7 @@ for (const width of [320, 390, 1440]) for (const colorScheme of ['light', 'dark'
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(width);
       expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-      await page.screenshot({ animations: 'disabled', path: `output/ui-review-2026-09-22/web/${testInfo.project.name}-${width}-${colorScheme}-${name.toLowerCase()}.png` });
+      await page.screenshot({ animations: 'disabled', path: `${process.env.TABITOMO_REVIEW_DIR || "output"}/ui-review-2026-09-22/web/${testInfo.project.name}-${width}-${colorScheme}-${name.toLowerCase()}.png` });
     }
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(dialog).toHaveCount(0);

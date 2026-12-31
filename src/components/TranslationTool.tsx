@@ -1,19 +1,22 @@
-import { requestSharingConsent } from '../../packages/tabitomo-core/src/privacy';
-import ReactMarkdown from 'react-markdown';
+import { useTravel } from '../travel/context';
+import { webTravel } from '../travel/platform';
+import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { hasProviderConnection } from '../utils/config/settings';
+import { hasGeneralAISettings } from '../utils/config/settings';
 import React, { useEffect, useState, useRef, useCallback, lazy, Suspense } from 'react';
 import { translateText, SUPPORTED_LANGUAGES, type LanguageCode } from '../utils/translation/translation';
 import { speakText, stopSpeaking, getSpeechLocale } from '../utils/audio/speech';
 import { transcribeCloudAudio } from '../utils/audio/audioTranscription';
 import { RealtimeTranscriptionService } from '../utils/audio/realtimeTranscription';
-import { localAsrService } from '../utils/audio/localAsr';
+import { transcribeLocalRecording } from '../utils/audio/localAsr';
 import { performOCR, imageToBase64, streamTranslateImageWithVLM } from '../utils/image/imageOcr';
 import { getSpeechConnection } from '../../packages/tabitomo-core/src/speech';
 import { isLocalProviderEndpoint } from '../utils/config/settings';
-import { supportsOCROverlay } from '../../packages/tabitomo-core/src/inputOptions';
+import { translatedOverlay } from '../utils/image/overlay';
+import { translateOCRLines } from '../../packages/tabitomo-core/src/image';
+import { imageSetupIssue, supportsOCROverlay } from '../../packages/tabitomo-core/src/inputOptions';
 import { explainWord, quickQA } from '../utils/translation/explanation';
-import { Mic, Image as ImageIcon, ArrowLeftRight, X, Copy, Check, Volume2, Camera, Keyboard, Settings, Loader2 } from 'lucide-react';
+import { Mic, Image as ImageIcon, ArrowLeftRight, X, Copy, Check, Volume2, Camera, Keyboard, Loader2 } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 import { AISettings } from '../utils/config/settings';
 import { ImageLightbox } from './ImageLightbox';
@@ -28,6 +31,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from './ui/select';
+
+// Provider Markdown is untrusted. Do not let an answer trigger automatic
+// network requests, even when it was generated entirely on the device.
+const assistantMarkdown: Components = {
+  img: ({ alt }) => <>{alt}</>,
+  a: ({ href, children }) => {
+    try {
+      const url = new URL(href ?? '');
+      if (url.protocol === 'https:' && !url.username && !url.password)
+        return <a href={url.href} target="_blank" rel="noopener noreferrer">{children}</a>;
+    } catch { /* Render unsupported and relative links as text. */ }
+    return <>{children}</>;
+  },
+};
 
 // Web Speech API types
 interface SpeechRecognitionEvent extends Event {
@@ -48,6 +65,7 @@ interface SpeechRecognition extends EventTarget {
   onend: () => void;
   start: () => void;
   stop: () => void;
+  abort?: () => void;
 }
 
 declare global {
@@ -67,6 +85,7 @@ type InputMethod = 'text' | 'image' | 'qa';
 type TextMode = 'translation' | 'explanation';
 
 interface TranslationToolProps {
+  taskChanged(task: 'translation' | 'image' | 'general'): void;
   settings: AISettings;
   onOpenSettings: (initialTab?: 'general' | 'translation' | 'speech' | 'image') => void;
 }
@@ -79,7 +98,7 @@ interface CachedTranslation {
 // Cache duration: 10 minutes
 const CACHE_DURATION = 10 * 60 * 1000;
 
-export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOpenSettings }) => {
+export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOpenSettings, taskChanged }) => {
   // Language state
   const [sourceLang, setSourceLang] = useState<LanguageCode>('zh');
   const [targetLang, setTargetLang] = useState<LanguageCode>('ja');
@@ -131,6 +150,7 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
   const speechProvider = settings.speechRecognition.provider;
   // Toast hook
   const { toast } = useToast();
+  const { go, state: travelState } = useTravel();
 
   const cancelAudio = useCallback(() => {
     recordingSessionRef.current += 1;
@@ -144,26 +164,44 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
       recognition.onresult = () => {};
       recognition.onerror = () => {};
       recognition.onend = () => {};
-      try { recognition.stop(); } catch { /* Already stopped. */ }
+      try { if (recognition.abort) recognition.abort(); else recognition.stop(); } catch { /* Already stopped. */ }
     }
     const recorder = mediaRecorderRef.current;
     mediaRecorderRef.current = null;
     if (recorder) {
       recorder.onstop = null;
-      if (recorder.state !== 'inactive') recorder.stop();
+      recorder.ondataavailable = recorder.onerror = null;
+      try { if (recorder.state !== 'inactive') recorder.stop(); } catch { /* The device disconnected. */ }
       recorder.stream.getTracks().forEach(track => track.stop());
     }
     const realtime = realtimeTranscriptionRef.current;
     realtimeTranscriptionRef.current = null;
-    if (realtime) void realtime.stop().catch(() => {});
+    if (realtime) void realtime.cancel().catch(() => {});
     setIsRecording(false);
     setIsTranscribing(false);
     setInterimTranscript('');
   }, []);
   useEffect(() => cancelAudio, [settings, inputMethod, sourceLang, targetLang, textMode, cancelAudio]);
 
+  useEffect(() => {
+    const release = () => {
+      cancelAudio();
+      setIsCameraOpen(false);
+    };
+    const visibility = () => { if (document.hidden) release(); };
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', release);
+    return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', release);
+    };
+  }, [cancelAudio]);
+
   const cancelWorkspaceRequest = useCallback(() => {
     imageSelectionRef.current += 1;
+    if (explanationAbortControllerRef.current || qaAbortControllerRef.current || imageAbortControllerRef.current) {
+      setTargetText('');
+    }
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     debounceTimerRef.current = null;
     for (const ref of [translationAbortControllerRef, explanationAbortControllerRef, qaAbortControllerRef, imageAbortControllerRef]) {
@@ -176,12 +214,21 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     setError(null);
   }, []);
 
+  // Reopening a hidden React Activity reconnects effects. Preserve the draft
+  // and completed result in memory, but never restart a request or a camera.
+  const lastSettings = useRef(settings);
   useEffect(() => {
-    cancelWorkspaceRequest();
-    translationCacheRef.current.clear();
-    setTargetText('');
-    setTranslatedImage(null);
-    return cancelWorkspaceRequest;
+    if (lastSettings.current !== settings) {
+      lastSettings.current = settings;
+      translationCacheRef.current.clear();
+      setTargetText('');
+      setTranslatedImage(null);
+    }
+    return () => {
+      cancelWorkspaceRequest();
+      setIsCameraOpen(false);
+      setIsLightboxOpen(false);
+    };
   }, [settings, cancelWorkspaceRequest]);
 
   useEffect(() => {
@@ -206,40 +253,7 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
 
   // Check if general AI service is configured
   const isGeneralAIConfigured = () => {
-    return !!(hasProviderConnection(settings.generalAI));
-  };
-
-  // Check if VLM is configured
-  const isVLMConfigured = () => {
-    const vlmConfig = settings.vlm;
-
-    if (vlmConfig.useGeneralAI) {
-      // Using general AI settings
-      return isGeneralAIConfigured();
-    } else if (vlmConfig.useCustom) {
-      // Using custom VLM settings
-      return !!(hasProviderConnection(vlmConfig));
-    } else {
-      // Using OCR settings - check if OCR is using General AI or its own settings
-      if (settings.imageOCR.useGeneralAI) {
-        return isGeneralAIConfigured();
-      } else if (settings.imageOCR.provider === 'local-ppocr' || settings.imageOCR.provider === 'jina') {
-        return false;
-      } else {
-        return !!(hasProviderConnection(settings.imageOCR));
-      }
-    }
-  };
-
-  // Check if OCR is configured
-  const isOCRConfigured = () => {
-    if (settings.imageOCR.useGeneralAI) {
-      return isGeneralAIConfigured();
-    } else if (settings.imageOCR.provider === 'local-ppocr') {
-      return true;
-    } else {
-      return !!(hasProviderConnection(settings.imageOCR));
-    }
+    return hasGeneralAISettings(settings);
   };
 
   // Handle input method change and clear inputs
@@ -415,10 +429,8 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     } catch (error) {
       // Don't show error if request was cancelled
       if (abortController.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
-        console.log('[Translation] Request was cancelled');
         return;
       }
-      console.error('Translation error:', error);
       setError(error instanceof Error ? error.message : 'Translation failed');
       setTargetText('');
     } finally {
@@ -492,10 +504,8 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     } catch (error) {
       // Don't show error if request was cancelled
       if (abortController.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
-        console.log('[Explanation] Request was cancelled');
         return;
       }
-      console.error('Explanation error:', error);
       setError(error instanceof Error ? error.message : 'Explanation failed');
       setTargetText('');
     } finally {
@@ -571,10 +581,8 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     } catch (error) {
       // Don't show error if request was cancelled
       if (abortController.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
-        console.log('[Q/A] Request was cancelled');
         return;
       }
-      console.error('Q/A error:', error);
       setError(error instanceof Error ? error.message : 'Q/A failed');
       setTargetText('');
     } finally {
@@ -657,7 +665,7 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     if (speechProvider === 'openai-compatible') {
       const connection = getSpeechConnection(settings);
       if (!connection.endpoint || !connection.modelName || (!connection.apiKey && !isLocalProviderEndpoint(connection.endpoint))) {
-        setError('Configure the speech endpoint, model and API key before recording.');
+        setError('Choose a speech server and model. Remote services also need an API key.');
         onOpenSettings('speech');
         return;
       }
@@ -667,11 +675,10 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     const session = ++recordingSessionRef.current;
     const current = () => session === recordingSessionRef.current;
     recordingStartingRef.current = true;
-    setSourceText(''); setTargetText(''); setInterimTranscript('');
+    setSourceText(''); setTargetText(''); setInterimTranscript(''); setError(null);
     setIsRecording(true);
     try {
       if (speechProvider === 'web-speech') {
-        await requestSharingConsent('browser-speech', 'audio');
         if (!current()) return;
         const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SpeechRecognitionAPI) throw new Error('Voice recognition is not supported in this browser.');
@@ -699,6 +706,7 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
           recognitionRef.current = null;
           setIsRecording(false);
           if (transcript.trim()) runCurrentText(transcript.trim());
+          else setError('No speech detected. Try recording again.');
         };
         recognition.start();
         return;
@@ -718,11 +726,15 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
               if (current() && transcript.trim()) runCurrentText(transcript.trim());
             }, 800);
           },
-          onError: error => { if (current()) setError(error.message); },
+          onError: error => {
+            if (!current()) return;
+            cancelAudio();
+            setError(error.message);
+          },
         });
         realtimeTranscriptionRef.current = realtime;
         await realtime.start();
-        if (!current()) await realtime.stop();
+        if (!current()) await realtime.cancel();
         return;
       }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -732,6 +744,11 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
         mediaRecorderRef.current = recorder;
         const chunks: Blob[] = [];
         recorder.ondataavailable = event => { if (event.data.size > 0) chunks.push(event.data); };
+        recorder.onerror = () => {
+          if (!current()) return;
+          cancelAudio();
+          setError('Voice recording was interrupted. Try again.');
+        };
         recorder.onstop = async () => {
           stream.getTracks().forEach(track => track.stop());
           if (!current()) return;
@@ -742,9 +759,13 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
           try {
             const blob = new Blob(chunks, { type: recorder.mimeType || chunks[0]?.type || 'audio/webm' });
             const text = speechProvider === 'local'
-              ? await localAsrService.transcribeBlob(blob, settings, { sourceLang })
+              ? await transcribeLocalRecording(blob, settings, sourceLang, controller.signal)
               : await transcribeCloudAudio(blob, settings, controller.signal);
-            if (current()) { setSourceText(text); if (text.trim()) runCurrentText(text); }
+            if (current()) {
+              setSourceText(text);
+              if (text.trim()) runCurrentText(text);
+              else setError('No speech detected. Try recording again.');
+            }
           } catch (error) {
             if (current() && !controller.signal.aborted) setError(error instanceof Error ? error.message : 'Transcription failed');
           } finally {
@@ -772,7 +793,6 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     if (realtimeTranslationTimerRef.current) clearTimeout(realtimeTranslationTimerRef.current);
     const realtime = realtimeTranscriptionRef.current;
     if (realtime) {
-      realtimeTranscriptionRef.current = null;
       setIsRecording(false); setIsTranscribing(true);
       try {
         const transcript = await realtime.stop();
@@ -780,14 +800,22 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
         if (realtimeTranslationTimerRef.current) clearTimeout(realtimeTranslationTimerRef.current);
         setInterimTranscript(''); setSourceText(transcript);
         if (transcript.trim()) runCurrentText(transcript.trim());
+        else setError('No speech detected. Try recording again.');
       } catch (error) {
         if (session === recordingSessionRef.current) setError(error instanceof Error ? error.message : 'Could not finish voice input.');
       } finally {
+        if (realtimeTranscriptionRef.current === realtime) realtimeTranscriptionRef.current = null;
         if (session === recordingSessionRef.current) setIsTranscribing(false);
       }
       return;
     }
-    if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
+    if (mediaRecorderRef.current?.state === 'recording') {
+      try { mediaRecorderRef.current.stop(); }
+      catch {
+        cancelAudio();
+        setError('Could not finish recording. Try again.');
+      }
+    }
     if (recognitionRef.current) {
       try { recognitionRef.current.stop(); }
       catch { cancelAudio(); }
@@ -823,461 +851,34 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
       setTranslatedImage(null);
       setImage(base64Image);
 
-      // VLM Mode: Direct translation without OCR (with streaming)
+      const signal = abortController.signal;
+      const issue = imageSetupIssue(settings, visionMode ? 'vlm' : 'ocr');
+      if (issue) throw new Error(issue);
       if (visionMode) {
-        console.log('[Image VLM] Starting VLM streaming translation...');
-
-        // Check if VLM is configured
-        if (!isVLMConfigured()) {
-          setIsProcessingImage(false);
-          setError('Configure Vision translation in Image settings, or choose OCR text.');
-          imageAbortControllerRef.current = null;
-          toast({
-            variant: "destructive",
-            title: "VLM Service Required",
-            description: "Please configure VLM service in Settings (General AI, OCR, or Custom VLM).",
-            action: (
-              <button
-                onClick={() => onOpenSettings('general')}
-                className="px-3 py-1.5 bg-white text-indigo-600 text-xs rounded-lg hover:bg-indigo-50"
-              >
-                Open Settings
-              </button>
-            ),
-          });
-          return;
-        }
-
-        setSourceText(''); // No source text in VLM mode
-        setTargetText(''); // Clear target text before streaming
-        setTranslatedImage(null); // No translated image in VLM mode
-
         let streamedText = '';
-
-        try {
-          for await (const chunk of streamTranslateImageWithVLM(base64Image, sourceLang, targetLang, settings, abortController.signal)) {
-            // Check if request was cancelled
-            if (abortController.signal.aborted) {
-              break;
-            }
-
-            streamedText += chunk;
-            setTargetText(streamedText);
-          }
-          console.log('[Image VLM] VLM translation completed');
-        } catch (err) {
-          // Don't show error if request was cancelled
-          if (abortController.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
-            console.log('[Image VLM] Request was cancelled');
-            return;
-          }
-          console.error('[Image VLM] Streaming error:', err);
-          setError(err instanceof Error ? err.message : 'VLM translation failed');
-        } finally {
-          // Only clear loading state if this is still the active request
-          if (imageAbortControllerRef.current === abortController) {
-            setIsProcessingImage(false);
-            imageAbortControllerRef.current = null;
-          }
+        for await (const chunk of streamTranslateImageWithVLM(base64Image, sourceLang, targetLang, settings, signal)) {
+          if (signal.aborted) return;
+          streamedText += chunk;
+          setTargetText(streamedText);
         }
-
-        console.log('[Image VLM] Complete!');
         return;
       }
 
-      if (!isOCRConfigured()) throw new Error('Connect an OCR provider in Image settings.');
-      // OCR Mode: OCR + Canvas overlay
-      console.log('[Image OCR] Starting OCR process...');
-      console.log('[Image OCR] Image size:', base64Image.length, 'bytes');
-
-      // Perform OCR
-      const ocrTexts = await performOCR(base64Image, settings, abortController.signal);
-
-      // Check if request was cancelled after OCR
-      if (abortController.signal.aborted) {
-        console.log('[Image OCR] Request was cancelled after OCR');
-        return;
-      }
-
-      console.log('[Image OCR] OCR completed, found', ocrTexts.length, 'text regions');
-      console.log('[Image OCR] OCR results:', ocrTexts.map((ocr, idx) => ({
-        index: idx,
-        text: ocr.text,
-        location: ocr.location,
-        rotate_rect: ocr.rotate_rect,
-      })));
-
-      // Batch translate all detected texts
-      console.log('[Image Translation] Starting batch translation for', ocrTexts.length, 'texts');
-      const translations = await Promise.all(
-        ocrTexts.map(async (ocr, idx) => {
-          console.log(`[Image Translation] Translating text ${idx + 1}/${ocrTexts.length}: "${ocr.text}"`);
-          const result = await translateText(ocr.text, sourceLang, targetLang, settings, abortController.signal);
-          console.log(`[Image Translation] Result ${idx + 1}: "${result}"`);
-          return result;
-        })
-      );
-
-      // Check if request was cancelled after translation
-      if (abortController.signal.aborted) {
-        console.log('[Image Translation] Request was cancelled after translation');
-        return;
-      }
-
-      console.log('[Image Translation] All translations completed');
-
-      if (!ocrTexts.some((line) => line.rotate_rect)) {
-        setTranslatedImage(null);
-        setSourceText(ocrTexts.map((line) => line.text).join('\n'));
-        setTargetText(translations.join('\n'));
-        setIsProcessingImage(false); imageAbortControllerRef.current = null;
-        if (!ocrTexts.length) setError('No readable text found. Try a clearer photo.');
-        return;
-      }
-
-      // Create canvas for image overlay
-      console.log('[Canvas] Creating canvas for image overlay');
-      const img = new Image();
-      img.onload = () => {
-        if (abortController.signal.aborted) return;
-        const canvas = document.createElement('canvas');
-        canvas.width = img.width;
-        canvas.height = img.height;
-        console.log('[Canvas] Canvas size:', canvas.width, 'x', canvas.height);
-        const ctx = canvas.getContext('2d');
-
-        if (ctx) {
-          // Draw original image
-          console.log('[Canvas] Drawing original image');
-          ctx.drawImage(img, 0, 0);
-
-          // Overlay translated text
-          ctx.textBaseline = 'middle';
-          console.log('[Canvas] Starting text overlay for', translations.length, 'translations');
-
-          // Track occupied rectangles to avoid overlapping
-          const occupiedRects: Array<{ x: number; y: number; width: number; height: number }> = [];
-
-          // Helper function to check if two rectangles overlap
-          const checkOverlap = (
-            rect1: { x: number; y: number; width: number; height: number },
-            rect2: { x: number; y: number; width: number; height: number }
-          ): boolean => {
-            return !(
-              rect1.x + rect1.width < rect2.x ||
-              rect2.x + rect2.width < rect1.x ||
-              rect1.y + rect1.height < rect2.y ||
-              rect2.y + rect2.height < rect1.y
-            );
-          };
-
-          // Helper function to adjust position to avoid overlap
-          const adjustPosition = (
-            cx: number,
-            cy: number,
-            width: number,
-            height: number,
-            fontSize: number,
-            minFontSize: number
-          ): { cx: number; cy: number; fontSize: number; width: number; height: number } => {
-            let adjusted = { cx, cy, fontSize, width, height };
-            let attempts = 0;
-            const maxAttempts = 20;
-
-            while (attempts < maxAttempts) {
-              const currentRect = {
-                x: adjusted.cx - adjusted.width / 2,
-                y: adjusted.cy - adjusted.height / 2,
-                width: adjusted.width,
-                height: adjusted.height
-              };
-
-              // Check if current position overlaps with any occupied rect
-              const hasOverlap = occupiedRects.some(occupied => checkOverlap(currentRect, occupied));
-
-              if (!hasOverlap) {
-                return adjusted;
-              }
-
-              // First try to reduce font size (down to 90% of current, but not below minimum)
-              if (attempts < 5 && adjusted.fontSize > minFontSize * 1.2) {
-                const newFontSize = Math.max(minFontSize, adjusted.fontSize * 0.9);
-                const scale = newFontSize / adjusted.fontSize;
-                adjusted = {
-                  cx: adjusted.cx,
-                  cy: adjusted.cy,
-                  fontSize: newFontSize,
-                  width: adjusted.width * scale,
-                  height: adjusted.height * scale
-                };
-                attempts++;
-                continue;
-              }
-
-              // Then try moving in different directions
-              const offset = 10 * (attempts - 4);
-              const directions = [
-                { dx: 0, dy: -offset }, // up
-                { dx: 0, dy: offset },  // down
-                { dx: -offset, dy: 0 }, // left
-                { dx: offset, dy: 0 },  // right
-                { dx: -offset, dy: -offset }, // up-left
-                { dx: offset, dy: -offset },  // up-right
-                { dx: -offset, dy: offset },  // down-left
-                { dx: offset, dy: offset },   // down-right
-              ];
-
-              for (const dir of directions) {
-                const testPos = {
-                  cx: cx + dir.dx,
-                  cy: cy + dir.dy,
-                  fontSize: adjusted.fontSize,
-                  width: adjusted.width,
-                  height: adjusted.height
-                };
-                const testRect = {
-                  x: testPos.cx - testPos.width / 2,
-                  y: testPos.cy - testPos.height / 2,
-                  width: testPos.width,
-                  height: testPos.height
-                };
-
-                if (!occupiedRects.some(occupied => checkOverlap(testRect, occupied))) {
-                  adjusted = testPos;
-                  return adjusted;
-                }
-              }
-
-              attempts++;
-            }
-
-            // If couldn't find non-overlapping position, return original
-            return { cx, cy, fontSize, width, height };
-          };
-
-          translations.forEach((translatedText, index) => {
-            const ocr = ocrTexts[index];
-
-            // Skip if no location or rotate_rect data
-            if (!ocr.rotate_rect || ocr.rotate_rect.length !== 5) {
-              console.log(`[Canvas] Skipping text ${index + 1}: missing rotate_rect data`);
-              return;
-            }
-
-            const [cx, cy, width, height, angle] = ocr.rotate_rect;
-
-            // Validate dimensions
-            if (!cx || !cy || !width || !height || width <= 0 || height <= 0) {
-              console.log(`[Canvas] Skipping text ${index + 1}: invalid dimensions`, { cx, cy, width, height });
-              return;
-            }
-
-            try {
-              ctx.save();
-
-              // Split text by newlines if present
-              const lines = translatedText.split('\n');
-
-              // Calculate appropriate font size
-              const minFontSize = 12;
-              const maxFontSize = 48;
-              const baseFontSize = Math.min(width, height) * 0.5;
-              const fontSize = Math.max(minFontSize, Math.min(baseFontSize / lines.length, maxFontSize));
-
-              ctx.font = `${fontSize}px Arial`;
-
-              // Function to wrap text within width
-              const wrapText = (text: string, maxWidth: number): string[] => {
-                const words = text.split('');
-                const wrappedLines: string[] = [];
-                let currentLine = '';
-
-                for (const char of words) {
-                  const testLine = currentLine + char;
-                  const metrics = ctx.measureText(testLine);
-
-                  if (metrics.width > maxWidth && currentLine.length > 0) {
-                    wrappedLines.push(currentLine);
-                    currentLine = char;
-                  } else {
-                    currentLine = testLine;
-                  }
-                }
-                if (currentLine) {
-                  wrappedLines.push(currentLine);
-                }
-                return wrappedLines;
-              };
-
-              // Process all lines and wrap if needed
-              const maxWidth = width * 0.9;
-              const maxHeight = height * 0.9;
-              const allWrappedLines: string[] = [];
-
-              for (const line of lines) {
-                const wrapped = wrapText(line, maxWidth);
-                allWrappedLines.push(...wrapped);
-              }
-
-              // Calculate required dimensions
-              const lineHeight = fontSize * 1.3;
-              const totalHeight = allWrappedLines.length * lineHeight;
-              const maxTextWidth = Math.max(...allWrappedLines.map(line => ctx.measureText(line).width));
-
-              // Expand rect if needed to fit text at minimum readable size
-              let finalWidth = width;
-              let finalHeight = height;
-
-              if (totalHeight > maxHeight || maxTextWidth > maxWidth) {
-                const requiredWidth = maxTextWidth / 0.9;
-                const requiredHeight = totalHeight / 0.9;
-
-                finalWidth = Math.max(width, requiredWidth);
-                finalHeight = Math.max(height, requiredHeight);
-              }
-
-              // Adjust position to avoid overlap (only adjust if angle is 0 or close to it)
-              let adjustedCx = cx;
-              let adjustedCy = cy;
-              let adjustedFontSize = fontSize;
-              let adjustedWidth = finalWidth;
-              let adjustedHeight = finalHeight;
-
-              if (Math.abs(angle || 0) < 5) {
-                const adjusted = adjustPosition(cx, cy, finalWidth, finalHeight, fontSize, minFontSize);
-                adjustedCx = adjusted.cx;
-                adjustedCy = adjusted.cy;
-                adjustedFontSize = adjusted.fontSize;
-                adjustedWidth = adjusted.width;
-                adjustedHeight = adjusted.height;
-
-                // If font size was adjusted, recalculate text wrapping
-                if (adjustedFontSize !== fontSize) {
-                  ctx.font = `${adjustedFontSize}px Arial`;
-
-                  // Recalculate wrapping with new font size
-                  const newMaxWidth = adjustedWidth * 0.9;
-                  const newAllWrappedLines: string[] = [];
-
-                  for (const line of lines) {
-                    const wrapped = wrapText(line, newMaxWidth);
-                    newAllWrappedLines.push(...wrapped);
-                  }
-
-                  // Update line height and total height
-                  const newLineHeight = adjustedFontSize * 1.3;
-                  const newTotalHeight = newAllWrappedLines.length * newLineHeight;
-
-                  // Update height if needed
-                  if (newTotalHeight > adjustedHeight * 0.9) {
-                    adjustedHeight = newTotalHeight / 0.9;
-                  }
-
-                  // Replace wrapped lines
-                  allWrappedLines.length = 0;
-                  allWrappedLines.push(...newAllWrappedLines);
-                }
-              }
-
-              console.log(`[Canvas] Drawing text ${index + 1}:`, {
-                original: ocr.text,
-                translated: translatedText,
-                originalPos: [cx, cy],
-                adjustedPos: [adjustedCx, adjustedCy],
-                size: [adjustedWidth, adjustedHeight],
-                fontSize: adjustedFontSize,
-                angle: angle || 0,
-              });
-
-              // Move to adjusted center and rotate
-              ctx.translate(adjustedCx, adjustedCy);
-              ctx.rotate(((angle || 0) * Math.PI) / 180);
-
-              // Set font size (use adjusted if it was changed)
-              ctx.font = `${adjustedFontSize}px Arial`;
-
-              // Calculate line height with adjusted font size
-              const adjustedLineHeight = adjustedFontSize * 1.3;
-
-              // Fill background with semi-transparent white
-              ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-              ctx.fillRect(-adjustedWidth / 2, -adjustedHeight / 2, adjustedWidth, adjustedHeight);
-
-              // Draw text lines
-              ctx.fillStyle = '#000000';
-              ctx.textAlign = 'center';
-              ctx.textBaseline = 'middle';
-
-              const startY = -(allWrappedLines.length - 1) * adjustedLineHeight / 2;
-
-              allWrappedLines.forEach((line, i) => {
-                ctx.fillText(line, 0, startY + i * adjustedLineHeight);
-              });
-
-              // Add to occupied rects
-              occupiedRects.push({
-                x: adjustedCx - adjustedWidth / 2,
-                y: adjustedCy - adjustedHeight / 2,
-                width: adjustedWidth,
-                height: adjustedHeight
-              });
-
-              ctx.restore();
-            } catch (err) {
-              console.error(`[Canvas] Error drawing text ${index + 1}:`, err);
-              ctx.restore();
-            }
-          });
-
-          // Set translated image
-          const translatedImageUrl = canvas.toDataURL();
-          console.log('[Canvas] Canvas rendered, image size:', translatedImageUrl.length, 'bytes');
-          setTranslatedImage(translatedImageUrl);
-
-          // Set as source text (join all original texts)
-          const allText = ocrTexts.map(o => o.text).join('\n');
-          setSourceText(allText);
-          console.log('[Image OCR] Source text set:', allText);
-
-          // Set as target text (join all translations)
-          const allTranslations = translations.join('\n');
-          setTargetText(allTranslations);
-          console.log('[Image Translation] Target text set:', allTranslations);
-
-          // Keep original image in input area, show translated in output
-          // Only clear loading state if this is still the active request
-          if (imageAbortControllerRef.current === abortController) {
-            setIsProcessingImage(false);
-            imageAbortControllerRef.current = null;
-          }
-          console.log('[Image Processing] Complete!');
-        } else {
-          setError('Could not create the image overlay. Try Vision translation.');
-          setIsProcessingImage(false);
-          imageAbortControllerRef.current = null;
-        }
-      };
-      img.onerror = (err) => {
-        console.error('[Canvas] Failed to load image:', err);
-        if (abortController.signal.aborted) return;
-        setError('Failed to load image for processing');
-        // Only clear loading state if this is still the active request
-        if (imageAbortControllerRef.current === abortController) {
-          setIsProcessingImage(false);
-          imageAbortControllerRef.current = null;
-        }
-      };
-      img.src = base64Image;
+      const ocrTexts = await performOCR(base64Image, settings, signal);
+      if (signal.aborted) return;
+      if (!ocrTexts.length) throw new Error('No readable text found. Try a clearer photo.');
+      const translations = await translateOCRLines(ocrTexts, sourceLang, targetLang, settings, signal);
+      if (signal.aborted) return;
+      const overlay = await translatedOverlay(base64Image, ocrTexts, translations, signal).catch(() => null);
+      if (signal.aborted) return;
+      setSourceText(ocrTexts.map(line => line.text).join('\n'));
+      setTargetText(translations.join('\n'));
+      setTranslatedImage(overlay);
     } catch (err) {
-      // Don't show error if request was cancelled
-      if (abortController.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
-        console.log('[Image Processing] Request was cancelled');
-        return;
-      }
-      console.error('[Image Processing] Error:', err);
-      setError(err instanceof Error ? err.message : 'OCR failed');
-      // Keep the selected image so the user can retry.
-      // Only clear loading state if this is still the active request
+      if (abortController.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
+      setTargetText('');
+      setError(err instanceof Error ? err.message : 'Image translation failed. Try again.');
+    } finally {
       if (imageAbortControllerRef.current === abortController) {
         setIsProcessingImage(false);
         imageAbortControllerRef.current = null;
@@ -1304,7 +905,7 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
         if (selection !== imageSelectionRef.current) return;
         await processImage(base64Image);
       } catch (err) {
-        console.error('Image processing error:', err);
+        if (selection !== imageSelectionRef.current) return;
         setError(err instanceof Error ? err.message : 'Image processing failed');
       }
     },
@@ -1326,13 +927,13 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     else void handleTranslate(sourceText, sourceLang, targetLang);
   };
   const busy = isTranslating || isProcessingImage || isTranscribing;
+  useEffect(() => {
+    taskChanged(inputMethod === 'image' ? 'image' : inputMethod === 'qa' || textMode === 'explanation' ? 'general' : 'translation');
+  }, [inputMethod, textMode, taskChanged]);
   const assistantMode = inputMethod === 'qa' || (inputMethod === 'text' && textMode === 'explanation');
   const resultTitle = inputMethod === 'qa' ? 'Answer' : textMode === 'explanation' ? 'Explanation' : 'Translation';
   return <main className="tabitomo-workspace" aria-label="Translation workspace">
-    <header className="workspace-brandbar">
-      <div className="workspace-brand"><img src="/icons/buddy.png" alt="" /><h1>tabitomo</h1></div>
-      <button type="button" className="workspace-icon" title="Settings" aria-label="Settings" onClick={() => onOpenSettings()}><Settings size={20} /></button>
-    </header>
+    <h1 className="sr-only">Translate</h1>
     <nav className="workspace-modes" aria-label="Assistant mode">
       <button disabled={isRecording} aria-pressed={!assistantMode} onClick={() => selectWorkspaceMode('translation')}>Translate</button>
       <button disabled={isRecording} aria-pressed={inputMethod === 'text' && textMode === 'explanation'} onClick={() => selectWorkspaceMode('explanation')}>Explain</button>
@@ -1349,7 +950,24 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     </div>
     <div className="workspace-content">
       <section className="workspace-source" aria-label="Source">
-        <div className="workspace-panel-heading"><h2>{inputMethod === 'image' ? 'Photo' : inputMethod === 'qa' ? 'Your question' : 'Source'}</h2>{(sourceText || image) && <button className="workspace-clear" aria-label="Clear" title="Clear" disabled={isRecording} onClick={() => { cancelAudio(); cancelWorkspaceRequest(); setSourceText(''); setTargetText(''); setImage(null); setTranslatedImage(null); setIsTranslating(false); setIsProcessingImage(false); setError(null); }}>Clear</button>}</div>
+        <div className="workspace-panel-heading">
+          <h2>{inputMethod === 'image' ? 'Photo' : inputMethod === 'qa' ? 'Your question' : 'Source'}</h2>
+          <div className="workspace-toolbar-group">
+            {inputMethod === 'qa' && <button className="workspace-guide" type="button"
+              disabled={isRecording || isTranscribing || !travelState.ready}
+              title="Review this question with your trip and area in Guide"
+              onClick={() => {
+                const message = webTravel.stageGuideQuestion(sourceText);
+                if (message) return toast({ title: message });
+                go('guide');
+              }}>{sourceText.trim() ? 'Open in Guide' : 'Open Guide'}</button>}
+            {(sourceText || image) && <button className="workspace-clear" aria-label="Clear" title="Clear"
+              disabled={isRecording} onClick={() => {
+                cancelAudio(); cancelWorkspaceRequest(); setSourceText(''); setTargetText(''); setImage(null);
+                setTranslatedImage(null); setIsTranslating(false); setIsProcessingImage(false); setError(null);
+              }}>Clear</button>}
+          </div>
+        </div>
         {inputMethod === 'image' ? <div className="workspace-photo">
           {image ? <><img src={image} alt="Original" /><button className="workspace-icon photo-remove" aria-label="Remove image" onClick={() => { cancelWorkspaceRequest(); setImage(null); setSourceText(''); setTranslatedImage(null); setTargetText(''); }}><X size={17} /></button></> : <div {...getRootProps()} className="workspace-dropzone"><input {...getInputProps()} /><ImageIcon size={30} /><strong>Bring a photo, find the words.</strong><span>Drop an image or tap to choose</span><button className="workspace-secondary" onClick={(e) => { e.stopPropagation(); setIsCameraOpen(true); }}><Camera size={16} />Open camera</button></div>}
         </div> : <textarea ref={textareaRef} aria-label="Source text" value={sourceText + (interimTranscript && isRecording ? (sourceText ? ' ' : '') + interimTranscript : '')} onChange={handleTextChange} placeholder={isRecording ? 'Listening…' : inputMethod === 'qa' ? 'Ask a question' : textMode === 'explanation' ? 'A word or phrase' : 'Enter text'} readOnly={isRecording} className="workspace-textarea custom-scrollbar" onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); runText(); } }} />}
@@ -1369,8 +987,8 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
           {busy && !targetText ? <div role="status" className="workspace-empty"><Loader2 size={26} className="animate-spin" /><strong>{isProcessingImage ? 'Reading your photo…' : isTranscribing ? 'Transcribing…' : 'Finding the right words…'}</strong></div>
           : error ? <div role="alert" className="workspace-empty workspace-error"><p>{error}</p><button className="workspace-secondary" onClick={() => onOpenSettings(inputMethod === 'image' ? 'image' : 'general')}>Open Settings</button></div>
           : translatedImage && !useVLMMode ? <img src={translatedImage} alt="Translated" className="workspace-translated-image" onClick={() => setIsLightboxOpen(true)} />
-          : targetText ? <>{busy && <p className="workspace-thinking" role="status">{isThinking ? 'Thinking…' : 'Translating…'}</p>}{!busy && isThinking && <p className="workspace-thinking" role="status">Thinking…</p>}{(inputMethod === 'image' && useVLMMode) || assistantMode ? <div className="prose dark:prose-invert prose-sm max-w-none"><ReactMarkdown remarkPlugins={[remarkGfm]}>{targetText}</ReactMarkdown></div> : furiganaHtml?.text === targetText ? <div className="whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: furiganaHtml.html }} /> : <p className="whitespace-pre-wrap">{targetText}</p>}</>
-          : <div className="workspace-empty">{!isGeneralAIConfigured() && !(hasProviderConnection(settings)) ? <button className="workspace-secondary" onClick={() => onOpenSettings('general')}>Connect AI</button> : <span className="workspace-empty-mark" role="img" aria-label={`${resultTitle} will appear here`}>—</span>}</div>}
+          : targetText ? <>{busy && <p className="workspace-thinking" role="status">{isThinking ? 'Thinking…' : 'Translating…'}</p>}{!busy && isThinking && <p className="workspace-thinking" role="status">Thinking…</p>}{(inputMethod === 'image' && useVLMMode) || assistantMode ? <div className="prose dark:prose-invert prose-sm max-w-none"><ReactMarkdown skipHtml components={assistantMarkdown} remarkPlugins={[remarkGfm]}>{targetText}</ReactMarkdown></div> : furiganaHtml?.text === targetText ? <div className="whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: furiganaHtml.html }} /> : <p className="whitespace-pre-wrap">{targetText}</p>}</>
+          : <div className="workspace-empty"><span className="workspace-empty-mark" role="img" aria-label={`${resultTitle} will appear here`}>—</span></div>}
         </div>
         <div className="workspace-result-toolbar"><span role="status">{copied ? 'Copied to clipboard' : ''}</span><div className="workspace-toolbar-group"><button className="workspace-icon" disabled={!targetText} aria-label={isSpeaking ? 'Stop audio' : 'Play audio'} title={isSpeaking ? 'Stop audio' : 'Play audio'} aria-pressed={isSpeaking} onClick={toggleSpeech}><Volume2 size={18} /></button><button className="workspace-icon" disabled={!targetText} aria-label="Copy to clipboard" title="Copy to clipboard" onClick={copyToClipboard}>{copied ? <Check size={18} /> : <Copy size={18} />}</button></div></div>
       </section>

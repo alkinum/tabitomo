@@ -1,5 +1,3 @@
-import { setSharingConsentHandler } from './privacy';
-setSharingConsentHandler(async () => true);
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import {
@@ -9,7 +7,7 @@ import {
   performOCR,
   JINA_OCR_ENDPOINT,
   JINA_OCR_MODEL,
-  getVLMModelConfig,
+  getVLMModelConfig, imageSetupIssue, translateOCRLines,
 } from './index';
 
 const originalFetch = globalThis.fetch;
@@ -223,4 +221,67 @@ test('Jina preserves cancellation while reading the response body', async () => 
     return response;
   };
   await assert.rejects(performOCR('image', jinaSettings(), controller.signal), { name: 'AbortError' });
+});
+
+test('vision settings consistently distinguish a text-only system model and an OCR-selected vision service', () => {
+  const defaults = normalizeSettings();
+  const device = normalizeSettings({ inference: { ...defaults.inference, mode: 'device' } });
+  assert.match(imageSetupIssue(device, 'vlm')!, /text only/);
+  assert.equal(imageSetupIssue(device, 'ocr'), undefined);
+  const fromOCR = { ...device, vlm: { ...device.vlm, useGeneralAI: false } };
+  assert.equal(imageSetupIssue(fromOCR, 'vlm', true), undefined);
+  assert.match(imageSetupIssue(fromOCR, 'vlm')!, /image-capable/);
+  const reuse = { ...fromOCR, imageOCR: { ...defaults.imageOCR, useGeneralAI: true } };
+  assert.match(imageSetupIssue(reuse, 'vlm', true)!, /text only/);
+  assert.match(imageSetupIssue(reuse, 'ocr')!, /text only/);
+  const local = { ...reuse, inference: { ...reuse.inference, mode: 'local' as const, local: { ...reuse.inference.local, modelName: 'vision' } } };
+  assert.equal(imageSetupIssue(local, 'vlm'), undefined);
+  assert.equal(imageSetupIssue(local, 'ocr'), undefined);
+});
+
+test('a photo translates unique lines in bounded batches and preserves order across completion and cancellation', async () => {
+  for (const local of [true, false]) {
+    const settings = normalizeSettings({ generalAI: {
+      apiFormat: 'openai-chat', apiKey: local ? '' : 'test-key',
+      endpoint: local ? 'http://localhost:8000/v1' : 'https://ocr.example/v1', modelName: 'sample-model',
+    } });
+    let active = 0, peak = 0, calls = 0;
+    const lines = ['A', 'B', 'B', 'C', 'D', 'E', 'A'].map(text => ({ text }));
+    globalThis.fetch = async () => {
+      ++active;
+      peak = Math.max(active, peak);
+      const index = ++calls;
+      await new Promise(resolve => setTimeout(resolve, index === 1 ? 15 : 1));
+      active--;
+      return Response.json({ choices: [{ message: { content: String(index) } }] });
+    };
+    const translated = await translateOCRLines(lines, 'zh', 'ja', settings, new AbortController().signal);
+    assert.deepEqual(translated, ['1', '2', '2', '3', '4', '5', '1']);
+    assert.equal(calls, 5);
+    assert.equal(peak, local ? 1 : 3);
+    const controller = new AbortController();
+    calls = 0;
+    const request = translateOCRLines(lines, 'zh', 'ja', settings, controller.signal);
+    controller.abort();
+    await assert.rejects(request, { name: 'AbortError' });
+    assert.ok(calls <= (local ? 1 : 3));
+  }
+});
+
+test('stalled OCR responses stop waiting even if the platform ignores an abort', { timeout: 2500 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const settings of [
+    jinaSettings(),
+    normalizeSettings({ imageOCR: { provider: 'qwen', endpoint: DASHSCOPE_OCR_ENDPOINT, apiKey: 'ocr-test' } }),
+  ]) {
+    let signal: AbortSignal | undefined;
+    globalThis.fetch = async (_url, init) => {
+      signal = init?.signal || undefined;
+      return new Promise<Response>(() => {});
+    };
+    const pending = assert.rejects(performOCR('image', settings), /timed out/);
+    t.mock.timers.tick(120_000);
+    await pending;
+    assert.equal(signal?.aborted, true);
+  }
 });

@@ -5,33 +5,17 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import type { AISettings } from './settings';
 import { normalizeSettings } from './settings';
 
-const CURRENT_SCHEMA_VERSION = 1;
-const APP_VERSION = '0.1.0';
+import { normalizeEncryptedConfigPayload, parseConfigDocument, requireExportPassword, versionSettings, type VersionedConfig } from './configDocument';
+export * from './configDocument';
+
 const SALT_LENGTH = 16;
 const IV_LENGTH = 12;
 const KEY_LENGTH = 32;
 const PBKDF2_ITERATIONS = 100_000;
 const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
-type UnknownRecord = Record<string, unknown>;
-
-export interface VersionedConfig {
-  version: number;
-  config: AISettings & { _version?: number };
-  exportedAt: string;
-  appVersion?: string;
-}
-
 export function wrapConfigForExport(config: AISettings): VersionedConfig {
-  return {
-    version: CURRENT_SCHEMA_VERSION,
-    config: {
-      ...normalizeSettings(config),
-      _version: CURRENT_SCHEMA_VERSION,
-    },
-    exportedAt: new Date().toISOString(),
-    appVersion: APP_VERSION,
-  };
+  return versionSettings(normalizeSettings(config));
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -99,6 +83,7 @@ async function deriveConfigKey(password: string, salt: Uint8Array): Promise<Uint
 }
 
 export async function encryptConfig(config: AISettings, password: string): Promise<string> {
+  requireExportPassword(password);
   const salt = randomBytes(SALT_LENGTH);
   const iv = randomBytes(IV_LENGTH);
   const key = await deriveConfigKey(password, salt);
@@ -110,14 +95,6 @@ export async function encryptConfig(config: AISettings, password: string): Promi
   combined.set(iv, salt.length);
   combined.set(ciphertext, salt.length + iv.length);
   return bytesToBase64(combined);
-}
-
-function isVersionedConfig(data: unknown): data is VersionedConfig {
-  if (typeof data !== 'object' || data === null) {
-    return false;
-  }
-  const record = data as UnknownRecord;
-  return typeof record.version === 'number' && typeof record.config === 'object' && record.config !== null;
 }
 
 export async function decryptConfig(encryptedData: string, password: string): Promise<AISettings> {
@@ -138,15 +115,7 @@ export async function decryptConfig(encryptedData: string, password: string): Pr
     throw new Error('Invalid password or corrupted config.');
   }
 
-  const parsed = JSON.parse(bytesToUtf8(plaintext)) as unknown;
-  if (isVersionedConfig(parsed)) {
-    return normalizeSettings(parsed.config);
-  }
-  return normalizeSettings(parsed as Partial<AISettings>);
-}
-
-export function normalizeEncryptedConfigPayload(payload: string): string {
-  return payload.trim().replace(/^tabitomo-config:/, '').trim();
+  return parseConfigDocument(JSON.parse(bytesToUtf8(plaintext)));
 }
 
 export async function importConfigPayload(payload: string, password: string): Promise<AISettings> {

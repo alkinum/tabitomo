@@ -1,5 +1,3 @@
-import { setSharingConsentHandler } from './privacy';
-setSharingConsentHandler(async () => true);
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import {
@@ -155,12 +153,15 @@ test('chat-only legacy settings negotiate Responses, convert images, and reuse t
   assert.deepEqual(urls.map((url) => url.split('/').pop()), ['completions', 'responses', 'responses']);
 });
 
-test('Responses preference falls back to Chat and streams without changing messages or signal', async () => {
+test('Responses fallback preserves messages and uses one cancellable transport for both attempts', async () => {
   const controller = new AbortController();
+  let transport: AbortSignal | undefined;
   const urls: string[] = [];
   globalThis.fetch = async (url, init) => {
     urls.push(String(url));
-    assert.equal(init?.signal, controller.signal);
+    assert.ok(init?.signal && !init.signal.aborted);
+    transport ??= init.signal;
+    assert.equal(init.signal, transport);
     const body = JSON.parse(String(init?.body));
     assert.equal(body.stream, true);
     if (String(url).endsWith('/responses')) return new Response('Method not allowed', { status: 405 });
@@ -232,4 +233,154 @@ test('unsupported protocols stop after one fallback', async () => {
   globalThis.fetch = async () => { calls++; return new Response('Unknown endpoint', { status: 404 }); };
   await assert.rejects(generateProviderText({ ...openAIConfig, modelName: 'neither-protocol' }, messages), /404/);
   assert.equal(calls, 2);
+});
+
+test('Claude discovery and both generation modes use the same browser and authentication headers', async () => {
+  const { fetchAvailableModels } = await import('./connections');
+  const config: ProviderConfig = { apiFormat: 'anthropic', apiKey: ' example-key ', modelName: 'test-claude', endpoint: 'https://api.anthropic.com/v1' };
+  const urls: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    urls.push(String(input));
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get('anthropic-dangerous-direct-browser-access'), 'true');
+    assert.equal(headers.get('x-api-key'), 'example-key');
+    assert.equal(headers.get('authorization'), null);
+    assert.equal(headers.get('anthropic-version'), '2023-06-01');
+    if (String(input).endsWith('/models')) return Response.json({ data: [{ id: 'test-claude' }] });
+    return Response.json({ content: [{ type: 'text', text: 'ok' }] });
+  };
+  assert.equal((await fetchAvailableModels(config))[0].id, 'test-claude');
+  assert.equal(await generateProviderText(config, messages), 'ok');
+  let result = '';
+  for await (const piece of generateProviderTextStream(config, messages)) result += piece;
+  assert.equal(result, 'ok');
+  assert.deepEqual(urls, ['/models', '/messages', '/messages'].map(path => config.endpoint + path));
+});
+
+test('SSE handles split CRLF, CR-only and multibyte boundaries, then releases the reader on DONE', async () => {
+  let cancelled = false;
+  const body = ['a', '駅', 'b'].map((text, i) => 'data: ' + JSON.stringify({ choices: [{ delta: { content: text } }] }) +
+    ['\r\n\r\n', '\r\r', '\n\n'][i]).join('') + 'data: [DONE]\n\n';
+  globalThis.fetch = async () => new Response(new ReadableStream({
+    start(controller) {
+      for (const byte of new TextEncoder().encode(body)) controller.enqueue(Uint8Array.of(byte));
+    },
+    cancel() { cancelled = true; },
+  }), { headers: { 'content-type': 'text/event-stream' } });
+  assert.equal(await collect(generateProviderTextStream(openAIConfig, messages)), 'a駅b');
+  assert.equal(cancelled, true);
+});
+
+test('all supported output markers can be split between any two characters', async () => {
+  for (const tag of ['think', 'thinking', 'thought', 'reasoning']) {
+    const tokens = Array.from('A<' + tag + '>hidden</' + tag + '> <|begin_of_box|>駅<|end_of_box|> <3');
+    assert.equal(await collect(formatProviderTextStream(tokens, false)), 'A 駅 <3');
+    assert.equal(await collect(formatProviderTextStream(tokens, true)), 'AThinking:\nhidden\n\n 駅 <3');
+    assert.equal(await collect(formatProviderTextStream(['OK <' + tag + '>unfinished'], false)), 'OK ');
+  }
+});
+
+test('partial model output is never accepted as a complete answer or automatically resent', async () => {
+  for (const config of [openAIConfig, { ...openAIConfig, apiFormat: 'anthropic' as const }]) {
+    const anthropic = config.apiFormat === 'anthropic';
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls++;
+      if (calls === 1) return Response.json(anthropic
+        ? { content: [{ text: 'Partial' }], stop_reason: 'max_tokens' }
+        : { choices: [{ message: { content: 'Partial' }, finish_reason: 'length' }] });
+      const event = anthropic ? { type: 'message_delta', delta: { stop_reason: 'max_tokens' } }
+        : { choices: [{ delta: {}, finish_reason: 'length' }] };
+      return new Response('data: ' + JSON.stringify(event) + '\n\n', { headers: { 'content-type': 'text/event-stream' } });
+    };
+    await assert.rejects(generateProviderText(config, messages), /cut short/);
+    await assert.rejects(collect(generateProviderTextStream(config, messages)), /cut short/);
+    assert.equal(calls, 2);
+  }
+});
+
+test('only assistant messages can supply Responses output, for both JSON and streaming', async () => {
+  const output = [
+    { type: 'reasoning', content: [{ type: 'text', text: 'private' }] },
+    { type: 'message', role: 'user', content: [{ type: 'text', text: 'echo' }] },
+    { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Answer' }] },
+  ];
+  const config = { ...openAIConfig, apiFormat: 'openai-responses' as const, modelName: 'message-only' };
+  globalThis.fetch = async () => Response.json({ output });
+  assert.equal(await generateProviderText(config, messages), 'Answer');
+  globalThis.fetch = async () => new Response('data: ' + JSON.stringify({ output }) + '\n\ndata: [DONE]\n\n',
+    { headers: { 'Content-Type': 'text/event-stream' } });
+  assert.equal(await collect(generateProviderTextStream(config, messages)), 'Answer');
+});
+
+test('a stalled provider cannot lock the workspace or trigger protocol fallback', { timeout: 2500 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let calls = 0;
+  let transport: AbortSignal | undefined;
+  globalThis.fetch = async (_url, init) => {
+    calls++;
+    transport = init?.signal || undefined;
+    return new Promise<Response>(() => {});
+  };
+  const caller = new AbortController();
+  const pending = assert.rejects(generateProviderText(openAIConfig, messages, caller.signal), /timed out/);
+  t.mock.timers.tick(120_000);
+  await pending;
+  assert.equal(transport?.aborted, true);
+  assert.equal(caller.signal.aborted, false);
+  assert.equal(calls, 1);
+  const cancelled = assert.rejects(generateProviderText(openAIConfig, messages, caller.signal), { name: 'AbortError' });
+  caller.abort();
+  await cancelled;
+  assert.equal(calls, 2);
+});
+
+test('an unfinished stream is released on timeout or cancellation even if the transport ignores the signal', { timeout: 2500 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const abort of [false, true]) {
+    let released = false;
+    let requests = 0;
+    globalThis.fetch = async () => {
+      requests++;
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"Part"}}]}\n\n'));
+        },
+        cancel() { released = true; },
+      }), { headers: { 'Content-Type': 'text/event-stream' } });
+    };
+    const parent = new AbortController();
+    const stream = generateProviderTextStream(openAIConfig, messages, parent.signal);
+    assert.equal((await stream.next()).value, 'Part');
+    const pending = assert.rejects(stream.next(), abort ? { name: 'AbortError' } : /timed out/);
+    if (abort) parent.abort();
+    else t.mock.timers.tick(120_000);
+    await pending;
+    assert.equal(requests, 1);
+    assert.equal(released, true);
+    assert.equal(parent.signal.aborted, abort);
+  }
+});
+
+test('no visible answer never looks like a successful explanation', async () => {
+  for (const thinking of [false, true]) {
+    await assert.rejects(collect(formatProviderTextStream([], thinking)), /No answer/);
+    await assert.rejects(collect(formatProviderTextStream([' <thi', 'nk>Working', '</think> '], thinking)), /No answer/);
+  }
+});
+
+test('cancelling between yielded chunks releases the stream before the client asks for more', async () => {
+  let released = false;
+  globalThis.fetch = async () => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"Part"}}]}\n\n'));
+    },
+    cancel() { released = true; },
+  }), { headers: { 'Content-Type': 'text/event-stream' } });
+  const parent = new AbortController();
+  const stream = generateProviderTextStream(openAIConfig, messages, parent.signal);
+  assert.equal((await stream.next()).value, 'Part');
+  parent.abort();
+  assert.equal(released, true);
+  await assert.rejects(stream.next(), { name: 'AbortError' });
 });

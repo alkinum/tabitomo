@@ -2,6 +2,7 @@ import {
   DASHSCOPE_ENDPOINT,
   DASHSCOPE_OCR_ENDPOINT,
   DASHSCOPE_OCR_INTL_ENDPOINT,
+  DEEPSEEK_ENDPOINT,
   DEFAULT_SETTINGS,
   OPENAI_ENDPOINT,
   type AISettings,
@@ -65,6 +66,15 @@ export const ANTHROPIC_ENDPOINT = 'https://api.anthropic.com/v1';
 
 export const GENERAL_AI_PRESETS: readonly GeneralAIPreset[] = [
   {
+    id: 'deepseek', label: 'DeepSeek', description: 'Flash for everyday travel or Pro for longer plans. Supports optional Web Search.',
+    endpoint: DEEPSEEK_ENDPOINT, apiFormat: 'openai-chat', defaultModel: 'deepseek-flash',
+    models: [{ id: 'deepseek-flash', label: 'Flash' }, { id: 'deepseek-v4-pro', label: 'V4 Pro' }],
+  },
+  {
+    id: 'ollama', label: 'Ollama', description: 'Choose an installed local model or use your computer’s LAN address.',
+    endpoint: 'http://localhost:11434/v1', apiFormat: 'openai-chat', defaultModel: '', models: [],
+  },
+  {
     id: 'openrouter', label: 'OpenRouter', description: 'Enter your API key and choose from the live model catalog.',
     endpoint: 'https://openrouter.ai/api/v1', apiFormat: 'openai-chat', defaultModel: '', models: [],
   },
@@ -105,7 +115,7 @@ export const GENERAL_AI_PRESETS: readonly GeneralAIPreset[] = [
 /** Translation overrides use compatible APIs and a live catalog, never a pinned model. */
 export const TRANSLATION_PROVIDER_PRESETS: readonly TranslationProviderPreset[] = GENERAL_AI_PRESETS
   .filter((preset) => preset.apiFormat !== 'anthropic')
-  .map((preset) => ({ ...preset, apiFormat: 'openai-chat', outputMode: 'plain' }));
+  .map((preset) => ({ ...preset, defaultModel: '', apiFormat: 'openai-chat', outputMode: 'plain' }));
 
 export const SPEECH_PROVIDER_PRESETS: readonly SpeechProviderPreset[] = [
   {
@@ -128,12 +138,20 @@ export const SPEECH_PROVIDER_PRESETS: readonly SpeechProviderPreset[] = [
     ],
   },
   {
+    id: 'asr-server', label: 'ASR server', provider: 'openai-compatible',
+    description: 'Run Qwen3-ASR or another transcription model on a compatible speech host.',
+    defaultModel: 'Qwen/Qwen3-ASR-0.6B',
+    models: [{ id: 'Qwen/Qwen3-ASR-0.6B', label: 'Qwen3-ASR 0.6B' }, { id: 'Qwen/Qwen3-ASR-1.7B', label: 'Qwen3-ASR 1.7B' }],
+  },
+  {
     id: 'local-asr-runtime',
     label: 'Local ASR runtime',
     description: 'Native/Core ML, whisper.cpp, or sherpa-onnx runtime track.',
     provider: 'local',
   },
 ] as const;
+
+export const ASR_SERVER_MODELS = SPEECH_PROVIDER_PRESETS.find(p => p.id === 'asr-server')!.models!;
 
 export const IMAGE_OCR_PRESETS: readonly ImageOCRPreset[] = [
   {

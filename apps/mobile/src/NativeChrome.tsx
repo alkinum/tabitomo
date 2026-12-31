@@ -5,9 +5,10 @@ import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'ex
 import * as Haptics from 'expo-haptics';
 import type { AppTheme } from '@tabitomo/core';
 
-const Preferences = createContext({ reduceMotion: false, reduceTransparency: true });
+const Preferences = createContext({ reduceMotion: false, reduceTransparency: true, increaseContrast: false });
 
 export function NativePreferencesProvider({ children }: { children: ReactNode }) {
+  const [increaseContrast, setIncreaseContrast] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [reduceTransparency, setReduceTransparency] = useState(true);
   useEffect(() => {
@@ -22,7 +23,25 @@ export function NativePreferencesProvider({ children }: { children: ReactNode })
     const transparency = AccessibilityInfo.addEventListener('reduceTransparencyChanged', setReduceTransparency);
     return () => { mounted = false; motion.remove(); transparency.remove(); };
   }, []);
-  return <Preferences.Provider value={{ reduceMotion, reduceTransparency }}>{children}</Preferences.Provider>;
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      const media = window.matchMedia('(prefers-contrast: more)');
+      const update = () => setIncreaseContrast(media.matches);
+      update();
+      media.addEventListener('change', update);
+      return () => media.removeEventListener('change', update);
+    }
+    const ios = Platform.OS === 'ios';
+    const initial = ios ? AccessibilityInfo.isDarkerSystemColorsEnabled() : AccessibilityInfo.isHighTextContrastEnabled();
+    let current = true;
+    void initial.then(value => { if (current) setIncreaseContrast(value); });
+    const subscription = AccessibilityInfo.addEventListener(ios ? 'darkerSystemColorsChanged' : 'highTextContrastChanged', value => {
+      current = false;
+      setIncreaseContrast(value);
+    });
+    return () => { current = false; subscription.remove(); };
+  }, []);
+  return <Preferences.Provider value={{ reduceMotion, reduceTransparency, increaseContrast }}>{children}</Preferences.Provider>;
 }
 
 export const useNativePreferences = () => useContext(Preferences);

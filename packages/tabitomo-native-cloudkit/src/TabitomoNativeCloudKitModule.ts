@@ -20,6 +20,9 @@ export type NativeCloudKitWriteResult =
 export class TabitomoNativeCloudKitModule extends NativeModule {
   getAccountStatusAsync!: () => Promise<NativeCloudKitAccountStatus>;
   getAccountIdentityAsync!: () => Promise<string>;
+  journalChangeTagAsync!: (expectedAccount: string) => Promise<string | null>;
+  loadJournalAsync!: (expectedAccount: string) => Promise<NativeCloudKitSettingsSnapshot | null>;
+  saveJournalAsync!: (payload: string, updatedAt: number, expectedChangeTag: string | null, expectedAccount: string) => Promise<NativeCloudKitWriteResult>;
   loadSettingsAsync!: (expectedAccount: string) => Promise<NativeCloudKitSettingsSnapshot | null>;
   saveSettingsAsync!: (payload: string, updatedAt: number, expectedChangeTag: string | null, expectedAccount: string) => Promise<NativeCloudKitWriteResult>;
 }

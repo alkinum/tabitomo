@@ -15,6 +15,10 @@ export type {
   NativeLocalOCRTextLocation,
 } from './TabitomoNativeLocalModelsModule';
 
+export async function nativeModelFileDigest(uri: string): Promise<string | undefined> {
+  return TabitomoNativeLocalModelsModule?.fileDigestAsync?.(uri);
+}
+
 export function isNativeLocalModelsModuleAvailable(): boolean {
   return Boolean(TabitomoNativeLocalModelsModule);
 }

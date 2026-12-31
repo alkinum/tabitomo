@@ -3,25 +3,25 @@
   "primaryLocale": "en-US",
   "primaryCategory": "Travel",
   "secondaryCategory": "Reference",
-  "marketingUrl": "https://tabitomo.alkinum.io/welcome",
-  "supportUrl": "https://tabitomo.alkinum.io/support.html",
-  "privacyPolicyUrl": "https://tabitomo.alkinum.io/privacy.html",
+  "marketingUrl": null,
+  "supportUrl": null,
+  "privacyPolicyUrl": null,
   "localizations": {
     "en-US": {
-      "name": "tabitomo: Travel Translator",
-      "subtitle": "Text, voice & photo translator",
-      "promotionalText": "Find your words wherever you go. Translate text, speech transcripts and photos, explore meanings, and connect the AI provider you prefer.",
-      "keywords": "language,travel,translate,photo,voice,OCR,Japanese,Chinese,Korean,English,phrase,reading",
-      "description": "A little closer, in every language. tabitomo helps you understand signs, find the right expression, and turn everyday travel moments into conversations.\n\nTRANSLATE YOUR WAY\nType a phrase, recognize speech, or select a photo. Choose your source and target languages, copy the result, or listen with system text-to-speech.\n\nUNDERSTAND MORE\nUse explanations to explore words and grammar. Ask quick language questions, and add reading aids to Japanese text. AI output can be inaccurate, so check important translations.\n\nREAD THE WORLD AROUND YOU\nUse OCR to recognize text in photos, or connect an image-capable model for direct image translation. On supported devices, Apple Vision and downloadable local models can recognize text and speech on-device. Local recognition does not provide fully offline translation.\n\nBRING YOUR OWN PROVIDER\nTranslation, explanations and Q&A require a compatible AI provider connection. Supply your own endpoint, API key and model. A separate provider account and fees may be required; no API key or hosted AI subscription is included. The current app interface is in English.\n\nKEEP CONTROL\nBefore content is sent to an AI service, tabitomo asks for permission for that recipient and data type. Reset sharing permissions in Settings. iOS settings and API keys are stored locally in Keychain; private iCloud settings sync is enabled by default and can be turned off. Encrypted configuration files and QR codes help you move settings between devices.\n\nCamera, photos and microphone permissions are optional. No tabitomo account is required. Read the privacy policy for provider processing, retention and deletion controls.",
-      "whatsNew": "First release of tabitomo for iOS: text, speech and photo input; translation, explanations and language Q&A; configurable AI connections; local recognition options; encrypted configuration transfer and private iCloud settings sync."
+      "name": "tabitomo: Travel Companion",
+      "subtitle": "Itineraries, maps & phrases",
+      "keywords": "planner,trip,route,transit,guide,language,translator,voice,photo,Japanese,phrasebook,OCR",
+      "promotionalText": "Make a day your own. Pick a few places, compare ways to get there and practice what to say when you arrive. Plan by hand or ask a guide.",
+      "description": "Start with an empty itinerary or try a day in Kyoto, Paris or Singapore. Set your own pace, rearrange stops and see how much time you have before your next reservation.\n\nPLAN BY HAND\nCreate trips and edit your schedule without an account, a location fix or an AI connection. Enter travel times, move places between days and see when a fixed booking may be too tight.\n\nFIND YOUR WAY\nLook up a place, pin it and compare available travel times in Apple Maps. Choose walking, driving, transit or cycling for each leg. Route coverage varies. For transit schedules, transfers and navigation, check Maps.\n\nASK ABOUT A PLACE\nAsk a guide about a stop, a neighborhood or your current area. Request a few new places or a different order for those you already picked. Review suggestions before adding them. Optional DeepSeek Web Search includes links. Verify important details such as hours and departures.\n\nPRACTICE AND TRANSLATE\nPractice short conversations in the local language or English. Listen, copy and save them for later. Translate text, speech and photos, ask language questions or look up Japanese readings.\n\nCHOOSE A MODEL\nFor AI features, use a compatible remote or local server, or the system language model with Apple Intelligence enabled on an eligible device running iOS 26 or later. Availability varies by region and language. Some features require a separate speech or image service. Bring your own API credentials where required. Third-party fees may apply. No AI subscription is included. The app interface is in English.\n\nYOUR DATA\nFind past trips by year and month. Record a visit, add a note and see your footprints on a map. You can choose to sync trips and footprints with iCloud. Saved conversations stay on your device. Using online tools sends the relevant text, selected trip context, locations or media to their providers. Location, camera and microphone access are optional. Keys and settings are kept in Keychain and can sync with your private iCloud database by default. Control sync and deletion in Settings.",
+      "whatsNew": "Plan a trip manually or with a guide, check transport options between stops, practice local conversations and choose where to run your text model. Browse past trips by month, keep notes on places you visited and optionally sync trips and footprints with iCloud. Translation, speech and photo tools remain available."
     },
     "zh-Hans": {
-      "name": "tabitomo 旅友：AI 旅行翻译",
-      "subtitle": "文字、语音与照片，读懂旅途中的语言",
-      "promotionalText": "从一张菜单到一次问路，让旅友陪你找到合适的表达。支持文字、语音转写和图片翻译，可连接自己的 AI 服务商。",
-      "keywords": "翻译,旅行,日语,英语,韩语,中文,拍照,语音,菜单,OCR,语言学习,假名,问路,语法",
-      "description": "多懂一句，让旅途更近一点。tabitomo 旅友是一款轻巧的 AI 翻译工具，帮助你读懂标识、理解表达，在新的语言里开启对话。\n\n文字、语音和照片\n输入文字、识别语音或选择图片，设定源语言与目标语言，获得可复制、可用系统语音朗读的结果。\n\n不止于译文\n用解释模式了解词语和语法，用语言问答寻找适合的表达，为日文添加读音辅助。AI 结果可能有误，重要内容请进一步核实。\n\n读懂身边的文字\n使用 OCR 识别图片中的文字，或连接支持图片的模型直接翻译照片。支持的设备可使用 Apple Vision 和下载的本地模型进行设备端识别；本地识别不代表可完全离线翻译。\n\n连接自己的 AI 服务\n翻译、解释和问答需要兼容的 AI 服务商。请自行填写服务地址、API 密钥和模型；第三方账号可能需要单独注册和付费。应用不附送 API 密钥或托管 AI 订阅。当前应用界面为英文。\n\n掌握自己的数据\n发送内容给 AI 前，会按接收方与数据类型请求明确同意；可在设置中撤销。本机设置及密钥保存在 iOS Keychain，私有 iCloud 设置同步默认开启，也可关闭。加密配置文件和二维码方便你在设备间迁移设置。\n\n相机、照片和麦克风权限均为可选，无需创建旅友账号。第三方处理、保留和数据删除方式请查阅隐私政策。",
-      "whatsNew": "旅友 iOS 首个版本：文字、语音与图片输入，翻译、解释和语言问答，自定义 AI 连接，本地识别选项，加密配置迁移及私有 iCloud 设置同步。"
+      "name": "tabitomo 旅友 · 智能旅行助手",
+      "subtitle": "手排行程、查询交通、练习当地对话",
+      "keywords": "行程,路线,景点,规划,地图,公交,向导,翻译,旅游,日语,英语,拍照,语音,菜单,OCR,问路,会话",
+      "promotionalText": "想在京都逛完市集再去神社？自己排好一天的顺序，查查怎么走，提前练习几句点餐和问路的话。也可以请 AI 按你的时间和兴趣推荐下一站。",
+      "description": "打开一张空白行程，或从京都、巴黎、新加坡的一日游开始。几点出发、在哪里多停一会儿，都由你决定。\n\n手动安排每一天\n添加地点，选择停留时长和预约时间，手填路上要花的时间。可以上下调整顺序，也可以把地点挪到另一天。行程过紧时，时间轴会提示可能迟到的预约。手动规划无需注册、定位或连接 AI。\n\n比较交通方式\n在地图里查找地点，查看沿途各站，选择步行、驾车、公交或骑行。也可以直接从当前位置出发。可查的路线和预计时长取决于当地覆盖，公交班次、换乘和实际导航请在 Apple 地图确认。\n\n向导了解要去的地方\n针对景点、街区或当前位置提问。可以请 AI 推荐几处新地点，也可以只重排自己的行程。看过建议后再决定是否采用。可选 DeepSeek 联网搜索并查看来源。开放时间和交通安排等请以实际信息为准。\n\n出发前练习几句\n按酒店、餐厅、车站等场景生成当地语言或英语对话，逐句听读、复制、收藏。还可以使用文字、语音、图片翻译，查看语言解释和日语读音。\n\n选择模型\n可使用兼容的远程服务、自建本地服务，或在已启用 Apple Intelligence 的兼容 iOS 26 及以上设备使用系统语言模型。语言和地区支持因设备而异。部分功能需要单独的语音或图像服务。第三方服务可能需要自行提供密钥和付费，旅友不附送 AI 订阅。当前应用界面为英文。\n\n数据与设置\n按年月回看旅行，补记途经的地点，给足迹写下备注或标在地图上。行程和足迹可选择通过 iCloud 同步，默认关闭。收藏的会话留在本机。使用在线服务时，相应的文字、选定行程信息、位置或媒体会发送到对应服务商。定位、相机和麦克风权限可选。配置和密钥保存在钥匙串，默认启用私有 iCloud 设置同步。可在设置中关闭同步或删除数据。",
+      "whatsNew": "新增多日行程、手动排序、交通查询、地点问答与场景对话。支持按年月回看旅行、记录足迹，可单独开启 iCloud 旅行同步。可选择本地或远程模型，保留文字、语音和照片翻译。"
     }
   }
 }
