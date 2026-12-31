@@ -60,6 +60,10 @@ async function setup(page: Page, width: number, geo = false) {
 test('time and foreground proximity follow the trip, never writing GPS or reordering without a tap', async ({ page }) => {
   const queries = await setup(page, 320);
   const readings = () => page.evaluate(() => window.testLocation.reads);
+  const add = (await button(page, 'Add stop').boundingBox())!;
+  expect(Math.min(add.width, add.height)).toBeGreaterThanOrEqual(44);
+  const header = (await page.locator('.tt-trip-head').boundingBox())!;
+  expect(add.x + add.width).toBeLessThanOrEqual(header.x + header.width + 0.5);
   expect(await readings()).toBe(0);
   await button(page, 'Use location').click();
   await expect(progress(page)).toContainText('20 m direct');

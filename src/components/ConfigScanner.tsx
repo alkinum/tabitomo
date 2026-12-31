@@ -26,9 +26,11 @@ export function ConfigScanner({ id, password, onImport, onStop }: Props) {
     const video = preview.current!;
     let camera: MediaStream | undefined;
     let reader: Worker | undefined;
+    let startup: number | undefined;
     let timer: number | undefined;
     let disposed = false;
     function release() {
+      window.clearTimeout(startup);
       window.clearTimeout(timer);
       reader?.terminate();
       reader = undefined;
@@ -57,6 +59,7 @@ export function ConfigScanner({ id, password, onImport, onStop }: Props) {
         timer = window.setTimeout(capture, 150);
         return;
       }
+      window.clearTimeout(startup);
       const scale = Math.min(1, 1920 / Math.max(video.videoWidth, video.videoHeight));
       const width = Math.round(video.videoWidth * scale);
       const height = Math.round(video.videoHeight * scale);
@@ -78,8 +81,12 @@ export function ConfigScanner({ id, password, onImport, onStop }: Props) {
           facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 },
         } });
         if (disposed) return release();
+        // Permission prompts and keyboards can move the preview offscreen.
+        // Mobile WebKit may withhold the first frame until it is visible.
+        video.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
         video.srcObject = camera;
         camera.getVideoTracks()[0]?.addEventListener('ended', background, { once: true });
+        startup = window.setTimeout(() => close('Camera preview did not start. Try again or import the settings file.'), 12000);
         await video.play();
       } catch (error) {
         return close(cameraError(error));
@@ -122,6 +129,6 @@ export function ConfigScanner({ id, password, onImport, onStop }: Props) {
   }, [password]);
 
   return <div id={id} className="overflow-hidden rounded-xl">
-    <video ref={preview} playsInline muted className="block w-full" style={{ maxHeight: '45dvh' }} />
+    <video ref={preview} playsInline muted className="block w-full" style={{ maxHeight: '45dvh', aspectRatio: '1', objectFit: 'contain' }} />
   </div>;
 }

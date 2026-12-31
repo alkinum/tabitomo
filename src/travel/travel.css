@@ -95,10 +95,15 @@
 .tt-sample-route span:not(:last-child)::after { content: ''; position: absolute; top: calc(.51em + 7px); left: 4px; height: calc(100% + 2px); width: 1px; background: var(--line); }
 
 /* The itinerary is a single list. Transfers separate visits and open the mode comparison. */
-.tt-trip-head { margin-bottom: 14px; }
+.tt-trip-head { margin-bottom: 14px; container-type: inline-size; }
 .tt-trip-head h1 { min-width: 0; }
-.tt-trip-head .tt-btn { flex-shrink: 0; }
-.tt-trip-picker { min-height: 44px; text-align: left; letter-spacing: inherit; line-height: inherit; gap: 10px; }
+.tt-trip-head .tt-tools { flex-shrink: 0; }
+.tt-trip-picker { max-width: 100%; min-height: 44px; text-align: left; letter-spacing: inherit; line-height: inherit; gap: 10px; }
+@container (max-width: 340px) {
+  .tt-trip-head .tt-tools { gap: 4px; }
+  .tt-trip-head .tt-btn { width: 44px; padding: 0; }
+  .tt-trip-head .tt-btn span { display: none; }
+}
 .tt-trip-picker svg, .tt-trip-dates { color: var(--muted); }
 .tt-trip-dates { min-height: 44px; font-size: 15px; }
 .tt-days { display: flex; gap: 6px; margin: 0 -3px 20px; padding: 4px 3px; overflow-x: auto; scrollbar-width: thin; }
@@ -395,8 +400,7 @@
 .tt-when-fields { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
 @media (max-width: 370px) {
   .tt-when-fields { grid-template-columns: minmax(0, 1fr); }
-  .tt-home-lead, .tt-trip-head .tt-tools { gap: 4px; }
-  .tt-trip-head .tt-btn { padding-inline: 12px; }
+  .tt-home-lead { gap: 4px; }
 }
 @media (prefers-contrast: more) {
   .tt-history-tabs [aria-pressed=true] { outline: 2px solid var(--action); }

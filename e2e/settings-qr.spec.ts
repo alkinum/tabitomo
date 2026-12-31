@@ -1,5 +1,13 @@
 import { test, expect } from '@playwright/test';
 
+declare global {
+  interface Window {
+    allowTestCamera?: () => void;
+    stalledCamera?: MediaStreamTrack;
+    previewRequested?: boolean;
+  }
+}
+
 test('a 320px phone imports a full encrypted settings QR from a simulated camera only once', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   const errors: string[] = [];
@@ -66,4 +74,44 @@ test('a 320px phone imports a full encrypted settings QR from a simulated camera
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tabitomo_ai_settings')!).generalAI.modelName)).toBe('qr-audit-model');
   expect(await cameraTracks()).toEqual(['ended', 'ended']);
   expect(errors).toEqual([]);
+});
+
+test('a delayed camera grant reveals the preview and a stalled first frame releases the camera', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.clock.install();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'mediaDevices', { value: {
+      async getUserMedia() {
+        await new Promise<void>(resolve => { window.allowTestCamera = resolve; });
+        const stream = document.createElement('canvas').captureStream();
+        window.stalledCamera = stream.getVideoTracks()[0];
+        return stream;
+      },
+    } });
+    HTMLMediaElement.prototype.play = function () {
+      window.previewRequested = true;
+      return new Promise<void>(() => {});
+    };
+  });
+  await page.goto('/app/translate');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Settings').click();
+  await page.getByRole('tab', { name: 'Data', exact: true }).click();
+  await button('Scan QR code').click();
+  await page.getByPlaceholder('Enter encryption password').fill('test-qr-password');
+  await button('Start Scanning').click();
+  await page.waitForFunction(() => !!window.allowTestCamera);
+  // A permission prompt can outlive the keyboard and reset the scroll position.
+  await page.locator('.settings-dialog-content').evaluate(el => { el.scrollTop = 0; });
+  const preview = page.locator('#qr-reader video');
+  await expect(preview).not.toBeInViewport();
+  await page.clock.fastForward(15000);
+  await page.evaluate(() => window.allowTestCamera!());
+  await page.waitForFunction(() => window.previewRequested);
+  await expect(preview).toBeInViewport({ ratio: 0.9 });
+  expect(await page.evaluate(() => window.stalledCamera?.readyState)).toBe('live');
+  await page.clock.fastForward(12500);
+  await expect(page.getByText(/Camera preview did not start/)).toBeVisible();
+  expect(await page.evaluate(() => window.stalledCamera?.readyState)).toBe('ended');
+  await expect(button('Start Scanning')).toBeEnabled();
 });

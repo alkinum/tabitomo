@@ -524,8 +524,8 @@ html[data-keyboard] :is(.safe-modal,.tt-backdrop) {
 @media (max-width: 699px) {
   .settings-dialog { height: var(--tt-dialog-height); border-radius: 22px; }
   .settings-header { padding: 10px 14px 4px; border-bottom: 0; }
-  .settings-layout { display: flex; flex-direction: column; }
-  .settings-navigation { flex-direction: row; gap: 0; padding: 0 6px; border-right: 0; border-bottom: 1px solid var(--tt-border); flex-shrink: 0; background: transparent; scrollbar-width: none; }
+  .settings-layout { display: flex; flex-direction: column; container-type: inline-size; }
+  .settings-navigation { flex-flow: row wrap; gap: 0; padding: 0 6px; border-right: 0; border-bottom: 1px solid var(--tt-border); flex-shrink: 0; background: transparent; scrollbar-width: none; }
   .settings-navigation::-webkit-scrollbar { display: none; }
   .settings-tab { flex: 1 0 auto; justify-content: center; min-width: 44px; border-radius: 0; border-bottom: 2px solid transparent; padding: 10px clamp(3px, 1.2vw, 8px); min-height: 48px; font-size: clamp(14px, 4vw, 15px); }
   .settings-tab svg { display: none; }
@@ -534,6 +534,10 @@ html[data-keyboard] :is(.safe-modal,.tt-backdrop) {
   .settings-panel-heading { margin-bottom: 10px; }
   .settings-footer { padding: 12px 16px; }
   .settings-footer button { flex: 1; }
+  @container (max-width: 315px) {
+    .settings-navigation { padding-inline: 2px; column-gap: 5px; }
+    .settings-tab { padding-inline: 0; font-size: 13px; letter-spacing: -.02em; }
+  }
 }
 .settings-dialog :is(input, select, button[role="combobox"]) { min-height: 44px; }
 .settings-dialog :is(input, select) { color: var(--tt-text); background-color: var(--tt-field); border-color: var(--tt-border); }

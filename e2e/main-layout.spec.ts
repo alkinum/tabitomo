@@ -210,6 +210,10 @@ for (const width of [1440, 390, 320]) {
     const tabs = page.getByRole('tablist', { name: 'Settings sections' });
     await expect(tabs).toHaveAttribute('aria-orientation', width >= 700 ? 'vertical' : 'horizontal');
     await expect.poll(() => tabs.evaluate(list => list.scrollWidth - list.clientWidth)).toBeLessThanOrEqual(1);
+    if (width < 700) {
+      const rows = await tabs.getByRole('tab').evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().top)).size);
+      expect(rows).toBe(1);
+    }
     for (const tab of await tabs.getByRole('tab').all()) {
       const bounds = (await tab.boundingBox())!;
       expect(Math.min(bounds.width, bounds.height)).toBeGreaterThanOrEqual(44);

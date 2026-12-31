@@ -217,7 +217,9 @@ export function Plan({ covered }: { covered: boolean }) {
           <span className="sr-only">Your trips, </span>{trip.destination}<ChevronDown size={21} />
         </button></h1>
         <div className="tt-tools"><HistoryButton />
-          <button className="tt-btn tt-primary" disabled={!canAdd(state)} onClick={addStop}><Plus size={19} />Add stop</button>
+          <button className="tt-btn tt-primary" aria-label="Add stop" title="Add stop" disabled={!canAdd(state)} onClick={addStop}>
+            <Plus size={19} /><span>Add stop</span>
+          </button>
         </div>
       </div>
       <button className="tt-trip-dates" onClick={() => edit({ kind: 'trip', editing: true })}>

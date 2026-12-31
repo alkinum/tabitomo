@@ -51,7 +51,13 @@ jobs:
           pnpm check:pages-assets
 
       - name: Run E2E tests
-        run: pnpm test:e2e
+        run: |
+          # Without an output clock Firefox leaves AudioContext suspended,
+          # even when the microphone input comes from a generated MediaStream.
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1 --load="module-null-sink sink_name=tabitomo"
+          pactl set-default-sink tabitomo
+          pnpm test:e2e --workers=2
 
       - name: Upload Playwright Report
         uses: actions/upload-artifact@v4
