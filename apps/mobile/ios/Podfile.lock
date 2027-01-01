@@ -2715,7 +2715,7 @@ SPEC CHECKSUMS:
   RNSVG: 3fe8590403ac9f107b4d14591bc6e54da4894e5c
   TabitomoLayout: 69b4689bc14c4a9d725fd6cdc068d00845d53b59
   TabitomoNativeCloudKit: bca804e67aaa6548149e4633645f101c92e5294b
-  TabitomoNativeLocalModels: 20609fcc05c78c9c067ac50ea309aea7be2098e9
+  TabitomoNativeLocalModels: d07421299b2975df0a024efc45d3001d73f2ccbb
   TabitomoNativeSpeech: bf2bd8bdc1800ec2d32b2fa34c4a39513ba9669d
   TabitomoNativeVision: 82d65fcc485dc23e139025be5c9a1e28fb2cb28c
   TabitomoTravel: b11b9c6ea289d13288e4e871a1c41f81dd992415

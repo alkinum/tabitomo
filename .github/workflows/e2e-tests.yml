@@ -38,6 +38,7 @@ jobs:
           pnpm --dir apps/mobile typecheck
           pnpm lint --max-warnings=0
           pnpm test:core
+          pnpm test:i18n
           pnpm test:mobile:parity-audit
           pnpm test:mobile:model-assets --offline
           pnpm store:check

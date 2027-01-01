@@ -1,3 +1,4 @@
+import { t } from '../../packages/tabitomo-core/src/i18n';
 import { X } from 'lucide-react';
 
 interface UpdateNotificationProps {
@@ -7,13 +8,13 @@ interface UpdateNotificationProps {
 
 export function UpdateNotification({ onUpdate, onDismiss }: UpdateNotificationProps) {
   return (
-    <aside className="tt-ui tt-update" aria-label="App update">
+    <aside className="tt-ui tt-update" aria-label={t('App update')}>
       <div role="status">
-        <strong>Update available</strong>
-        <small>Save your edits before reloading.</small>
+        <strong>{t('Update available')}</strong>
+        <small>{t('Save your edits before reloading.')}</small>
       </div>
-      <button type="button" className="tt-link" onClick={onUpdate}>Reload</button>
-      <button type="button" className="tt-icon" onClick={onDismiss} aria-label="Dismiss update">
+      <button type="button" className="tt-link" onClick={onUpdate}>{t('Reload')}</button>
+      <button type="button" className="tt-icon" onClick={onDismiss} aria-label={t('Dismiss update')}>
         <X size={18} aria-hidden="true" />
       </button>
     </aside>

@@ -1,3 +1,4 @@
+import { formatDate, msg, sentences, t } from '../i18n';
 import type { LanguageCode } from '../languages';
 import { activeModel, hasGeneralAISettings, hasProviderConnection, type AISettings } from '../settings';
 import {
@@ -11,25 +12,25 @@ import type { HistoryEditor, HistoryView } from './history';
 import type { TravelState } from './session';
 
 export const JOB_LABELS = {
-  locating: 'Finding your location…', routing: 'Checking routes…', comparing: 'Comparing travel times…',
-  finding: 'Looking up places…', search: 'Searching with DeepSeek…', generate: 'Writing a reply…',
+  locating: msg('Finding your location…'), routing: msg('Checking routes…'), comparing: msg('Comparing travel times…'),
+  finding: msg('Looking up places…'), search: msg('Searching with DeepSeek…'), generate: msg('Writing a reply…'),
 };
-export const MODEL_MODES = { provider: 'Remote', local: 'Local server', device: 'On device' } as const;
+export const MODEL_MODES = { provider: msg('Remote'), local: msg('Local server'), device: msg('On device') } as const;
 export const MODE_LIST = Object.keys(MODES) as Transport[];
 
 export function modelLabel(settings: AISettings) {
-  if (!hasGeneralAISettings(settings)) return 'Set up models';
+  if (!hasGeneralAISettings(settings)) return t('Set up models');
   const name = activeModel(settings).modelName;
-  return name.split('/').pop() || MODEL_MODES[settings.inference.mode];
+  return name.split('/').pop() || t(MODEL_MODES[settings.inference.mode]);
 }
 
 export type TranslationService = 'translation' | 'general' | 'image';
 
 /** The toolbar follows the actual task. A dedicated translator cannot answer guide questions. */
 export function translationControl(settings: AISettings, task: TranslationService) {
-  if (task === 'image') return { target: 'image', title: 'Photo settings' } as const;
+  if (task === 'image') return { target: 'image', title: t('Photo settings') } as const;
   if (task === 'translation' && hasProviderConnection(settings))
-    return { target: 'translation', title: settings.modelName.split('/').pop() || 'Translation' } as const;
+    return { target: 'translation', title: settings.modelName.split('/').pop() || t('Translation') } as const;
   return { target: hasGeneralAISettings(settings) ? 'general' : 'setup', title: modelLabel(settings) } as const;
 }
 
@@ -39,29 +40,29 @@ export type TravelEditor = HistoryEditor | { kind: 'trip'; editing: boolean; fir
 /** Forms with a single commit action can keep it in the sheet toolbar as the form scrolls. */
 export function editorAction(editor: TravelEditor) {
   switch (editor.kind) {
-    case 'trip': return editor.editing || editor.from ? 'Save trip' : 'Create trip';
-    case 'footprint': return 'Save footprint';
-    case 'visit': return 'Save visit';
-    case 'day': return 'Save day';
-    case 'departure': return 'Update times';
-    case 'stop': return editor.id ? 'Save stop' : 'Add to day';
+    case 'trip': return editor.editing || editor.from ? t('Save trip') : t('Create trip');
+    case 'footprint': return t('Save footprint');
+    case 'visit': return t('Save visit');
+    case 'day': return t('Save day');
+    case 'departure': return t('Update times');
+    case 'stop': return editor.id ? t('Save stop') : t('Add to day');
     default: return undefined;
   }
 }
 
 export function travelTitle(editor: TravelEditor) {
   switch (editor.kind) {
-    case 'trip': return editor.editing ? 'Edit trip' : editor.from ? 'Record trip' : 'New trip';
-    case 'history': return 'Travel history';
-    case 'footprint': return editor.id ? 'Edit footprint' : 'Add footprint';
-    case 'visit': return 'Visit details';
-    case 'stop': return editor.id ? 'Edit stop' : 'Add stop';
-    case 'trips': return 'Your trips';
-    case 'day': return 'Day settings';
-    case 'departure': return 'Adjust times';
-    case 'context': return 'Choose an area';
-    case 'leg': return editor.fromHere ? 'From my location' : 'Travel options';
-    case 'draft': return editor.nearby ? 'Group nearby stops' : 'Plan with AI';
+    case 'trip': return editor.editing ? t('Edit trip') : editor.from ? t('Record trip') : t('New trip');
+    case 'history': return t('Travel history');
+    case 'footprint': return editor.id ? t('Edit footprint') : t('Add footprint');
+    case 'visit': return t('Visit details');
+    case 'stop': return editor.id ? t('Edit stop') : t('Add stop');
+    case 'trips': return t('Your trips');
+    case 'day': return t('Day settings');
+    case 'departure': return t('Adjust times');
+    case 'context': return t('Choose an area');
+    case 'leg': return editor.fromHere ? t('From my location') : t('Travel options');
+    case 'draft': return editor.nearby ? t('Group nearby stops') : t('Plan with AI');
   }
 }
 
@@ -69,16 +70,16 @@ export type StopAction = 'directions' | 'guide' | 'phrases' | 'edit' | 'up' | 'd
 
 export function stopActions(index: number, stops: readonly Stop[]): { id: StopAction; title: string; disabled?: boolean }[] {
   return [
-    { id: 'directions', title: 'Directions' },
-    { id: 'guide', title: 'Ask guide' },
-    { id: 'phrases', title: 'Phrases' },
-    { id: 'edit', title: 'Edit stop' },
-    { id: 'visit', title: stops[index]?.visitedAt ? 'Edit visit' : 'Log visit' },
+    { id: 'directions', title: t('Directions') },
+    { id: 'guide', title: t('Ask guide') },
+    { id: 'phrases', title: t('Phrases') },
+    { id: 'edit', title: t('Edit stop') },
+    { id: 'visit', title: stops[index]?.visitedAt ? t('Edit visit') : t('Log visit') },
     ...(!stops[index]?.visitedAt && stops.slice(0, index).some(s => !s.visitedAt)
-      ? [{ id: 'next' as const, title: 'Make next stop' }] : []),
-    { id: 'up', title: 'Move up', disabled: index === 0 },
-    { id: 'down', title: 'Move down', disabled: index === stops.length - 1 },
-    ...(!stops[index]?.visitedAt ? [{ id: 'skip' as const, title: 'Skip stop' }] : []),
+      ? [{ id: 'next' as const, title: t('Make next stop') }] : []),
+    { id: 'up', title: t('Move up'), disabled: index === 0 },
+    { id: 'down', title: t('Move down'), disabled: index === stops.length - 1 },
+    ...(!stops[index]?.visitedAt ? [{ id: 'skip' as const, title: t('Skip stop') }] : []),
   ];
 }
 
@@ -115,7 +116,7 @@ export function changePosition(fields: ReturnType<typeof stopFields>, afterId: s
 }
 export function placementOptions(day: Day, id?: string): Record<string, string> {
   const stops = routedDay(day).stops.filter(stop => stop.id !== id);
-  return Object.fromEntries([[START_OF_DAY, 'Start of day'],
+  return Object.fromEntries([[START_OF_DAY, t('Start of day')],
     ...stops.map((stop, i) => [i === stops.length - 1 ? '' : stop.id, (i + 1) + '. ' + stop.name] as const)]);
 }
 /** A verified detour belongs between the endpoints used for the estimate.
@@ -139,53 +140,57 @@ export function placeDraft(place: Place, scene: Scene = 'sightseeing'): StopDraf
 }
 
 export function tripDates(trip: Trip) {
-  const last = dayLabel(addDays(trip.firstDate, trip.days.length - 1), true);
+  const end = addDays(trip.firstDate, trip.days.length - 1);
+  const last = dayLabel(end, true);
   if (trip.days.length === 1) return last;
-  const first = dayLabel(trip.firstDate, true);
-  return first.split(',')[1] === last.split(',')[1] ? first.split(',')[0] + ' – ' + last : first + ' – ' + last;
+  // Name the year once, where the language puts it: last in English, first in Chinese and Japanese.
+  const sameYear = trip.firstDate.slice(0, 4) === end.slice(0, 4);
+  const short = (date: string) => formatDate(date, { month: 'short', day: 'numeric' });
+  if (!sameYear) return dayLabel(trip.firstDate, true) + ' – ' + last;
+  return last.startsWith(end.slice(0, 4)) ? dayLabel(trip.firstDate, true) + ' – ' + short(end) : short(trip.firstDate) + ' – ' + last;
 }
 export function coverFor(destination: string) {
   const name = destination.trim().toLowerCase();
   const match = SAMPLES.find(s => name.includes(s.city.toLowerCase()));
   if (match) return match.city.toLowerCase();
-  if (/京都/.test(name)) return 'kyoto';
-  if (/巴黎/.test(name)) return 'paris';
-  if (/新加坡|新嘉坡/.test(name)) return 'singapore';
+  if (/京都|교토|kioto/.test(name)) return 'kyoto';
+  if (/巴黎|パリ|파리|parís/.test(name)) return 'paris';
+  if (/新加坡|新嘉坡|シンガポール|싱가포르|singapour|singapur/.test(name)) return 'singapore';
   return undefined;
 }
 
 export function tripLabel(state: TravelState) {
   const trip = currentTrip(state.journal);
-  return trip ? trip.destination + ' · Day ' + (state.journal.day + 1) : 'No location';
+  return trip ? trip.destination + ' · ' + t('Day {n}', { n: state.journal.day + 1 }) : t('No location');
 }
 export function visitDetail(visit: Visit) {
   const { stop, conflict, departure, spare } = visit;
-  if (conflict) return durationLabel(conflict) + ' late for ' + stop.at;
-  if (spare) return durationLabel(spare) + ' free before ' + stop.at;
-  return (stop.at ? 'Fixed · ' : '') + 'Until ' + clockLabel(departure);
+  if (conflict) return t('{duration} late for {time}', { duration: durationLabel(conflict), time: stop.at! });
+  if (spare) return t('{duration} free before {time}', { duration: durationLabel(spare), time: stop.at! });
+  return (stop.at ? t('Fixed') + ' · ' : '') + t('Until {time}', { time: clockLabel(departure) });
 }
 function routeQualifier(leg: RouteLeg) {
-  const transit = leg.transitEstimate === 'approximate' ? ' · Approximate transit'
-    : leg.transitEstimate === 'schedule' ? ' · Scheduled estimate' : '';
-  return transit + (leg.etaOnly ? ' · ETA only' : '');
+  const transit = leg.transitEstimate === 'approximate' ? ' · ' + t('Approximate transit')
+    : leg.transitEstimate === 'schedule' ? ' · ' + t('Scheduled estimate') : '';
+  return transit + (leg.etaOnly ? ' · ' + t('ETA only') : '');
 }
 export function legDetail(visit: Visit) {
   const { stop, transfer, leg, straightMeters } = visit;
   const parts: string[] = [];
-  if (transfer !== undefined) parts.push(durationLabel(transfer) + (stop.transfer !== undefined ? ' manual' : ' est.'));
+  if (transfer !== undefined) parts.push(stop.transfer !== undefined ? t('{duration} manual', { duration: durationLabel(transfer) })
+    : t('{duration} est.', { duration: durationLabel(transfer) }));
   if (leg) parts.push(distanceLabel(leg.meters) + routeQualifier(leg));
-  else if (straightMeters !== undefined) parts.push(distanceLabel(straightMeters) + ' direct');
-  return parts.join(' · ') || 'Travel time missing';
+  else if (straightMeters !== undefined) parts.push(t('{distance} direct', { distance: distanceLabel(straightMeters) }));
+  return parts.join(' · ') || t('Travel time missing');
 }
 export function dayOptions(trip: Trip) {
-  return trip.days.map((_, i) => ({ value: i, name: 'Day ' + (i + 1) + ' · ' + dayLabel(addDays(trip.firstDate, i)) }));
+  return trip.days.map((_, i) => ({ value: i, name: t('Day {n}', { n: i + 1 }) + ' · ' + dayLabel(addDays(trip.firstDate, i)) }));
 }
-export function routeLabel(option: RouteLeg | null | undefined, manual?: number, fromHere = false) {
+export function routeLabel(option: RouteLeg | null | undefined, manual?: number) {
   if (option) return durationLabel(Math.ceil(option.seconds / 60)) + ' · ' + distanceLabel(option.meters)
     + routeQualifier(option);
-  if (option === null) return 'Unavailable';
-  if (fromHere) return 'Open in Apple Maps';
-  return manual !== undefined ? durationLabel(manual) + ' manual' : undefined;
+  if (option === null) return t('Unavailable');
+  return manual !== undefined ? t('{duration} manual', { duration: durationLabel(manual) }) : undefined;
 }
 
 /** Show the effect of choosing a live estimate without replacing a manual duration. */
@@ -201,8 +206,10 @@ export function connectionTiming(day: Day, legs: TravelState['legs'], index: num
   });
   const arrival = (origin.actualDeparture ?? origin.departure) + Math.ceil(candidate.seconds / 60);
   const delay = next.at ? arrival - minuteOfDay(next.at) : 0;
-  const detail = (missing ? 'Earliest arrival ' : 'Arrival in plan · ') + clockLabel(arrival);
-  const booking = delay > 0 ? durationLabel(delay) + ' late' : delay < 0 ? durationLabel(-delay) + ' early' : 'on time';
+  const time = clockLabel(arrival);
+  const detail = missing ? t('Earliest arrival {time}', { time }) : t('Arrival in plan · {time}', { time });
+  const booking = delay > 0 ? t('{duration} late', { duration: durationLabel(delay) })
+    : delay < 0 ? t('{duration} early', { duration: durationLabel(-delay) }) : t('on time');
   return { late: delay > 0, text: next.at && (!missing || delay > 0) ? detail + ' · ' + booking : detail };
 }
 
@@ -229,13 +236,13 @@ export function dayDirections(day: Day, completed = false) {
   const places = fromHere ? pending : stops;
   const common = itineraryMode({ ...day, stops: places }, fromHere);
   const mode = common || day.mode;
-  const title = fromHere ? (common ? 'Remaining stops in Maps' : MODES[mode] + ' remaining stops in Maps')
-    : !pending.length ? 'Review day in Maps' : common ? 'Open in Apple Maps' : MODES[mode] + ' in Maps';
+  const title = fromHere ? (common ? t('Remaining stops in Maps') : t('{mode} remaining stops in Maps', { mode: t(MODES[mode]) }))
+    : !pending.length ? t('Review day in Maps') : common ? t('Open in Apple Maps') : t('{mode} in Maps', { mode: t(MODES[mode]) });
   return { places, mode, title, fromHere, mixed: !common };
 }
 export function removeStopDescription(stop: StopDraft) {
-  return 'Remove ' + stop.name + ' from your day?' + ('visitedAt' in stop && stop.visitedAt
-    ? ' This also removes the linked footprint and visit note.' : '');
+  return sentences([t('Remove {name} from your day?', { name: stop.name }),
+    'visitedAt' in stop && !!stop.visitedAt && t('This also removes the linked footprint and visit note.')]);
 }
 export function stopEditor(stop: Stop): TravelEditor { return { kind: 'stop', id: stop.id, stop }; }
 
@@ -258,24 +265,25 @@ export function planPreview(state: TravelState, excluded: readonly number[], nea
     const index = order ? i : revised.day.stops.findIndex(s => s.id === 'proposed-' + i);
     const visit = visits[index];
     const detail = [
-      'visitedAt' in stop && stop.visitedAt && 'Visited',
+      'visitedAt' in stop && stop.visitedAt && t('Visited'),
       visit && clockLabel(visit.arrival) + '–' + clockLabel(visit.departure),
-      durationLabel(stop.minutes), index > 0 && MODES[stop.via || day.mode],
-      visit?.straightMeters !== undefined && distanceLabel(visit.straightMeters) + ' direct',
-      visit?.conflict ? durationLabel(visit.conflict) + ' late for ' + stop.at : stop.at && 'Fixed at ' + stop.at,
+      durationLabel(stop.minutes), index > 0 && t(MODES[stop.via || day.mode]),
+      visit?.straightMeters !== undefined && t('{distance} direct', { distance: distanceLabel(visit.straightMeters) }),
+      visit?.conflict ? t('{duration} late for {time}', { duration: durationLabel(visit.conflict), time: stop.at! })
+        : stop.at && t('Fixed at {time}', { time: stop.at }),
     ].filter(Boolean).join(' · ');
     return { stop, detail, selected: !!visit, conflict: !!visit?.conflict };
   });
   const before = order && directLength(day.stops);
   const after = order && directLength(revised.day.stops);
   const distanceChange = before !== undefined && after !== undefined
-    ? 'Straight-line distance · ' + distanceLabel(before) + ' → ' + distanceLabel(after).replace(' ', '\u00a0') : undefined;
-  const hint = [
-    nearby && 'Calculated on this device. The first stop, visits and fixed times stay in place.',
-    order ? !nearby && 'Your visits and bookings stay in place.' : 'Selected stops go after your existing plan. Check locations and opening times.',
-    !order && 'Modes are suggestions. Check actual routes in Maps.',
-    missing && 'Times exclude connections with no duration.',
-    revised.cleared && 'Manual times for changed connections will be cleared.',
-  ].filter(Boolean).join(' ');
+    ? t('Straight-line distance · {distance}', { distance: distanceLabel(before) + ' → ' + distanceLabel(after).replace(' ', '\u00a0') }) : undefined;
+  const hint = sentences([
+    nearby && t('Calculated on this device. The first stop, visits and fixed times stay in place.'),
+    order ? !nearby && t('Your visits and bookings stay in place.') : t('Selected stops go after your existing plan. Check locations and opening times.'),
+    !order && t('Modes are suggestions. Check actual routes in Maps.'),
+    missing && t('Times exclude connections with no duration.'),
+    revised.cleared && t('Manual times for changed connections will be cleared.'),
+  ]);
   return { rows, selected, hint, distanceChange, order, unchanged: order?.every((n, i) => n === i + 1) };
 }

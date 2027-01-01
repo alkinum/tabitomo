@@ -1,0 +1,10 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "用於拍攝招牌、菜單和標籤進行翻譯，以及掃描加密的設定 QR 碼。",
+    "NSMicrophoneUsageDescription": "用於錄製語音進行翻譯。",
+    "NSPhotoLibraryUsageDescription": "用於讀取旅行照片進行圖片翻譯。",
+    "NSSpeechRecognitionUsageDescription": "用於辨識語音進行翻譯。標準語音辨識可能會將音訊傳送給 Apple；裝置端模式下音訊不會離開本機。",
+    "NSLocalNetworkUsageDescription": "用於連接區域網路中電腦上執行的 AI 模型。",
+    "NSLocationWhenInUseUsageDescription": "用於尋找地點、查看路線，或將目前位置加入足跡。附近提醒只會在你查看「行程」時使用位置。"
+  }
+}

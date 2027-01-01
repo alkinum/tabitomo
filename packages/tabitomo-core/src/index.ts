@@ -1,4 +1,5 @@
 export * from './languages';
+export * from './i18n';
 export * from './settings';
 export * from './device';
 export * from './providerPresets';
@@ -9,6 +10,7 @@ export * from './speech';
 export * from './configExport';
 export * from './japanese';
 export * from './modelPacks';
+export * from './localModels';
 export * from './settingsSync';
 export * from './settingsSyncStore';
 

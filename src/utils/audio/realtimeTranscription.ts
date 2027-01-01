@@ -1,12 +1,13 @@
+import { t } from '../../../packages/tabitomo-core/src/i18n';
+import { joinUtterances, type LanguageCode } from '../../../packages/tabitomo-core/src/languages';
 import { VoiceActivityDetector, voiceRecording, type VADConfig } from './vad';
 import { transcribeCloudAudio } from './audioTranscription';
 import { createSherpaRuntime, resampleTo16Khz } from './sherpaOnnxRuntime';
 import type { AISettings } from '../config/settings';
-import type { LanguageCode } from '../translation/translation';
 
 export interface RealtimeTranscriptionConfig {
   vadConfig?: VADConfig;
-  sourceLang?: LanguageCode;
+  sourceLang: LanguageCode;
   onTranscript?: (text: string, isFinal: boolean) => void;
   onError?: (error: Error) => void;
 }
@@ -22,7 +23,7 @@ export class RealtimeTranscriptionService {
   private pending = 0;
   private transcripts: string[] = [];
 
-  constructor(private settings: AISettings, private config: RealtimeTranscriptionConfig = {}) {}
+  constructor(private settings: AISettings, private config: RealtimeTranscriptionConfig) {}
 
   async start() {
     const { signal } = this.controller;
@@ -41,7 +42,7 @@ export class RealtimeTranscriptionService {
       }
       this.stream = stream;
       stream.getAudioTracks()[0]?.addEventListener('ended', () => {
-        if (!this.closing) this.fail(new Error('Microphone disconnected. Try recording again.'));
+        if (!this.closing) this.fail(new Error(t('Microphone disconnected. Try recording again.')));
       }, { once: true });
       const local = this.local;
       const detector = local && vadMode === 'off'
@@ -92,22 +93,21 @@ export class RealtimeTranscriptionService {
       this.local?.destroy();
       this.local = undefined;
     }
-    const compact = !this.config.sourceLang || ['zh', 'zh-Hant', 'ja', 'ko'].includes(this.config.sourceLang);
-    return this.transcripts.join(compact ? '' : ' ');
+    return joinUtterances(this.transcripts, this.config.sourceLang);
   }
 
   private enqueue(samples: Float32Array, rate: number) {
     const { signal } = this.controller;
     if (signal.aborted) return;
     if (this.pending >= 8) {
-      this.fail(new Error('Speech recognition is falling behind. Try a shorter recording.'));
+      this.fail(new Error(t('Speech recognition is falling behind. Try a shorter recording.')));
       return;
     }
     // Preserve the order of the speaker's sentences even on slow connections.
     this.pending++;
     this.queue = this.queue.then(async () => {
       if (signal.aborted) return;
-      const timer = window.setTimeout(() => this.fail(new Error('Speech recognition timed out. Try again.')), 60000);
+      const timer = window.setTimeout(() => this.fail(new Error(t('Speech recognition timed out. Try again.'))), 60000);
       try {
         const text = this.local
           ? await this.local.decode(resampleTo16Khz(samples, rate))
@@ -127,6 +127,6 @@ export class RealtimeTranscriptionService {
   private fail(error: unknown) {
     if (this.controller.signal.aborted) return;
     void this.cancel().catch(() => {});
-    this.config.onError?.(error instanceof Error ? error : new Error('Speech recognition failed.'));
+    this.config.onError?.(error instanceof Error ? error : new Error(t('Speech recognition failed.')));
   }
 }

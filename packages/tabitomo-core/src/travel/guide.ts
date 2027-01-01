@@ -1,10 +1,11 @@
+import { t } from '../i18n';
 import { activeModel, hasGeneralAISettings, searchCredential, type AISettings } from '../settings';
 import { getTranslationModelFamily } from '../translationModels';
 import { type LanguageCode, SUPPORTED_LANGUAGES } from '../languages';
 import { privateProviderFetch } from '../privacy';
 import { formatProviderText, generateProviderText, type ProviderMessage } from '../provider';
 import { buildStop, MODES, SCENES, type Transport, type Coordinate, type Scene, type StopDraft } from './itinerary';
-import { guideLookupLabel, type GuideLookup, type GuidePlace } from './nearby';
+import { lookupAdvice, type GuideLookup, type GuidePlace } from './nearby';
 import type { WalkLimits } from './walking';
 import { cleanText, parseDialogue, usesSpokenScript, type Dialogue } from './phrases';
 
@@ -73,9 +74,9 @@ async function searchWeb(key: string, query: string, signal: AbortSignal) {
     method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
     body: JSON.stringify({ type: 'text', query, count: 5, need_content: false }), signal,
   });
-  if (!response.ok) throw new Error('DeepSeek search failed (' + response.status + '). Check your key or turn off Web Search.');
+  if (!response.ok) throw new Error(t('DeepSeek search failed ({status}). Check your key or turn off Web Search.', { status: response.status }));
   const data = await response.json() as { results?: unknown[] };
-  if (!Array.isArray(data?.results)) throw new Error('Search returned an unexpected format. Try again without Web Search.');
+  if (!Array.isArray(data?.results)) throw new Error(t('Search returned an unexpected format. Try again without Web Search.'));
   const found = new Map<string, Evidence>();
   for (const item of data.results) {
     const entry = safeSource(item);
@@ -88,6 +89,11 @@ async function searchWeb(key: string, query: string, signal: AbortSignal) {
 export function guideArea(context: GuideContext) {
   const { area, near } = context;
   return near ? [area, 'near ' + near.latitude.toFixed(2) + ', ' + near.longitude.toFixed(2)].filter(Boolean).join(' · ') : area;
+}
+
+/** The same place for the traveler. The model always receives the English form. */
+export function areaLabel({ area, near }: GuideContext) {
+  return near ? [area, t('near {place}', { place: near.latitude.toFixed(2) + ', ' + near.longitude.toFixed(2) })].filter(Boolean).join(' · ') : area;
 }
 
 // Give small local models concrete exchanges to practise. This keeps sample
@@ -157,7 +163,7 @@ export function guideMessages(request: GuideRequest, evidence: Evidence[], local
       ({ name: name.slice(0, 120), directKm, walkMinutes, extraWalkMinutes })),
     onward: context.onward?.slice(0, 120),
     walkingLimits: context.limits,
-    locationAdvice: context.lookup && !context.candidates?.length ? guideLookupLabel(context.lookup) : undefined,
+    locationAdvice: context.lookup && !context.candidates?.length ? lookupAdvice(context.lookup) : undefined,
     previous: kind === 'ask' ? request.history?.slice(-3).map(item => ({
       question: item.question.slice(0, 350), answer: item.answer.slice(0, 600),
     })) : undefined,
@@ -173,21 +179,25 @@ function parseObject(text: string) {
     const value = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
     if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
   } catch { /* a recoverable format error */ }
-  throw new Error('The model did not return a usable format. Try again or choose another model.');
+  throw new Error(t('The model did not return a usable format. Try again or choose another model.'));
 }
 export function parseGuideResult(raw: string, request: GuideRequest, sources: Source[]): GuideResult {
   const text = formatProviderText(raw);
-  if (!text) throw new Error('No answer received. Try another model.');
+  if (!text) throw new Error(t('No answer received. Try another model.'));
   const result: GuideResult = {
-    question: request.prompt, title: guideArea(request.context), answer: '', places: [], suggestions: [],
+    question: request.prompt, title: areaLabel(request.context), answer: '', places: [], suggestions: [],
     dialogues: [], sources: sources.map(({ title, url }) => ({ title, url })), searched: request.search,
   };
   if (request.kind === 'ask') {
-    const [body, places] = text.split(/(?:^|\n)\s*PLACES:\s*/i, 2);
-    result.answer = body.trim().slice(0, 8000);
-    if (places) {
+    // Models often bold the marker, use a full-width colon in Chinese or
+    // Japanese replies, fence the list or add a closing remark after it.
+    const marker = text.match(/(?:^|\n)[ \t>#*_-]*PLACES[ \t*_]*[:：]/)
+      ?? text.match(/(?:^|\n)[ \t>#*_-]*places[ \t*_]*[:：](?=[\s*_]*(?:```\w*\s*)?\[)/i);
+    result.answer = text.slice(0, marker?.index).trim().slice(0, 8000);
+    const list = marker && text.slice(marker.index! + marker[0].length).match(/\[[^\]]*\]/)?.[0];
+    if (list) {
       try {
-        const parsed = JSON.parse(places);
+        const parsed = JSON.parse(list);
         if (Array.isArray(parsed)) result.places = [...new Set(parsed.map(p => cleanText(p, 120)).filter(Boolean))].slice(0, 4);
       } catch { /* The answer is still useful without map actions. */ }
     }
@@ -195,7 +205,7 @@ export function parseGuideResult(raw: string, request: GuideRequest, sources: So
       const names = new Set(request.context.candidates?.map(c => c.name));
       result.places = result.places.filter(name => names.has(name));
     }
-    if (!result.answer) throw new Error('No answer received. Ask a more specific question.');
+    if (!result.answer) throw new Error(t('No answer received. Ask a more specific question.'));
   } else if (request.kind === 'phrases') {
     const { dialogues } = parseObject(text);
     const unique = new Set<string>();
@@ -209,14 +219,14 @@ export function parseGuideResult(raw: string, request: GuideRequest, sources: So
         result.dialogues.push({ ...dialogue, lines: dialogue.lines.map(({ text, speaker, meaning }) => ({ text, speaker, meaning })) });
       }
     }
-    if (result.dialogues.length < 2) throw new Error('Too few conversations. Try a more specific scene or a different model.');
+    if (result.dialogues.length < 2) throw new Error(t('Too few conversations. Try a more specific scene or a different model.'));
   } else if (request.kind === 'arrange') {
     const { order } = parseObject(text);
     const stops = request.context.stops ?? [];
     if (!Array.isArray(order) || !stops.length || order.length !== stops.length ||
         new Set(order).size !== stops.length || order.some((n, i) =>
           !Number.isInteger(n) || n < 1 || n > stops.length || ((stops[i].time || stops[i].visited) && n !== i + 1)))
-      throw new Error('The proposed order changed a booking, moved a visited place or missed a stop. Try again or arrange stops manually.');
+      throw new Error(t('The proposed order changed a booking, moved a visited place or missed a stop. Try again or arrange stops manually.'));
     // Render the same sequence we apply, even if a small model writes a contradictory summary.
     result.answer = order.map(n => stops[n - 1].name).join(' → ');
     result.order = order;
@@ -239,17 +249,17 @@ export function parseGuideResult(raw: string, request: GuideRequest, sources: So
         result.suggestions.push({ name: safe.name, scene: safe.scene, minutes: safe.minutes, note: safe.note, via: safe.via });
       }
     }
-    if (!result.suggestions.length) throw new Error('No new stops found. Try another area or describe your interests.');
+    if (!result.suggestions.length) throw new Error(t('No new stops found. Try another area or describe your interests.'));
   }
   return result;
 }
 
 export function guideProfile(settings: AISettings, search: boolean) {
-  if (!hasGeneralAISettings(settings)) throw new Error('Choose a language model in Settings → AI.');
+  if (!hasGeneralAISettings(settings)) throw new Error(t('Choose a language model in Settings → AI.'));
   const profile = activeModel(settings);
   if (getTranslationModelFamily(profile.modelName) !== 'general')
-    throw new Error('Use a chat model for the guide. Keep translation-only models in Settings → Translate.');
-  if (search && !searchCredential(settings)) throw new Error('Add a DeepSeek key in Settings → AI or turn off Web Search.');
+    throw new Error(t('Use a chat model for the guide. Keep translation-only models in Settings → Translate.'));
+  if (search && !searchCredential(settings)) throw new Error(t('Add a DeepSeek key in Settings → AI or turn off Web Search.'));
   return profile;
 }
 
@@ -257,10 +267,10 @@ export async function runGuide(
   request: GuideRequest, settings: AISettings, signal: AbortSignal,
   onStep?: (step: 'search' | 'generate') => void,
 ): Promise<GuideResult> {
-  if (!request.prompt.trim()) throw new Error('Enter a question or a scene.');
+  if (!request.prompt.trim()) throw new Error(t('Enter a question or a scene.'));
   const profile = guideProfile(settings, request.search);
   const check = () => {
-    if (signal.aborted) throw Object.assign(new Error('Cancelled'), { name: 'AbortError' });
+    if (signal.aborted) throw Object.assign(new Error(t('Cancelled')), { name: 'AbortError' });
   };
   check();
   const terms = [request.context.area || guideArea(request.context), request.context.date,

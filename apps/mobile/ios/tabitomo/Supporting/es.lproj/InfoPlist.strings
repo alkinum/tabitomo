@@ -1,0 +1,6 @@
+NSCameraUsageDescription = "Permite fotografiar carteles, menús y etiquetas para traducirlos, y escanear códigos QR de ajustes cifrados.";
+NSMicrophoneUsageDescription = "Permite grabar la voz que quieres traducir.";
+NSPhotoLibraryUsageDescription = "Permite leer tus fotos de viaje para traducir imágenes.";
+NSSpeechRecognitionUsageDescription = "Permite reconocer la voz que quieres traducir. El reconocimiento de voz estándar puede enviar el audio a Apple; en el modo local, el audio no sale de este dispositivo.";
+NSLocalNetworkUsageDescription = "Permite conectarse a modelos de IA que se ejecutan en un ordenador de tu red local.";
+NSLocationWhenInUseUsageDescription = "Permite buscar lugares, consultar rutas o añadir tu ubicación actual a un lugar visitado. Los avisos cercanos solo usan tu ubicación mientras ves el plan.";

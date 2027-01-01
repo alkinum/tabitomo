@@ -1,10 +1,11 @@
+import { plural, t } from '../../packages/tabitomo-core/src/i18n';
 import { useEffect, useSyncExternalStore, useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
   ArrowDown, ArrowUp, ArrowUpToLine, ChevronDown, ChevronRight, Circle, CircleCheck, CircleMinus, Compass, Ellipsis, Footprints, History, Map as MapIcon,
   MessagesSquare, Navigation, Pencil, Plus, Route,
 } from 'lucide-react';
-import { SUPPORTED_LANGUAGES } from '../../packages/tabitomo-core/src/languages';
+import { languageName } from '../../packages/tabitomo-core/src/languages';
 import {
   addDays, blankStop, canAdd, clockLabel, coverFor, currentDay, currentRoute, currentTrip, dayLabel, durationLabel,
   dayDirections, legDetail, mapPoint, MAX_STOPS, MODES, routeSummary, SAMPLES, sampleTrip, stopActions, stopEditor, stopMode, tripDates,
@@ -18,7 +19,7 @@ import { MapCredit, MapsLink } from './shared';
 
 function HistoryButton() {
   const { edit } = useTravel();
-  return <button type="button" className="tt-icon" title="Travel history" aria-label="Travel history"
+  return <button type="button" className="tt-icon" title={t('Travel history')} aria-label={t('Travel history')}
     onClick={() => edit({ kind: 'history' })}><History size={21} /></button>;
 }
 
@@ -26,25 +27,24 @@ export function StartPlan() {
   const { edit } = useTravel();
   return <div className="tt-home">
     <section className="tt-home-lead">
-      <h1>Trips</h1>
+      <h1>{t('Trips')}</h1>
       <div className="tt-tools"><HistoryButton />
       <button className="tt-btn tt-primary tt-lead" onClick={() => edit({ kind: 'trip', editing: false })}>
-        <Plus size={19} />New trip
+        <Plus size={19} />{t('New trip')}
       </button></div>
     </section>
     <section>
-      <h2>Day trips</h2>
-      <p>Choose a day trip to edit the stops and times.</p>
+      <h2>{t('Day trips')}</h2>
       <div className="tt-samples">
         {SAMPLES.map(sample => <button key={sample.city} className="tt-sample"
           onClick={() => travel.addTrip(sampleTrip(sample))}>
           <img alt="" src={'/travel/' + coverFor(sample.city) + '.jpg'} />
           <span className="tt-postcard">
-            <span className="tt-between"><strong><span className="sr-only">Try </span>{sample.city}</strong><ChevronRight size={17} /></span>
-            <span>{sample.theme}</span>
-            <small>{sample.places.length} stops</small>
+            <span className="tt-between"><strong><span className="sr-only">{t('Try {city}', { city: t(sample.city) })}</span><span aria-hidden="true">{t(sample.city)}</span></strong><ChevronRight size={17} /></span>
+            <span>{t(sample.theme)}</span>
+            <small>{plural(sample.places.length, '{n} stop', '{n} stops')}</small>
           </span>
-          <span className="tt-sample-route">{sample.places.map(([name]) => <span key={name}>{name}</span>)}</span>
+          <span className="tt-sample-route">{sample.places.map(([name]) => <span key={name}>{t(name)}</span>)}</span>
         </button>)}
       </div>
     </section>
@@ -91,12 +91,12 @@ function StopRow({ visit, index }: { visit: Visit; index: number }) {
   };
   return <li className="tt-visit">
     {index > 0 && <button type="button" className="tt-transfer" onClick={() => edit({ kind: 'leg', index: index - 1 })}>
-      <span className="sr-only">Travel options to {stop.name}, </span>
-      <Icon size={18} /><span><strong>{MODES[mode]}</strong> {legDetail(visit)}</span><ChevronRight size={16} />
+      <span className="sr-only">{t('Travel options to {place}', { place: stop.name })}, </span>
+      <Icon size={18} /><span><strong>{t(MODES[mode])}</strong> {legDetail(visit)}</span><ChevronRight size={16} />
     </button>}
     <article className="tt-stop" data-visited={!!visited}>
       <button type="button" className="tt-icon tt-check" aria-pressed={!!visited}
-        aria-label={(stop.visitNote ? 'Edit visit, ' : visited ? 'Mark not visited, ' : 'Mark visited, ') + stop.name}
+        aria-label={t(stop.visitNote ? 'Edit visit, {place}' : visited ? 'Mark not visited, {place}' : 'Mark visited, {place}', { place: stop.name })}
         onClick={() => reviewVisit ? act('visit') : travel.markStop(stop.id, visited ? 'pending' : 'visited')}>
         {visited ? <CircleCheck size={23} /> : <Circle size={23} />}
       </button>
@@ -111,16 +111,16 @@ function StopRow({ visit, index }: { visit: Visit; index: number }) {
         {/* Keep the whole row tappable without turning notes and addresses into the button name. */}
         <button type="button" className="tt-visit-edit" onClick={() => act('edit')}
           aria-labelledby={'edit-' + index + ' place-' + index} aria-describedby={'time-' + index + ' schedule-' + index}>
-          <span id={'edit-' + index} className="sr-only">Edit</span>
+          <span id={'edit-' + index} className="sr-only">{t('Edit')}</span>
         </button>
       </div>
       {/* A menu action can open a modal sheet. Let only the sheet lock page interaction. */}
       <DropdownMenu.Root open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
-        <DropdownMenu.Trigger ref={trigger} className="tt-icon" aria-label={'More for ' + stop.name}>
+        <DropdownMenu.Trigger ref={trigger} className="tt-icon" aria-label={t('More for {place}', { place: stop.name })}>
           <Ellipsis size={21} />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <div role="region" aria-label={'Actions for ' + stop.name}>
+          <div role="region" aria-label={t('Actions for {place}', { place: stop.name })}>
             <DropdownMenu.Content className="tt-ui tt-menu" align="end" sideOffset={3} collisionPadding={14}
               onCloseAutoFocus={event => {
                 // Escape should return to the button. Scrolling away must not jump back to it.
@@ -157,32 +157,30 @@ function RouteCard() {
       <TripMap places={day.stops} legs={state.legs} onStop={index => edit(stopEditor(day.stops[index]))} /> :
       cover && <img alt="" src={'/travel/' + cover + '.jpg'} />}
     <div className="tt-pad">
-      <div className="tt-between"><h2>Route</h2>
+      <div className="tt-between"><h2>{t('Route')}</h2>
         <button className="tt-link tt-route-toggle" aria-expanded={expanded} onClick={() => travel.editDraft({ routeExpanded: !expanded })}>
-          <Route size={16} />{expanded ? 'Hide route' : 'Route & maps'}<ChevronDown size={14} />
+          <Route size={16} />{expanded ? t('Hide route') : t('Route & maps')}<ChevronDown size={14} />
         </button>
-        <button className="tt-link" onClick={() => edit({ kind: 'day' })}><span className="sr-only">Day settings, </span><Mode size={17} />{MODES[day.mode]}</button>
+        <button className="tt-link" onClick={() => edit({ kind: 'day' })}><span className="sr-only">{t('Day settings')}, </span><Mode size={17} />{t(MODES[day.mode])}</button>
       </div>
       <div className="tt-facts">
-        <div><small>{departAt !== undefined ? 'Depart' : 'Start'}</small><strong>{departAt !== undefined ? clockLabel(departAt) : day.start}</strong></div>
-        <div><small>{missing ? 'Earliest end' : 'Finish'}</small><strong>{end !== undefined ? clockLabel(end) : '—'}</strong></div>
-        <div><small>{departAt !== undefined && !trip.completed ? 'Travel left' : 'Travel'}</small><strong>{complete ? durationLabel(travelMinutes) : '—'}</strong></div>
+        <div><small>{departAt !== undefined ? t('Depart') : t('Start')}</small><strong>{departAt !== undefined ? clockLabel(departAt) : day.start}</strong></div>
+        <div><small>{missing ? t('Earliest end') : t('Finish')}</small><strong>{end !== undefined ? clockLabel(end) : '—'}</strong></div>
+        <div><small>{departAt !== undefined && !trip.completed ? t('Travel left') : t('Travel')}</small><strong>{complete ? durationLabel(travelMinutes) : '—'}</strong></div>
       </div>
-      {!expanded && missing > 0 && <p className="tt-small tt-missing">Travel time missing for {missing} of {legCount} {legCount === 1 ? 'leg' : 'legs'}.</p>}
-      {conflicts > 0 && <p className="tt-small tt-danger">{conflicts} fixed {conflicts === 1 ? 'stop needs' : 'stops need'} more time.</p>}
-      {missing > 0 && <p className="tt-small">Missing travel times are excluded. Select a leg to check options.</p>}
-      {visits.length === 0 && <p className="tt-small">Set your start time and preferred transport. Add stops in the order you want to visit.</p>}
+      {missing > 0 && <p className="tt-small tt-missing">{plural(legCount, 'Travel time missing for {missing} of {n} leg.', 'Travel time missing for {missing} of {n} legs.', { missing })}</p>}
+      {conflicts > 0 && <p className="tt-small tt-danger">{plural(conflicts, '{n} fixed stop needs more time.', '{n} fixed stops need more time.')}</p>}
       {travel.maps.renderer && pins > 0 && <div className="tt-row">
-        <button className="tt-btn" onClick={() => setShowMap(!showMap)}><MapIcon size={17} />{showMap ? 'Hide map' : 'Show map'}</button>
-        {pins > 1 && !!travel.maps.modes.length && <button className="tt-btn tt-primary" disabled={!!state.job} onClick={route}><Route size={16} />Check route</button>}
+        <button className="tt-btn" onClick={() => setShowMap(!showMap)}><MapIcon size={17} />{showMap ? t('Hide map') : t('Show map')}</button>
+        {pins > 1 && !!travel.maps.modes.length && <button className="tt-btn tt-primary" disabled={!!state.job} onClick={route}><Route size={16} />{t('Check route')}</button>}
       </div>}
       {visits.length > 0 && <MapsLink className="tt-btn" destination={trip.destination} places={places} mode={mode} fromHere={fromHere}>
         {title}
       </MapsLink>}
       {day.stops.some(s => s.source === 'geoapify') ? <MapCredit saved /> : state.legs.some(Boolean) && <MapCredit />}
-      {mixed && <p className="tt-small">For mixed transport, open each leg separately.</p>}
+      {mixed && <p className="tt-small">{t('For mixed transport, open each leg separately.')}</p>}
       {pins >= 3 && pins === visits.length && <button className="tt-link" onClick={() => edit({ kind: 'draft', nearby: true })}>
-        Group nearby stops
+        {t('Group nearby stops')}
       </button>}
     </div>
   </aside>;
@@ -214,54 +212,54 @@ export function Plan({ covered }: { covered: boolean }) {
     <header className="tt-trip-head">
       <div className="tt-between">
         <h1><button className="tt-trip-picker" onClick={() => edit({ kind: 'trips' })}>
-          <span className="sr-only">Your trips, </span>{trip.destination}<ChevronDown size={21} />
+          <span className="sr-only">{t('Your trips')}, </span>{trip.destination}<ChevronDown size={21} />
         </button></h1>
         <div className="tt-tools"><HistoryButton />
-          <button className="tt-btn tt-primary" aria-label="Add stop" title="Add stop" disabled={!canAdd(state)} onClick={addStop}>
-            <Plus size={19} /><span>Add stop</span>
+          <button className="tt-btn tt-primary" aria-label={t('Add stop')} title={t('Add stop')} disabled={!canAdd(state)} onClick={addStop}>
+            <Plus size={19} /><span>{t('Add stop')}</span>
           </button>
         </div>
       </div>
       <button className="tt-trip-dates" onClick={() => edit({ kind: 'trip', editing: true })}>
-        <span className="sr-only">Edit trip, </span>{tripDates(trip)} · {SUPPORTED_LANGUAGES[trip.language]}{trip.completed && ' · Completed'}<ChevronRight size={15} />
+        <span className="sr-only">{t('Edit trip')}, </span>{tripDates(trip)} · {languageName(trip.language)}{trip.completed && ' · ' + t('Completed')}<ChevronRight size={15} />
       </button>
     </header>
-    {trip.days.length > 1 && <div ref={days} className="tt-days" role="group" aria-label="Trip days">
+    {trip.days.length > 1 && <div ref={days} className="tt-days" role="group" aria-label={t('Trip days')}>
       {trip.days.map((d, i) => <button key={i} aria-pressed={state.journal.day === i}
         onClick={() => travel.selectDay(i)}>
-        <strong>Day {i + 1}</strong><span>{todayIndex === i ? 'Today' : dayLabel(addDays(trip.firstDate, i))}</span>
-        <span className="sr-only"> · {d.stops.length} {d.stops.length === 1 ? 'stop' : 'stops'}</span>
+        <strong>{t('Day {n}', { n: i + 1 })}</strong><span>{todayIndex === i ? t('Today') : dayLabel(addDays(trip.firstDate, i))}</span>
+        <span className="sr-only"> · {plural(d.stops.length, '{n} stop', '{n} stops')}</span>
       </button>)}
     </div>}
     <div className="tt-plan-layout">
       <RouteCard key={trip.id + state.journal.day} />
       <section className="tt-itinerary">
         <div className="tt-between tt-section">
-          <h2>Itinerary</h2>
+          <h2>{t('Itinerary')}</h2>
           <div className="tt-row">
-            {todayIndex >= 0 && todayIndex !== state.journal.day && <button className="tt-link" onClick={() => travel.selectDay(todayIndex)}>Today</button>}
-            {(canAdd(state) || visits.length > 1) && <button className="tt-link" onClick={() => edit({ kind: 'draft' })}>Plan with AI</button>}
+            {todayIndex >= 0 && todayIndex !== state.journal.day && <button className="tt-link" onClick={() => travel.selectDay(todayIndex)}>{t('Today')}</button>}
+            {(canAdd(state) || visits.length > 1) && <button className="tt-link" onClick={() => edit({ kind: 'draft' })}>{t('Plan with AI')}</button>}
           </div>
         </div>
         <div className="tt-card">
           {trip.completed && <div className="tt-pad tt-memory">
-            <span className="tt-small">Completed · {progressCount(raw, true).label}</span>
+            <span className="tt-small">{t('Completed')} · {progressCount(raw, true).label}</span>
             {trip.memory && <p dir="auto">{trip.memory}</p>}
           </div>}
           {!!raw.stops.length && !trip.completed && <Progress key={trip.id + ':' + date} date={date} covered={covered} />}
           {!raw.stops.length && <div className="tt-blank">
-            <h3>No stops yet</h3>
-            <p>Add a place, then set how long you’ll stay.</p>
+            <h3>{t('No stops yet')}</h3>
+            <p>{t('Add a place, then set how long you’ll stay.')}</p>
           </div>}
           <ol>{visits.map((v, i) => <StopRow key={v.stop.id} visit={v} index={i} />)}</ol>
           {skipped.map(stop => <div className="tt-between tt-skipped" key={stop.id}>
-            <span><small>Skipped{stop.at ? ' · ' + stop.at : ''}</small><strong dir="auto">{stop.name}</strong></span>
-            <button className="tt-link" aria-label={'Restore ' + stop.name} onClick={() => travel.markStop(stop.id, 'pending')}>Restore</button>
+            <span><small>{t('Skipped')}{stop.at ? ' · ' + stop.at : ''}</small><strong dir="auto">{stop.name}</strong></span>
+            <button className="tt-link" aria-label={t('Restore {place}', { place: stop.name })} onClick={() => travel.markStop(stop.id, 'pending')}>{t('Restore')}</button>
           </div>)}
-          {canAdd(state) ? <button className="tt-add" onClick={addStop}><Plus size={18} />{raw.stops.length ? 'Add another stop' : 'Add first stop'}</button>
-            : <p className="tt-small tt-pad">This day has the maximum of {MAX_STOPS} stops.</p>}
+          {canAdd(state) ? <button className="tt-add" onClick={addStop}><Plus size={18} />{raw.stops.length ? t('Add another stop') : t('Add first stop')}</button>
+            : <p className="tt-small tt-pad">{t('This day has the maximum of {n} stops.', { n: MAX_STOPS })}</p>}
         </div>
-        <p className="tt-small tt-local-time">{visits.length} {visits.length === 1 ? 'stop' : 'stops'} · Local time</p>
+        <p className="tt-small tt-local-time">{plural(visits.length, '{n} stop', '{n} stops')} · {t('Local time')}</p>
       </section>
     </div>
   </div>;

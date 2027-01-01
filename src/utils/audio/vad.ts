@@ -1,3 +1,4 @@
+import { t } from '../../../packages/tabitomo-core/src/i18n';
 import captureURL from './voiceCapture.worklet.js?url&no-inline';
 import { speechWav } from '../../../packages/tabitomo-core/src/speech';
 
@@ -61,7 +62,7 @@ export class VoiceActivityDetector {
 
   async start(stream: MediaStream) {
     const context = this.context = new AudioContext();
-    if (!context.audioWorklet) throw new Error('Realtime audio is unavailable. Turn off realtime transcription in Speech settings.');
+    if (!context.audioWorklet) throw new Error(t('Realtime audio is unavailable. Turn off realtime transcription in Speech settings.'));
     await Promise.all([context.resume(), context.audioWorklet.addModule(captureURL)]);
     if (context !== this.context) return;
     this.rate = context.sampleRate;
@@ -75,7 +76,7 @@ export class VoiceActivityDetector {
       else this.flushed?.();
     };
     node.onprocessorerror = () => {
-      if (node === this.node) this.callbacks.onError(new Error('Voice capture stopped. Start a new recording.'));
+      if (node === this.node) this.callbacks.onError(new Error(t('Voice capture stopped. Start a new recording.')));
     };
     this.source = context.createMediaStreamSource(stream);
     this.source.connect(node);

@@ -1,3 +1,4 @@
+import { t } from '../../../packages/tabitomo-core/src/i18n';
 /**
  * Image compression utility using @jsquash/jpeg with lazy WASM loading
  * This improves startup performance by only loading the WASM module when needed
@@ -118,7 +119,7 @@ export async function compressImage(
     // Get ImageData from canvas
     const ctx = resizedCanvas.getContext('2d');
     if (!ctx) {
-      throw new Error('Failed to get canvas context');
+      throw new Error(t('Failed to get canvas context'));
     }
 
     const imageData = ctx.getImageData(0, 0, resizedCanvas.width, resizedCanvas.height);
@@ -157,7 +158,7 @@ export async function compressBase64Image(
 
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        reject(new Error('Failed to get canvas context'));
+        reject(new Error(t('Failed to get canvas context')));
         return;
       }
 
@@ -172,7 +173,7 @@ export async function compressBase64Image(
     };
 
     img.onerror = () => {
-      reject(new Error('Failed to load image'));
+      reject(new Error(t('Failed to load image')));
     };
 
     img.src = base64;
@@ -274,7 +275,7 @@ export async function smartCompressImage(
     };
 
     img.onerror = () => {
-      reject(new Error('Failed to load image'));
+      reject(new Error(t('Failed to load image')));
     };
 
     img.src = base64;

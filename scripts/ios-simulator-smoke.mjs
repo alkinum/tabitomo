@@ -1,4 +1,4 @@
-import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -31,6 +31,9 @@ const speechProviderSmokeResultFileName = 'tabitomo-speech-provider-smoke-result
 const localModelRuntimeSmokeResultFileName = 'tabitomo-local-model-runtime-smoke-result.json';
 const qrImportSmokeResultFileName = 'tabitomo-qr-import-smoke-result.json';
 
+// A new simulator takes the language of the Mac. Pin it, because the app and its
+// system error messages follow it. Use zh-Hans, ja, fr and so on to review a translation.
+const appLanguage = process.env.IOS_SMOKE_LANGUAGE?.trim() || 'en';
 const requestedRuntime = process.env.IOS_SMOKE_OS_VERSION?.trim();
 const requestedDevice = process.env.IOS_SMOKE_DEVICE_TYPE?.trim();
 const preferredDeviceTypes = [
@@ -517,7 +520,8 @@ try {
   run('xcrun', ['simctl', '--set', deviceSetPath, 'ui', deviceId, 'appearance', 'light']);
   console.log(`Launching ${bundleId}...`);
   const launchApp = async (waitMs = 6000) => {
-    run('xcrun', ['simctl', '--set', deviceSetPath, 'launch', '--terminate-running-process', deviceId, bundleId]);
+    run('xcrun', ['simctl', '--set', deviceSetPath, 'launch', '--terminate-running-process', deviceId, bundleId,
+      '-AppleLanguages', `(${appLanguage})`]);
     await new Promise((resolve) => setTimeout(resolve, waitMs));
   };
   // simctl launch can return before the first cold-start frame reaches the screen.
@@ -657,6 +661,10 @@ try {
     if (scene === 'local-model-runtime-smoke') {
       await writeFile(path.join(dataContainer, 'Documents', 'tabitomo-local-model-airport.wav'), await spokenFixture(tempRoot));
       await rm(localModelRuntimeSmokeResultFile, { force: true });
+      // A folder per model id. Without it the app downloads about 430 MB.
+      if (process.env.IOS_SMOKE_MODEL_DIR) {
+        await cp(process.env.IOS_SMOKE_MODEL_DIR, path.join(dataContainer, 'Documents', 'tabitomo-smoke-models'), { recursive: true });
+      }
     }
     await rm(smokeSceneAckFile, { force: true });
     await writeFile(smokeSceneFile, JSON.stringify(payload), 'utf8');

@@ -1,3 +1,4 @@
+import { msg, t } from './i18n';
 import { normalizeSettings, type AISettings } from './settings';
 import {
   createSettingsSyncSnapshot, decodeSettingsSyncDocument, mergeSettingsSyncSnapshots,
@@ -68,7 +69,7 @@ export function createSettingsSyncStore(ports: SettingsSyncStorePorts) {
   let authorizedAccount: string | null = null;
   let status: SettingsSyncStatus = {
     state: ports.cloud ? 'ready' : 'unavailable',
-    detail: ports.cloud ? 'iCloud sync is enabled by default.' : 'iCloud settings sync is available in the iOS app.',
+    detail: ports.cloud ? msg('iCloud sync is enabled by default.') : msg('iCloud settings sync is available in the iOS app.'),
   };
 
   const setStatus = (state: SettingsSyncStatus['state'], detail: string, lastSyncedAt?: number) => {
@@ -79,8 +80,8 @@ export function createSettingsSyncStore(ports: SettingsSyncStorePorts) {
     if (raw === null) return null;
     const document = decodeSettingsSyncDocument(raw, updatedAt);
     if (document.kind === 'settings') return document.snapshot;
-    if (document.kind === 'unsupported') throw new Error('These settings need a newer version of tabitomo. The saved copy was not overwritten.');
-    throw new Error('The saved settings could not be read. The saved copy was not overwritten.');
+    if (document.kind === 'unsupported') throw new Error(t('These settings need a newer version of tabitomo. The saved copy was not overwritten.'));
+    throw new Error(t('The saved settings could not be read. The saved copy was not overwritten.'));
   };
   const readLocal = () => localQueue(async () => {
     const raw = await ports.readLocal();
@@ -103,17 +104,17 @@ export function createSettingsSyncStore(ports: SettingsSyncStorePorts) {
     if (!active(token)) return null;
     if (account.status !== 'available' || !account.identity) {
       setStatus('local-only', account.status === 'no-account'
-        ? 'Saved locally. Sign in to iCloud to sync settings.'
-        : 'Saved locally. iCloud is currently unavailable. Sync will retry while the app is active.');
+        ? msg('Saved locally. Sign in to iCloud to sync settings.')
+        : msg('Saved locally. iCloud is currently unavailable. Sync will retry while the app is active.'));
       return null;
     }
     const previous = await ports.readAccount();
     if (!active(token)) return null;
     if (previous && previous !== account.identity && authorizedAccount !== account.identity) {
-      await pause(token, 'Your iCloud account changed. Sync is off. Turn it on to sync these local settings with the current account.');
+      await pause(token, msg('Your iCloud account changed. Sync is off. Turn it on to sync these local settings with the current account.'));
       return null;
     }
-    await ports.writeAccount(account.identity);
+    if (previous !== account.identity) await ports.writeAccount(account.identity);
     authorizedAccount = null;
     return active(token) ? account.identity : null;
   }
@@ -123,11 +124,11 @@ export function createSettingsSyncStore(ports: SettingsSyncStorePorts) {
   async function requireSameAccount(identity: string) {
     const account = await ports.cloud!.account();
     if (account.status !== 'available' && account.status !== 'no-account') {
-      throw Object.assign(new Error('iCloud is temporarily unavailable. Local settings were kept.'),
+      throw Object.assign(new Error(t('iCloud is temporarily unavailable. Local settings were kept.')),
         { code: 'ERR_CLOUDKIT_RETRYABLE' });
     }
     if (account.status !== 'available' || account.identity !== identity) {
-      throw Object.assign(new Error('Your iCloud account changed during sync. Local settings were kept. Turn sync on to confirm the current account.'),
+      throw Object.assign(new Error(t('Your iCloud account changed during sync. Local settings were kept. Turn sync on to confirm the current account.')),
         { code: 'ERR_CLOUDKIT_ACCOUNT_CHANGED' });
     }
   }
@@ -135,7 +136,8 @@ export function createSettingsSyncStore(ports: SettingsSyncStorePorts) {
   async function commitLocal(raw: string | null, snapshot: SettingsSyncSnapshot, token: number) {
     return localQueue(async () => {
       if (!active(token) || await ports.readLocal() !== raw) return false;
-      await ports.writeLocal(JSON.stringify(snapshot));
+      const next = JSON.stringify(snapshot);
+      if (next !== raw) await ports.writeLocal(next);
       return active(token);
     });
   }
@@ -146,7 +148,7 @@ export function createSettingsSyncStore(ports: SettingsSyncStorePorts) {
     if (token !== generation) return null;
     enabled = storedEnabled;
     if (!enabled) {
-      if (status.state !== 'disabled') setStatus('disabled', 'iCloud sync is off. Settings stay on this device.');
+      if (status.state !== 'disabled') setStatus('disabled', msg('iCloud sync is off. Settings stay on this device.'));
       return localSettings();
     }
     const identity = await accountReady(token);
@@ -166,7 +168,7 @@ export function createSettingsSyncStore(ports: SettingsSyncStorePorts) {
         }
         if (remoteDocument?.kind === 'deleted' && (remote!.changeTag !== recreation?.changeTag || identity !== recreation.account)) {
           await localQueue(() => ports.writeDeletion({ account: identity, changeTag: remote!.changeTag }));
-          await pause(token, 'The iCloud copy was deleted. Local settings were kept. Turn sync on to upload this device’s settings again.');
+          await pause(token, msg('The iCloud copy was deleted. Local settings were kept. Turn sync on to upload this device’s settings again.'));
           return local.snapshot?.settings ?? null;
         }
         const remoteSnapshot = remoteDocument?.kind === 'settings' ? remoteDocument.snapshot : null;
@@ -174,7 +176,7 @@ export function createSettingsSyncStore(ports: SettingsSyncStorePorts) {
           ? mergeSettingsSyncSnapshots(local.snapshot, remoteSnapshot).snapshot
           : local.snapshot ?? remoteSnapshot;
         if (!candidate) {
-          if (active(token)) setStatus('ready', 'iCloud sync is ready. Settings will sync after the first save.');
+          if (active(token)) setStatus('ready', msg('iCloud sync is ready. Settings will sync after the first save.'));
           return null;
         }
         if (remoteDocument?.kind === 'deleted') {
@@ -196,7 +198,7 @@ export function createSettingsSyncStore(ports: SettingsSyncStorePorts) {
         if (!await commitLocal(local.raw, confirmed, token)) continue;
         await localQueue(() => ports.writeDeletion(null));
         recreation = null;
-        if (active(token)) setStatus('synced', 'Settings are saved locally and synced with iCloud.', now());
+        if (active(token)) setStatus('synced', msg('Settings are saved locally and synced with iCloud.'), now());
         return confirmed.settings;
       } catch (error) {
         if (!active(token)) return null;
@@ -204,7 +206,7 @@ export function createSettingsSyncStore(ports: SettingsSyncStorePorts) {
         await sleep(Math.min(250 * 2 ** attempt, 2000));
       }
     }
-    if (active(token)) throw new Error('iCloud settings are changing on another device. Local changes were kept and sync will retry.');
+    if (active(token)) throw new Error(t('iCloud settings are changing on another device. Local changes were kept and sync will retry.'));
     return null;
   }
 
@@ -216,8 +218,8 @@ export function createSettingsSyncStore(ports: SettingsSyncStorePorts) {
       catch (error) {
         if (token === generation) {
           if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ERR_CLOUDKIT_ACCOUNT_CHANGED') {
-            await pause(token, 'Your iCloud account changed. Sync is off. Turn it on to confirm the current account.');
-          } else setStatus('error', error instanceof Error ? error.message : 'iCloud sync failed. Local settings were kept.');
+            await pause(token, msg('Your iCloud account changed. Sync is off. Turn it on to confirm the current account.'));
+          } else setStatus('error', error instanceof Error ? error.message : msg('iCloud sync failed. Local settings were kept.'));
         }
         try { return await localSettings(); } catch { return null; }
       }
@@ -245,7 +247,7 @@ export function createSettingsSyncStore(ports: SettingsSyncStorePorts) {
     await localQueue(() => ports.writeEnabled(nextEnabled));
     if (!next) await cloudQueue(async () => undefined);
     if (token === generation) setStatus(enabled ? 'ready' : 'disabled', enabled
-      ? 'iCloud sync is enabled and ready.' : 'iCloud sync is off. Settings stay on this device.');
+      ? msg('iCloud sync is enabled and ready.') : msg('iCloud sync is off. Settings stay on this device.'));
   }
 
   function setEnabled(next: boolean) {
@@ -256,13 +258,13 @@ export function createSettingsSyncStore(ports: SettingsSyncStorePorts) {
   async function deleteCloudNow() {
     await applyEnabled(false);
     const token = generation;
-    if (!ports.cloud) throw new Error('iCloud deletion requires the native iOS app.');
+    if (!ports.cloud) throw new Error(t('iCloud deletion requires the native iOS app.'));
     return cloudQueue(async () => {
       try {
         const account = await ports.cloud!.account();
-        if (account.status !== 'available' || !account.identity) throw new Error('Sign in to iCloud before deleting the cloud copy.');
+        if (account.status !== 'available' || !account.identity) throw new Error(t('Sign in to iCloud before deleting the cloud copy.'));
         const previous = await ports.readAccount();
-        if (previous && previous !== account.identity) throw new Error('Your iCloud account changed. Confirm the current account by enabling sync before deleting its copy.');
+        if (previous && previous !== account.identity) throw new Error(t('Your iCloud account changed. Confirm the current account by enabling sync before deleting its copy.'));
         for (let attempt = 0; attempt < 5; attempt++) {
           try {
             const remote = await ports.cloud!.load(account.identity);
@@ -275,16 +277,16 @@ export function createSettingsSyncStore(ports: SettingsSyncStorePorts) {
             if (result.status === 'conflict') continue;
             await requireSameAccount(account.identity);
             await localQueue(() => ports.writeDeletion({ account: account.identity!, changeTag: result.snapshot.changeTag }));
-            if (token === generation) setStatus('disabled', 'The iCloud settings were deleted. Sync is off.');
+            if (token === generation) setStatus('disabled', msg('The iCloud settings were deleted. Sync is off.'));
             return;
           } catch (error) {
             if (!retryable(error) || attempt === 4) throw error;
             await sleep(Math.min(250 * 2 ** attempt, 2000));
           }
         }
-        throw new Error('Could not delete the iCloud copy because it kept changing. Please retry.');
+        throw new Error(t('Could not delete the iCloud copy because it kept changing. Please retry.'));
       } catch (error) {
-        if (token === generation) setStatus('error', error instanceof Error ? error.message : 'Could not delete the iCloud copy.');
+        if (token === generation) setStatus('error', error instanceof Error ? error.message : msg('Could not delete the iCloud copy.'));
         throw error;
       }
     });

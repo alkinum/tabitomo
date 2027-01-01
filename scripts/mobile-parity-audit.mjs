@@ -38,8 +38,16 @@ const fileExists = async (relativePath) => {
   }
 };
 
+// Interface text is wrapped for translation. Anchors name the English source,
+// so they keep matching whether or not a string goes through t().
+const withoutTranslation = (text) => text
+  .replace(/=\{t\('((?:[^'\\]|\\.)*)'\)\}/g, '="$1"')
+  .replace(/\{t\('((?:[^'\\]|\\.)*)'\)\}/g, '$1')
+  .replace(/\b(?:t|msg)\(('(?:[^'\\]|\\.)*')\)/g, '$1');
+
 const includesAll = async (relativePath, section, needles) => {
-  const text = await readText(relativePath);
+  const source = await readText(relativePath);
+  const text = `${source}\n${withoutTranslation(source)}`;
   for (const [label, needle] of needles) {
     assert(text.includes(needle), `${section}: ${relativePath} contains ${label}`);
   }
@@ -85,6 +93,7 @@ for (const relativePath of [
   'scripts/ios-simulator-smoke.mjs',
   'scripts/provider-smoke.ts',
   'scripts/ios-device-qa-report-check.mjs',
+  'scripts/ios-model-benchmark.mjs',
   'scripts/mobile-release-readiness.mjs',
   'scripts/mobile-release-evidence.mjs',
   'scripts/sync-mobile-app-icon.mjs',
@@ -520,8 +529,8 @@ await includesAll('apps/mobile/App.tsx', 'Mobile config portability', [
   ['Whisper language hint', 'whisperLanguageHint('],
   ['discard outdated export', 'qrPayload === configPayload'],
   ['share sheet', 'Sharing.shareAsync'],
-  ['secure input show action', "'Show'"],
-  ['secure input hide action', "'Hide'"],
+  ['secure input show action', "'Show {label}'"],
+  ['secure input hide action', "'Hide {label}'"],
   ['QR generation', 'QRCodePreview'],
   ['QR scan', 'CameraView'],
   ['settings QR import smoke', "'settings-qr-import'"],
@@ -564,7 +573,8 @@ await includesAll('apps/mobile/src/modelPacks.ts', 'Fixed tabitomo model assets'
 await includesAll('src/utils/audio/sherpaOnnxRuntime.ts', 'Web local speech assets', [
   ['pinned speech library', 'speech-asr/dist/lib/sherpa-onnx-wasm-main-asr.wasm'],
   ['isolated speech worker', "new URL('./sherpaWorker.ts'"],
-  ['supported Whisper tokens', 'normalizeWhisperLanguage('],
+  ['shared speech language choice', 'localSpeechLanguage('],
+  ['shared speech engine choice', 'localSpeechEngine('],
   ['cancelable assets', 'signal, credentials: \'omit\''],
 ]);
 await excludesAll('src/utils/audio/sherpaOnnxRuntime.ts', 'Model host only supplies data', [
@@ -593,15 +603,30 @@ await includesAll('packages/tabitomo-native-local-models/ios/TabitomoLocalModels
   ['sherpa-onnx C API', 'SherpaOnnxCreateOfflineRecognizer'],
   ['Whisper model files', 'base-encoder.int8.onnx'],
   ['SenseVoice model file', 'model.int8.onnx'],
-  ['ONNX Runtime session', 'Ort::Session'],
+  ['whole Whisper characters', 'WriteWideTokens'],
+  ['models released with the app in the background', 'unloadAllModels'],
+  ['shared OCR pipeline', 'tabitomo::PpOcr'],
   ['PP-OCR detector', 'det.onnx'],
   ['PP-OCR recognizer', 'rec.onnx'],
   ['PP-OCR dictionary', 'dict.txt'],
   ['PP-OCR v6 Small model identity', 'ppocr-v6-small'],
-  ['PP-OCR v6 Small detector threshold', '0.2f'],
-  ['PP-OCR v6 Small detector box threshold', '0.45f'],
-  ['PP-OCR v6 Small dynamic recognition width', 'recognizerMaxWidth'],
 ]);
+await includesAll('packages/tabitomo-native-local-models/ios/PpOcr.h', 'Measured OCR settings', [
+  ['detector threshold', 'detectorThreshold = 0.2f'],
+  ['detector box threshold', 'detectorBoxThreshold = 0.45f'],
+  ['dynamic recognition width', 'recognizerMaxWidth'],
+]);
+await includesAll('packages/tabitomo-native-local-models/ios/PpOcr.cpp', 'Native OCR inference', [
+  ['ONNX Runtime session', 'Ort::Session'],
+  ['bounded inference memory', 'DisableCpuMemArena'],
+  ['tilted text', 'MinimumBox'],
+]);
+await includesAll('apps/mobile/src/deviceOcr.ts', 'Mobile OCR reader for each language', [
+  ['shared choice', 'deviceOCREngines('], ['PP-OCR', 'recognizeTextWithNativePPOCRAsync('], ['Apple Vision', 'recognizeTextInImageAsync('],
+]);
+await includesAll('apps/mobile/src/useVoiceInput.ts', 'Mobile local speech language', [['shared choice', 'localSpeechLanguage(']]);
+await includesAll('src/utils/image/imageOcr.ts', 'Web OCR language support', [['shared choice', 'ppocrReads(']]);
+await includesAll('src/utils/audio/sherpaWorker.ts', 'Web Whisper output', [['whole characters', 'wideTokens(']]);
 
 await includesAll('scripts/mobile-model-assets-check.mjs', 'Published local-model runtime assets', [
   ['fixed asset origin', 'https://huggingface.co'],
@@ -826,7 +851,7 @@ for (const dir of ['src/travel', 'apps/mobile/src/travel']) {
     ['common stop menu', 'stopActions('], ['access to all stops', 'More for '], ['date strip only for multiple days', 'trip.days.length > 1'],
   ]);
   await includesAll(dir + '/History.tsx', 'Travel history and footprints', [
-    ['shared history', 'historyList('], ['date filters', 'HISTORY_MONTHS'], ['search', 'Search history'],
+    ['shared history', 'historyList('], ['date filters', 'historyMonths()'], ['search', 'Search history'],
     ['manual trip', "kind: 'trip'"], ['manual footprints', 'saveFootprint('], ['check-in review', 'recordVisit('],
     ['remove log entry', 'removeFootprint('], ['one-time location', 'footprintLocation('],
     ['map picker', 'pickOnMap('], ['footprint map', 'places={pins}'], ['itinerary return', 'Open trip day'],
@@ -913,6 +938,21 @@ await excludesAll('src/travel/geo.ts', 'Browser has no provider keys', [
 await includesAll('packages/tabitomo-core/src/travel/guide.ts', 'Search and prompt contract', [
   ['DeepSeek Web Search', '/v1/tools/search'], ['coarse context', 'toFixed(2)'], ['provider boundary', 'privateProviderFetch'],
 ]);
+await includesAll('packages/tabitomo-core/src/i18n/index.ts', 'Interface languages', [
+  ['shared language list', 'UI_LANGUAGES'], ['system language matching', 'matchLocale('], ['plural forms', 'export function plural('],
+]);
+for (const [file, label] of [['src/locale.ts', 'Web'], ['apps/mobile/src/locale.ts', 'Mobile']]) {
+  await includesAll(file, `${label} interface language`, [
+    ['device preference', 'LOCALE_KEY'], ['saved choice', 'chooseLocale('], ['live updates', 'useSyncExternalStore(subscribeLocale'],
+    ...['zh', 'zh-Hant', 'ja', 'ko', 'fr', 'es'].map(locale => [`${locale} catalog`, `messages/${locale}.json`]),
+  ]);
+}
+await includesAll('src/components/LanguagePicker.tsx', 'Web language picker', [['label', 'App language'], ['system option', 'System language']]);
+await includesAll('apps/mobile/src/AppLanguage.tsx', 'Mobile language picker', [['label', 'App language'], ['system option', 'System language']]);
+await includesAll('apps/mobile/App.tsx', 'Mobile language entry points', [['setup and Settings', '<AppLanguage theme={theme} />'], ['live updates', 'useLocale()']]);
+await includesAll('src/components/SettingsPanel.tsx', 'Web language entry point', [['Settings', '<LanguagePicker']]);
+await includesAll('src/components/WelcomeWizard.tsx', 'Web language entry point', [['setup', '<LanguagePicker']]);
+
 const failures = checks.filter((check) => !check.ok);
 for (const check of checks) {
   console.log(`${check.ok ? 'ok' : 'not ok'} - ${check.message}`);

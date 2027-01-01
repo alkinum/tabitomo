@@ -1,16 +1,11 @@
+import { msg, t } from './i18n';
 import { activeModel, DEVICE_ENDPOINT, hasProviderConnection, DASHSCOPE_OCR_INTL_ENDPOINT, JINA_OCR_ENDPOINT, JINA_OCR_MODEL, type AISettings, type ImageOCRSettings } from './settings';
 
-export const OCR_HELP = 'Local and Qwen OCR support image overlays. Jina OCR, General AI and custom vision return text.';
-export const LOCAL_MODEL_GUIDANCE = {
-  whisper: 'Whisper Base · broad multilingual coverage. A good starting point for travel across languages.',
-  sensevoice: 'SenseVoice Small · Chinese, Cantonese, English, Japanese and Korean; optional punctuation and number formatting.',
-  ocr: 'PP-OCR v6 Small · text detection and recognition. iOS falls back to Apple Vision when the pack cannot run.',
-  vision: 'For a local vision model, connect an Ollama or LM Studio server. On-device VLM inference is not included in this build.',
-} as const;
+export const OCR_HELP = msg('Local and Qwen OCR support image overlays. Jina OCR, General AI and custom vision return text.');
 export const VISION_SOURCES = ['general', 'ocr', 'custom'] as const;
 type VisionSource = typeof VISION_SOURCES[number];
 export const VISION_LABELS: Record<VisionSource, string> = {
-  general: 'General AI', ocr: 'OCR settings', custom: 'Custom',
+  general: msg('General AI'), ocr: msg('OCR settings'), custom: msg('Custom'),
 };
 export function visionSource(settings: AISettings['vlm']): VisionSource {
   return settings.useGeneralAI ? 'general' : settings.useCustom ? 'custom' : 'ocr';
@@ -20,11 +15,11 @@ export function selectVisionSource(mode: VisionSource) {
 }
 
 export const OCR_MODE_OPTIONS = [
-  { value: 'local', label: 'Local OCR' },
-  { value: 'general', label: 'General AI' },
-  { value: 'jina', label: 'Jina OCR' },
-  { value: 'qwen', label: 'Alibaba Qwen-OCR' },
-  { value: 'custom', label: 'Custom vision' },
+  { value: 'local', label: msg('Local OCR') },
+  { value: 'general', label: msg('General AI') },
+  { value: 'jina', label: msg('Jina OCR') },
+  { value: 'qwen', label: msg('Alibaba Qwen-OCR') },
+  { value: 'custom', label: msg('Custom vision') },
 ] as const;
 export type OCRMode = typeof OCR_MODE_OPTIONS[number]['value'];
 export function supportsOCROverlay(ocr: ImageOCRSettings): boolean {
@@ -48,12 +43,12 @@ export function selectOCRMode(settings: AISettings, mode: OCRMode): ImageOCRSett
  * but cannot accept the image itself. */
 export function imageSetupIssue(settings: AISettings, mode: 'ocr' | 'vlm', nativeOcrReuse = false) {
   const source = mode === 'ocr' ? 'ocr' : visionSource(settings.vlm);
-  const missing = mode === 'ocr' ? 'Choose local OCR or connect an OCR provider in Settings.'
-    : 'Connect an image-capable model, or switch to OCR.';
+  const missing = mode === 'ocr' ? t('Choose local OCR or connect an OCR provider in Settings.')
+    : t('Connect an image-capable model, or switch to OCR.');
   if (source === 'custom') return hasProviderConnection(settings.vlm) ? undefined : missing;
   if (source === 'general' || settings.imageOCR.useGeneralAI) {
     const model = activeModel(settings);
-    if (model.endpoint === DEVICE_ENDPOINT) return 'On-device AI accepts text only. Choose local OCR or a separate vision model.';
+    if (model.endpoint === DEVICE_ENDPOINT) return t('On-device AI accepts text only. Choose local OCR or a separate vision model.');
     return hasProviderConnection(model) ? undefined : missing;
   }
   const ocr = settings.imageOCR;

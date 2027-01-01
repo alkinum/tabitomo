@@ -1,10 +1,31 @@
 import AVFoundation
 import CryptoKit
 import ExpoModulesCore
+import UIKit
 
 public final class TabitomoNativeLocalModelsModule: Module {
+  private var memoryWarning: NSObjectProtocol?
+
   public func definition() -> ModuleDefinition {
     Name("TabitomoNativeLocalModels")
+
+    // A loaded model takes up to 900 MB. iOS ends large apps in the background
+    // first, and loading again takes less than a second.
+    OnCreate {
+      self.memoryWarning = NotificationCenter.default.addObserver(
+        forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil
+      ) { _ in Self.unloadAllModels() }
+    }
+
+    OnAppEntersBackground {
+      Self.unloadAllModels()
+    }
+
+    OnDestroy {
+      if let memoryWarning = self.memoryWarning {
+        NotificationCenter.default.removeObserver(memoryWarning)
+      }
+    }
 
     AsyncFunction("isAvailableAsync") { () -> Bool in
       TabitomoLocalModelsBridge.isAvailable()
@@ -32,10 +53,18 @@ public final class TabitomoNativeLocalModelsModule: Module {
       }
     }
 
-    AsyncFunction("validateModelPackAsync") { (modelId: String, modelRootUri: String, promise: Promise) in
+    AsyncFunction("validateModelPackAsync") {
+      (modelId: String, modelRootUri: String, options: [String: Any], promise: Promise) in
       DispatchQueue.global(qos: .userInitiated).async {
         do {
-          try self.validateModel(modelId: modelId, rootPath: try self.filePath(modelRootUri))
+          let speech = SpeechOptions(options)
+          try TabitomoLocalModelsBridge.validateModel(
+            modelId,
+            rootPath: try self.filePath(modelRootUri),
+            language: speech.language,
+            task: speech.task,
+            useITN: speech.useITN
+          )
           promise.resolve([
             "modelId": modelId,
             "runtime": modelId == "ppocr-v6-small" ? "onnxruntime-mobile" : "sherpa-onnx-ios",
@@ -55,17 +84,15 @@ public final class TabitomoNativeLocalModelsModule: Module {
           let audioPath = try self.filePath(audioUri)
           let rootPath = try self.filePath(modelRootUri)
           let pcm = try self.loadMonoFloat32PCM(path: audioPath, sampleRate: 16_000)
-          let language = (options["language"] as? String) ?? "auto"
-          let task = (options["task"] as? String) ?? "transcribe"
-          let useITN = (options["useInverseTextNormalization"] as? Bool) ?? true
+          let speech = SpeechOptions(options)
           let text = try TabitomoLocalModelsBridge.transcribeFloat32PCM(
             pcm,
             sampleRate: 16_000,
             modelId: modelId,
             rootPath: rootPath,
-            language: language,
-            task: task,
-            useITN: useITN
+            language: speech.language,
+            task: speech.task,
+            useITN: speech.useITN
           )
           promise.resolve([
             "text": text,
@@ -102,6 +129,24 @@ public final class TabitomoNativeLocalModelsModule: Module {
       }
     }
 
+    // For benchmarks on a real iPhone. Xcode shows the same footprint figure.
+    AsyncFunction("deviceLoadAsync") { () -> [String: Int] in
+      var info = task_vm_info_data_t()
+      var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+      let status = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+          task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+        }
+      }
+      let megabyte = 1_048_576
+      return [
+        "usedMB": status == KERN_SUCCESS ? Int(info.phys_footprint) / megabyte : 0,
+        "peakMB": status == KERN_SUCCESS ? Int(info.ledger_phys_footprint_peak) / megabyte : 0,
+        "availableMB": Int(os_proc_available_memory()) / megabyte,
+        "thermalState": ProcessInfo.processInfo.thermalState.rawValue,
+      ]
+    }
+
     AsyncFunction("unloadModelAsync") { (modelId: String, modelRootUri: String) in
       if let rootPath = try? self.filePath(modelRootUri) {
         TabitomoLocalModelsBridge.unloadModel(modelId, rootPath: rootPath)
@@ -109,8 +154,8 @@ public final class TabitomoNativeLocalModelsModule: Module {
     }
   }
 
-  private func validateModel(modelId: String, rootPath: String) throws {
-    try TabitomoLocalModelsBridge.validateModel(modelId, rootPath: rootPath)
+  private static func unloadAllModels() {
+    DispatchQueue.global(qos: .utility).async { TabitomoLocalModelsBridge.unloadAllModels() }
   }
 
   private func filePath(_ value: String) throws -> String {
@@ -165,6 +210,18 @@ public final class TabitomoNativeLocalModelsModule: Module {
       throw LocalModelError.emptyAudio
     }
     return Data(bytes: channel, count: Int(targetBuffer.frameLength) * MemoryLayout<Float>.size)
+  }
+}
+
+private struct SpeechOptions {
+  let language: String
+  let task: String
+  let useITN: Bool
+
+  init(_ options: [String: Any]) {
+    language = options["language"] as? String ?? "auto"
+    task = options["task"] as? String ?? "transcribe"
+    useITN = options["useInverseTextNormalization"] as? Bool ?? true
   }
 }
 

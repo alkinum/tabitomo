@@ -1,3 +1,4 @@
+import { msg } from './i18n';
 import {
   DASHSCOPE_ENDPOINT,
   DASHSCOPE_OCR_ENDPOINT,
@@ -79,7 +80,7 @@ export const GENERAL_AI_PRESETS: readonly GeneralAIPreset[] = [
     endpoint: 'https://openrouter.ai/api/v1', apiFormat: 'openai-chat', defaultModel: '', models: [],
   },
   {
-    id: 'local-server', label: 'Local server', description: 'Ollama, LM Studio or another compatible server. On a phone, use the computer’s LAN address.',
+    id: 'local-server', label: msg('Local server'), description: 'Ollama, LM Studio or another compatible server. On a phone, use the computer’s LAN address.',
     endpoint: 'http://localhost:1234/v1', apiFormat: 'openai-chat', defaultModel: '', models: [],
   },
 
@@ -120,7 +121,7 @@ export const TRANSLATION_PROVIDER_PRESETS: readonly TranslationProviderPreset[] 
 export const SPEECH_PROVIDER_PRESETS: readonly SpeechProviderPreset[] = [
   {
     id: 'native-speech',
-    label: 'Native speech',
+    label: msg('Native speech'),
     description: 'Uses Web Speech on web and Apple Speech on iOS when available.',
     provider: 'web-speech',
   },
@@ -138,7 +139,7 @@ export const SPEECH_PROVIDER_PRESETS: readonly SpeechProviderPreset[] = [
     ],
   },
   {
-    id: 'asr-server', label: 'ASR server', provider: 'openai-compatible',
+    id: 'asr-server', label: msg('ASR server'), provider: 'openai-compatible',
     description: 'Run Qwen3-ASR or another transcription model on a compatible speech host.',
     defaultModel: 'Qwen/Qwen3-ASR-0.6B',
     models: [{ id: 'Qwen/Qwen3-ASR-0.6B', label: 'Qwen3-ASR 0.6B' }, { id: 'Qwen/Qwen3-ASR-1.7B', label: 'Qwen3-ASR 1.7B' }],
@@ -156,7 +157,7 @@ export const ASR_SERVER_MODELS = SPEECH_PROVIDER_PRESETS.find(p => p.id === 'asr
 export const IMAGE_OCR_PRESETS: readonly ImageOCRPreset[] = [
   {
     id: 'native-local-ocr',
-    label: 'Local OCR',
+    label: msg('Local OCR'),
     description: 'Web PP-OCR; iOS uses Apple Vision until custom local runtime lands.',
     provider: 'local-ppocr',
     useGeneralAI: false,
@@ -192,13 +193,13 @@ export const IMAGE_OCR_PRESETS: readonly ImageOCRPreset[] = [
 export const VLM_PROVIDER_PRESETS: readonly VLMPreset[] = [
   {
     id: 'general-ai-vlm',
-    label: 'General AI',
+    label: msg('General AI'),
     description: 'Use the main multimodal provider for direct image translation.',
     mode: 'general',
   },
   {
     id: 'ocr-provider-vlm',
-    label: 'Use OCR provider',
+    label: msg('Use OCR provider'),
     description: 'Reuse Alibaba Qwen credentials and region with qwen-vl-max-latest.',
     mode: 'ocr',
   },

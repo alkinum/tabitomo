@@ -1,3 +1,4 @@
+import { t } from '../packages/tabitomo-core/src/i18n';
 import { useEffect, useState, lazy, Suspense } from 'react';
 import { TravelApp } from './travel/TravelApp';
 import { UpdateNotification } from './components/UpdateNotification';
@@ -67,7 +68,7 @@ export function App() {
         task={task} onSettings={handleOpenSettings}
         onConnect={() => loadSettings() ? handleOpenSettings() : setPanel('setup')}
       >
-        <Suspense fallback={<p role="status">Opening translator…</p>}>
+        <Suspense fallback={<p role="status">{t('Opening translator…')}</p>}>
           <TranslationTool taskChanged={setTask} settings={currentSettings} onOpenSettings={handleOpenSettings} />
         </Suspense>
       </TravelApp>

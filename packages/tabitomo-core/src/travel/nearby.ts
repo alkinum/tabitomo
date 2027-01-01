@@ -1,21 +1,22 @@
+import { interpolate, msg, t, type MessageValues } from '../i18n';
 import { walkingEstimate, walkingLimits, withinWalkingLimits, type WalkLimits } from './walking';
 import { greatCircle, validCoordinate, type Coordinate, type MapServices, type Place, type WalkEstimate } from './itinerary';
 
 /** Only these categories can trigger a lookup. Neither the prompt nor a model-provided
  * URL, category string or coordinate is ever forwarded to the map tools. */
 export const PLACE_TOPICS = {
-  cafe: ['Cafés', /\b(?:cafes?|coffee(?: shops?)?)\b|咖啡[店馆館]?|カフェ|喫茶店|카페/i],
-  restaurant: ['Restaurants', /\b(?:restaurants?|breakfast|lunch|dinner|brunch|eat|restaurantes?)\b|餐厅|餐廳|饭店|吃饭|吃飯|好吃的|美食|午餐|晚餐|早餐|レストラン|食事|식당/i],
-  museum: ['Museums', /\b(?:museums?|musees?|museos?)\b|博物[馆館]|美[术術][馆館]|박물관/i],
-  park: ['Parks', /\b(?:parks?|parcs?|parques?)\b|公[园園]|공원/i],
-  hotel: ['Hotels', /\b(?:hotels?|hoteles?)\b|酒店|旅[馆館]|ホテル|호텔/i],
-  pharmacy: ['Pharmacies', /\b(?:pharmacy|pharmacies|drugstores?|farmacias?)\b|药店|药房|藥房|薬局|약국/i],
-  market: ['Supermarkets', /\b(?:supermarkets?|groceries|supermarches?|supermercados?)\b|超市|スーパー|슈퍼마켓/i],
-  station: ['Transit stations', /\b(?:stations?|bus stops?|metro|subway|train stops?)\b|[车車]站|地[铁鐵]站|公交站|バス停|地下鉄|最寄り駅|정류장/i],
-  convenience: ['Convenience stores', /\b(?:convenience stores?|corner shops?)\b|便利店|便利商店|コンビニ|편의점/i],
-  bakery: ['Bakeries', /\b(?:baker(?:y|ies)|boulangeries?|panaderias?)\b|[面麵]包店|パン屋|빵집/i],
-  atm: ['ATMs', /\b(?:atms?|cash machines?)\b|取款机|提款機|取款機|[提取]款点|현금인출기/i],
-  sights: ['Tourist attractions', /\b(?:sights|sightseeing|attractions|things to (?:see|do)|places to visit)\b|景[点點]|观光|觀光|観光|旅游胜地|值得去的地方|好玩的|관광지/i],
+  cafe: [msg('Cafés'), /\b(?:cafes?|coffee(?: shops?)?|cafeterias?)\b|咖啡[店馆館厅廳]?|カフェ|喫茶店|카페/i],
+  restaurant: [msg('Restaurants'), /\b(?:restaurants?|breakfast|lunch|dinner|brunch|eat|restaurantes?|comer|comida|cenar|almorzar|manger|dejeuner|diner)\b|餐厅|餐廳|饭店|吃饭|吃飯|好吃的|美食|午餐|晚餐|早餐|レストラン|食事|ランチ|ディナー|식당|음식점|맛집/i],
+  museum: [msg('Museums'), /\b(?:museums?|musees?|museos?)\b|博物[馆館]|美[术術][馆館]|박물관/i],
+  park: [msg('Parks'), /\b(?:parks?|parcs?|parques?)\b|公[园園]|공원/i],
+  hotel: [msg('Hotels'), /\b(?:hotels?|hoteles?)\b|酒店|飯店|旅[馆館]|ホテル|호텔/i],
+  pharmacy: [msg('Pharmacies'), /\b(?:pharmacy|pharmacies|pharmacies?|drugstores?|farmacias?)\b|药店|药房|藥房|藥局|藥妝店|薬局|약국/i],
+  market: [msg('Supermarkets'), /\b(?:supermarkets?|groceries|supermarches?|supermercados?)\b|超市|スーパー|슈퍼마켓/i],
+  station: [msg('Transit stations'), /\b(?:(?:transit )?stations?|bus stops?|metro|subway|train stops?|gares?(?: et stations?)?|arrets? de (?:bus|tram|metro)|estacion(?:es)?|paradas?)\b|[车車]站|地[铁鐵]站|捷[运運]站|公交站|バス停|地下鉄|最寄り駅|駅|정류장|지하철역|전철역|기차역/i],
+  convenience: [msg('Convenience stores'), /\b(?:convenience stores?|corner shops?|superettes?|tiendas? de conveniencia)\b|便利店|便利商店|コンビニ|편의점/i],
+  bakery: [msg('Bakeries'), /\b(?:baker(?:y|ies)|boulangeries?|panaderias?)\b|[面麵]包店|パン屋|빵집/i],
+  atm: [msg('ATMs'), /\b(?:atms?|cash machines?|distributeurs?(?: automatiques?)?(?: de billets)?|cajeros?(?: automaticos?)?)\b|(?:自[动動])?[提取]款[机機]|[提取]款点|현금인출기/i],
+  sights: [msg('Tourist attractions'), /\b(?:sights|sightseeing|(?:tourist )?attractions(?: touristiques)?|things to (?:see|do)|places to visit|atracciones(?: turisticas)?|sitios turisticos|lugares turisticos|sites touristiques)\b|景[点點]|观光|觀光|観光(?:スポット|地|名所)?|旅游胜地|值得去的地方|好玩的|관광지/i],
 } as const;
 export type PlaceCategory = keyof typeof PLACE_TOPICS;
 
@@ -31,6 +32,7 @@ export function placeCategory(text: string, exact = false): PlaceCategory | unde
 /** A walk time inside a translation request is sample text, not a route constraint. */
 export function languageHelp(prompt: string) {
   return /\b(?:translate|pronounce|spell|how (?:to|(?:do|can|would|should) (?:i|we)) (?:say|ask|phrase)|what (?:can|should) (?:i|we) say)\b/i.test(prompt)
+    || /\b(?:comment (?:dire|dit-on|on dit|dit on|demander|prononcer)|tradui(?:re|s|sez|t)|c[oó]mo (?:se (?:dice|pronuncia|escribe)|digo|decir|pregunto|preguntar|pido|pedir)|traduc(?:e|ir|ci[oó]n))(?!\w)/i.test(prompt)
     || /翻[译譯]|怎[么麼](?:[说說问問]|表[达達])|(?:用|以)[\u3400-\u9fff]{1,6}(?:[语語文]|[话話])(?:怎[么麼]|如何)?(?:[询詢]?[问問]|[说說]|表[达達])|翻訳|何と言|どう(?:言|聞)|번역|어떻게 (?:말|물어)/u.test(prompt);
 }
 
@@ -39,7 +41,7 @@ export function nearbyIntent(prompt: string) {
   const category = placeCategory(prompt);
   if (!category || languageHelp(prompt)) return;
   if (placeCategory(prompt.replace(/[?.!？。！]+$/g, ''), true)) return category;
-  return /\b(?:near(?:by|est)?|where|find|suggest|recommend\w*|best|good|visit|along|between|detour|walk\w*|around|close|local|looking for|dónde|cerca|proche)\b|\boù(?!\w)|附近|周[围圍边邊]|找|[哪那]里|哪裡|有[没沒]有|推荐|推薦|顺路|順路|绕路|繞路|绕行|繞行|多走|步行|走路|徒歩|近く|おすすめ|探し|周辺|근처|추천/i.test(prompt)
+  return /\b(?:near(?:by|est)?|where|find|suggest|recommend\w*|best|good|visit|along|between|detour|walk\w*|around|close|local|looking for|dónde|donde|cerca|cercan[oa]s?|alrededor\w*|proches?|alentours|trouver|cherche|recomiend\w*|mejor(?:es)?|meilleur\w*|conseill\w*)\b|\b(?:où|près|proximité)(?!\w)|附近|周[围圍边邊]|找|[哪那]里|哪裡|有[没沒]有|推荐|推薦|顺路|順路|順道|绕路|繞路|绕行|繞行|多走|步行|走路|徒歩|近く|近所|付近|どこ|おすすめ|探し|周辺|근처|주변|어디|찾|추천/i.test(prompt)
     || walkingLimits(prompt) ? category : undefined;
 }
 
@@ -168,20 +170,24 @@ export async function guidePlaces(
 
 export function walkLabel({ walkMinutes, extraWalkMinutes }: WalkEstimate, onward?: string) {
   if (walkMinutes === undefined) return;
-  return walkMinutes + ' min walk' + (extraWalkMinutes !== undefined && onward
-    ? ' · +' + extraWalkMinutes + ' min via this stop to ' + onward : '');
+  return t('{n} min walk', { n: walkMinutes }) + (extraWalkMinutes !== undefined && onward
+    ? ' · ' + t('+{n} min via this stop to {place}', { n: extraWalkMinutes, place: onward }) : '');
 }
 
-export function guideLookupLabel(lookup: GuideLookup | undefined, provider?: string) {
-  if (!lookup) return;
-  const name = provider || 'Maps';
-  if (lookup === 'unavailable') return name + ' lookup failed. No nearby places were verified.';
-  if (lookup === 'need-origin') return 'Select a pinned stop or your location to check walking time.';
-  if (lookup === 'need-onward') return 'To check a detour, select a stop and pin the next one.';
-  if (lookup === 'need-results') return 'Search for places in Find nearby first so their walking times can be checked.';
-  if (lookup === 'no-service') return 'Walking times are unavailable here. Check the route in Maps or ask without a time limit.';
-  if (lookup === 'no-fit') return 'No verified routes met your walking limit.';
-  if (lookup === 'no-matches') return name + ' found no matching places nearby.';
-  if (lookup === 'no-walking') return 'Places from ' + name + '. Walking estimates unavailable.';
-  return 'Places from ' + name;
+const LOOKUP_TEXT: Record<GuideLookup, string> = {
+  unavailable: msg('{name} lookup failed. No nearby places were verified.'),
+  'need-origin': msg('Select a pinned stop or your location to check walking time.'),
+  'need-onward': msg('To check a detour, select a stop and pin the next one.'),
+  'need-results': msg('Search for places in Find nearby first so their walking times can be checked.'),
+  'no-service': msg('Walking times are unavailable here. Check the route in Maps or ask without a time limit.'),
+  'no-fit': msg('No verified routes met your walking limit.'),
+  'no-matches': msg('{name} found no matching places nearby.'),
+  'no-walking': msg('Places from {name}. Walking estimates unavailable.'),
+  places: msg('Places from {name}'),
+};
+function lookupText(lookup: GuideLookup | undefined, provider: string | undefined, format: (text: string, values: MessageValues) => string) {
+  return lookup && format(LOOKUP_TEXT[lookup], { name: provider || format(msg('Maps'), {}) });
 }
+export const guideLookupLabel = (lookup: GuideLookup | undefined, provider?: string) => lookupText(lookup, provider, t);
+/** Context for the model stays in English, like the rest of its instructions. */
+export const lookupAdvice = (lookup: GuideLookup | undefined) => lookupText(lookup, undefined, interpolate);

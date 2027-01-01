@@ -101,7 +101,7 @@ test('time and foreground proximity follow the trip, never writing GPS or reorde
   await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
   await expect(progress(page)).toContainText('in 18 min');
   await expect.poll(readings).toBeGreaterThan(paused);
-  await button(page, 'Stop location').click();
+  await button(page, 'Stop using location').click();
   const stopped = await readings();
   await page.clock.fastForward(65000);
   expect(await readings()).toBe(stopped);
@@ -295,7 +295,7 @@ test('a browser location fix activates proximity without overriding the Geolocat
   await button(page, 'Use location').click();
   await expect(navigate(page, 'Nishiki Market')).toBeVisible();
   await expect(progress(page)).toContainText('20 m direct');
-  await button(page, 'Stop location').click();
+  await button(page, 'Stop using location').click();
   await expect(navigate(page, 'Nishiki Market')).toHaveCount(0);
   await expect(navigate(page, 'Kiyomizu-dera')).toBeVisible();
 });

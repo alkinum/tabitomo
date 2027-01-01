@@ -19,6 +19,8 @@ final class LocationAccess: XCTestCase {
       choice.tap()
     }
 
+    // The labels below are English. A new simulator takes the language of the Mac.
+    app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
     app.launch()
     find("Try Kyoto").tap()
     respond("Don", "不允许")
@@ -32,7 +34,7 @@ final class LocationAccess: XCTestCase {
     _ = find("Mark not visited, Kiyomizu-dera")
     respond("Allow While", "使用App时允许")
     _ = find("Navigate to Nishiki Market")
-    find("Stop location").tap()
+    find("Stop using location").tap()
     _ = find("Use location")
     XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Navigate to Nishiki Market")).firstMatch.exists)
   }

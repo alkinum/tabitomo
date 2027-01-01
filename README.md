@@ -19,6 +19,10 @@ Open **Plan** to start a blank trip or try a day in Kyoto, Paris or Singapore. Y
 6. **Translate on the go.** Use text, voice or photos. Switch to language explanations, Japanese reading aids or quick Q&A. Set separate translation, speech, OCR and vision connections when needed.
 7. **Remember a trip.** Open [Travel history](docs/travel/ios-history.png) in **Plan**. Choose a year or month, search a place or add a past trip with **Record trip**. **Footprints** combines visits you confirmed with places you add yourself. Open a [pin on the map](docs/travel/ios-footprints-map.png) to review the date and note. You can log a place without location access.
 
+## Interface languages
+
+The interface is available in English, 简体中文, 繁體中文, 日本語, 한국어, Français and Español. It follows the browser or device language. Choose another one in setup or at the top of **Settings → AI**. The choice stays on the device. Guide replies and phrase meanings start in the interface language and can be changed separately. Translation itself supports many more languages. The privacy policy and the installation pages are not translated into every interface language.
+
 ## Run locally
 
 Use a current Node.js version compatible with the workspace and the pnpm version in [package.json](package.json).
@@ -50,6 +54,7 @@ Web uses MapLibre GL JS and OpenFreeMap by default. **Show map** and **Pick on m
 
 - [Travel architecture, platform differences and verification](docs/travel-assistant.md)
 - [PWA and React app](src/travel) · [Expo app](apps/mobile/src/travel) · [Native MapKit and Foundation Models](apps/mobile/modules/tabitomo-travel/ios) · [Shared TypeScript core](packages/tabitomo-core/src/travel)
+- [Adding or changing interface text](docs/travel-assistant.md#interface-languages)
 - [Artwork and icon generation](docs/travel-artwork.md) · [iOS release checklist](docs/app-store/README.zh-CN.md)
 
 ```sh
@@ -57,6 +62,7 @@ pnpm typecheck
 pnpm --dir packages/tabitomo-core exec tsc --noEmit
 pnpm --dir apps/mobile typecheck
 pnpm test:core
+pnpm test:i18n
 pnpm lint --max-warnings=0
 pnpm test:mobile:parity-audit
 pnpm test:mobile:web-smoke

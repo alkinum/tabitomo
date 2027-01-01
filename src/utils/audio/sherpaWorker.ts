@@ -1,3 +1,4 @@
+import { msg } from '../../../packages/tabitomo-core/src/i18n';
 type SherpaOfflineRecognizerConfig = import('./sherpaOnnxRuntime').SherpaOfflineRecognizerConfig;
 type SpeechRequest = import('./sherpaOnnxRuntime').SpeechRequest;
 type SpeechReply = import('./sherpaOnnxRuntime').SpeechReply;
@@ -41,6 +42,22 @@ const audio = new Float32Array(22 * 16000);
 let received = 0;
 let consumed = 0;
 
+// One Chinese, Japanese or Korean character often takes two Whisper tokens.
+// The library drops the invalid UTF-8 of each half, and so the character. Give
+// it every byte as the character of the same number, and join the bytes here.
+let wide = false;
+function wideTokens(file: ArrayBuffer): Uint8Array {
+  const lines = new TextDecoder().decode(file).split('\n').map(line => {
+    const space = line.lastIndexOf(' ');
+    // The official file has one empty entry, written as "=".
+    if (space < 0 || line.startsWith('=')) return line;
+    return btoa(String.fromCharCode(...new TextEncoder().encode(atob(line.slice(0, space))))) + line.slice(space);
+  });
+  return new TextEncoder().encode(lines.join('\n'));
+}
+const fromWide = (text: string) => new TextDecoder()
+  .decode(Uint8Array.from(text, character => character.charCodeAt(0))).replace(/\uFFFD/g, '');
+
 async function open({ config, library, files, mount }: Extract<SpeechRequest, { kind: 'open' }>) {
   // Only the application's versioned assets are executable. Model hosts supply bytes.
   for (const path of Object.values(library)) {
@@ -61,8 +78,10 @@ async function open({ config, library, files, mount }: Extract<SpeechRequest, { 
     scope.importScripts(library.glue);
   });
   runtime.FS_createPath('/', mount.slice(1), true, true);
+  wide = Boolean(config.modelConfig.whisper);
   for (const [name, bytes] of Object.entries(files)) {
-    runtime.FS_createDataFile(mount, name, new Uint8Array(bytes), true, false, true);
+    const data = wide && name === 'tokens.txt' ? wideTokens(bytes) : new Uint8Array(bytes);
+    runtime.FS_createDataFile(mount, name, data, true, false, true);
   }
   recognizer = new OfflineRecognizer(config, runtime);
   if (!recognizer.handle) throw new Error('Check the selected model and its files.');
@@ -83,7 +102,8 @@ function decode(samples: Float32Array) {
   try {
     stream.acceptWaveform(16000, samples);
     recognizer.decode(stream);
-    return recognizer.getResult(stream).text?.trim() || '';
+    const text = recognizer.getResult(stream).text || '';
+    return (wide ? fromWide(text) : text).trim();
   } finally { stream.free(); }
 }
 
@@ -136,7 +156,7 @@ scope.onmessage = async ({ data }) => {
     scope.postMessage({ id: data.id, texts, silero: Boolean(vad) });
   } catch {
     scope.postMessage({ id: data.id, texts: [], silero: false,
-      error: data.kind === 'open' ? 'Cannot start local speech recognition. Check the model files and browser memory.'
-        : 'Local speech recognition failed. Try a shorter recording.' });
+      error: data.kind === 'open' ? msg('Cannot start local speech recognition. Check the model files and browser memory.')
+        : msg('Local speech recognition failed. Try a shorter recording.') });
   }
 };

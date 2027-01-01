@@ -1,3 +1,4 @@
+import { t } from '../../packages/tabitomo-core/src/i18n';
 import { createContext, useContext } from 'react';
 import { Bike, BusFront, CarFront, Footprints, Plane, ShoppingBag, BedDouble, Landmark, Utensils, HeartHandshake, Bookmark } from 'lucide-react';
 import type { Scene, TravelEditor, TravelPage, TravelState } from '../../packages/tabitomo-core/src/travel';
@@ -20,6 +21,6 @@ export interface Workspace {
 export const TravelContext = createContext<Workspace | null>(null);
 export function useTravel() {
   const value = useContext(TravelContext);
-  if (!value) throw new Error('Missing travel context.');
+  if (!value) throw new Error(t('Missing travel context.'));
   return value;
 }

@@ -239,26 +239,38 @@ test('vision settings consistently distinguish a text-only system model and an O
   assert.equal(imageSetupIssue(local, 'ocr'), undefined);
 });
 
-test('a photo translates unique lines in bounded batches and preserves order across completion and cancellation', async () => {
+const photoSettings = (local: boolean) => normalizeSettings({ generalAI: {
+  apiFormat: 'openai-chat', apiKey: local ? '' : 'test-key',
+  endpoint: local ? 'http://localhost:8000/v1' : 'https://ocr.example/v1', modelName: 'sample-model',
+} });
+const askedText = (init?: RequestInit) => {
+  const { messages } = JSON.parse(String(init?.body)) as { messages: { content: string }[] };
+  return (JSON.parse(messages[0].content.split('Source text JSON:\n')[1]) as { text: string }).text;
+};
+const answer = (content: string) => Response.json({ choices: [{ message: { content } }] });
+
+test('a photo sends unique lines in batches, keeps their order, and stops when cancelled', async () => {
   for (const local of [true, false]) {
-    const settings = normalizeSettings({ generalAI: {
-      apiFormat: 'openai-chat', apiKey: local ? '' : 'test-key',
-      endpoint: local ? 'http://localhost:8000/v1' : 'https://ocr.example/v1', modelName: 'sample-model',
-    } });
+    const settings = photoSettings(local);
     let active = 0, peak = 0, calls = 0;
-    const lines = ['A', 'B', 'B', 'C', 'D', 'E', 'A'].map(text => ({ text }));
-    globalThis.fetch = async () => {
-      ++active;
-      peak = Math.max(active, peak);
-      const index = ++calls;
-      await new Promise(resolve => setTimeout(resolve, index === 1 ? 15 : 1));
+    const names = Array.from({ length: 50 }, (_, index) => `L${index}`);
+    const lines = [...names, 'L3', 'L0'].map(text => ({ text }));
+    globalThis.fetch = async (_url, init) => {
+      peak = Math.max(++active, peak);
+      // The first request finishes last.
+      await new Promise(resolve => setTimeout(resolve, ++calls === 1 ? 15 : 1));
       active--;
-      return Response.json({ choices: [{ message: { content: String(index) } }] });
+      return answer(askedText(init).replaceAll('L', 'T'));
     };
-    const translated = await translateOCRLines(lines, 'zh', 'ja', settings, new AbortController().signal);
-    assert.deepEqual(translated, ['1', '2', '2', '3', '4', '5', '1']);
+    const progress: number[] = [];
+    const translated = await translateOCRLines(lines, 'zh', 'ja', settings, new AbortController().signal,
+      partial => { progress.push(partial.filter(Boolean).length); });
+    assert.deepEqual(translated, lines.map(line => line.text.replace('L', 'T')));
     assert.equal(calls, 5);
     assert.equal(peak, local ? 1 : 3);
+    assert.equal(progress.length, 5);
+    assert.ok(progress.every((count, index) => index === 0 || count > progress[index - 1]));
+    assert.equal(progress.at(-1), lines.length);
     const controller = new AbortController();
     calls = 0;
     const request = translateOCRLines(lines, 'zh', 'ja', settings, controller.signal);
@@ -266,6 +278,22 @@ test('a photo translates unique lines in bounded batches and preserves order acr
     await assert.rejects(request, { name: 'AbortError' });
     assert.ok(calls <= (local ? 1 : 3));
   }
+});
+
+test('photo lines are translated one by one when the answer has another number of lines', async () => {
+  const asked: string[] = [];
+  globalThis.fetch = async (_url, init) => {
+    const text = askedText(init);
+    asked.push(text);
+    return answer(text.includes('\n') && !text.includes('\r') ? 'joined into one line' : `<${text}>`);
+  };
+  const lines = ['A', 'B', 'two\r\nlines', 'C'].map(text => ({ text }));
+  const translated = await translateOCRLines(lines, 'zh', 'ja', photoSettings(true), new AbortController().signal);
+  assert.deepEqual(translated, ['<A>', '<B>', '<two\r\nlines>', '<C>']);
+  assert.deepEqual(asked, ['A\nB', 'A', 'B', 'two\r\nlines', 'C']);
+  asked.length = 0;
+  await translateOCRLines([{ text: 'x'.repeat(590) }, { text: 'y'.repeat(20) }], 'zh', 'ja', photoSettings(true), new AbortController().signal);
+  assert.equal(asked.length, 2);
 });
 
 test('stalled OCR responses stop waiting even if the platform ignores an abort', { timeout: 2500 }, async t => {

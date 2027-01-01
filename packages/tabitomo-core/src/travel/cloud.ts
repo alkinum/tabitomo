@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { readJournal, type Journal } from './journal';
 import { type Replica, validJournalId, versioned } from './versions';
 
@@ -21,14 +22,14 @@ export function cloudJournal(data: Replica, epoch: string): TravelDocument {
 
 export function readCloudJournal(payload: string): TravelDocument | DeletedTravel {
   const value = JSON.parse(payload);
-  if (!value || value.version !== 1) throw new Error('Unsupported travel document.');
+  if (!value || value.version !== 1) throw new Error(t('Unsupported travel document.'));
   if (value.deleted === true && validJournalId(value.epoch) && Object.keys(value).length === 3)
     return { version: 1, deleted: true, epoch: value.epoch };
   if (!Array.isArray(value.trips) || !Array.isArray(value.footprints) || !validJournalId(value.sync?.epoch))
-    throw new Error('Invalid travel document.');
+    throw new Error(t('Invalid travel document.'));
   const result = cloudJournal(value, value.sync.epoch);
   // Don't silently drop future fields or repair damaged data on upload.
-  if (JSON.stringify(result) !== JSON.stringify(value)) throw new Error('Unexpected travel document fields.');
+  if (JSON.stringify(result) !== JSON.stringify(value)) throw new Error(t('Unexpected travel document fields.'));
   return result;
 }
 

@@ -80,7 +80,7 @@ A “10-minute walk” and “5 extra minutes on the way to the next stop” are
 
 ## Guide, language and data
 
-Guide and Phrases use the visible trip, selected stop, typed area or a one-time device location. Search for nearby places before asking a question to give the model real map candidates. Exact, unambiguous names can carry verified pins back to the planner. Users can choose the spoken language and the language used for explanations separately. Scene-specific dialogues support playback, copy and local saving. Starter conversations work offline in English, Japanese, French and Chinese.
+Guide and Phrases use the visible trip, selected stop, typed area or a one-time device location. Search for nearby places before asking a question to give the model real map candidates. Exact, unambiguous names can carry verified pins back to the planner. Users can choose the spoken language and the language used for explanations separately. Scene-specific dialogues support playback, copy and local saving. Starter conversations work offline in English, Japanese, French and Chinese. Without a trip, practice starts in Japanese, or in English when the interface is in Japanese.
 
 A question typed in Translate’s Q&A can be copied into Guide with **Open in Guide**. Review the selected area and question there before submitting a location-aware request. The shortcut leaves the original text in Translate and preserves an existing Guide draft. Quick answers in Translate still use its normal automatic request behavior.
 
@@ -90,7 +90,7 @@ The model split follows Patter's use of general chat, translation and recognitio
 
 For realtime speech on Web, a [Web Audio worklet](https://developer.mozilla.org/en-US/docs/Web/API/AudioWorkletProcessor/process) separates utterances from a mono microphone stream. Each submitted segment is downsampled to 16 kHz and packaged as a standalone PCM16 WAV. The queue preserves spoken order. Stop flushes the last utterance. Leaving Translate cancels pending uploads and discards unsubmitted samples. If realtime mode is off, the browser uploads its complete recording using the actual container type. iOS uses native capture, Apple Speech or the chosen recognition service. See [synthetic microphone tests](../e2e/travel-voice.spec.ts).
 
-The Web recognizer runs a bundled version of `speech-asr` in a worker. Configure a directory of model data accessible from the browser. Both packs require `tokens.txt`. Whisper needs `encoder.onnx` and `decoder.onnx`. SenseVoice needs `model.onnx`. For realtime local speech, `silero_vad.onnx` is optional. The app uses energy detection when that file is missing. Old `localAssetBaseUrl` values are ignored. Only eligible, complete model responses can be cached for offline use. A browser can evict cached files. The service worker rejects HTML fallback pages and responses marked `no-store` when it reads and writes lazy map, dictionary and recognition assets.
+The Web recognizer runs a bundled version of `speech-asr` in a worker. Configure a directory of model data accessible from the browser. Both packs require `tokens.txt`. Whisper needs `encoder.onnx` and `decoder.onnx`. SenseVoice needs `model.onnx`. Both listen for the source language unless Settings fixes another one. SenseVoice knows Chinese, Cantonese, English, Japanese and Korean only. For realtime local speech, `silero_vad.onnx` is optional. The app uses energy detection when that file is missing. Old `localAssetBaseUrl` values are ignored. Only eligible, complete model responses can be cached for offline use. A browser can evict cached files. The service worker rejects HTML fallback pages and responses marked `no-store` when it reads and writes lazy map, dictionary and recognition assets.
 
 - Using an online feature sends the corresponding request without an extra tabitomo confirmation. System permissions are requested on use. [Privacy text](../packages/tabitomo-core/src/legal.ts) and [release review](app-store/privacy-answers.zh-CN.md) cover recipients and settings recovery.
 - OpenFreeMap receives requests for visible tiles. Geoapify receives relevant geographic inputs through the host for enabled operations. Apple receives requested places, regions and origins for Apple Maps. A device fix never becomes a journal entry. Guide coordinates are rounded to two decimal places. Stop notes, address fields, IDs and raw pins are omitted from prompts. Text supplied by the user may itself be identifying.
@@ -98,12 +98,26 @@ The Web recognizer runs a bundled version of `speech-asr` in a worker. Configure
 - The journal stores trips, confirmed visits, standalone footprints and saved dialogues separately from configuration. Web uses `tabitomo.journeys.v1` in local storage. A separate IndexedDB counter records only a revision number for concurrent updates. Browsers without IndexedDB use a saved-snapshot check. Other tabs pick up deletions, block stale saves and cancel requests on model changes. Native iOS writes an atomic, file-protected journal excluded from backup. Local settings use Keychain on iOS and browser storage on the Web. iOS opens and saves locally while iCloud sync runs in the foreground. An offline first setup leaves untouched groups available for the account’s settings on reconnect. Encrypted settings transfers and private CloudKit settings sync include provider preferences, never the journal, location, chat history, routes or downloaded files. Travel and settings each have independent local and cloud deletion controls. Local model removal is separate.
 - File, QR and cloud imports validate the settings and supported schema version before applying them. Use an encrypted `.ttconfig` file when the payload exceeds the QR limit. The Web camera reader decodes the full video frame locally. Opening the import sheet and decoding a code do not apply settings.
 
+## Interface languages
+
+[The i18n module](../packages/tabitomo-core/src/i18n/index.ts) serves both apps. English source text is the message key and the fallback. Each [catalog](../packages/tabitomo-core/src/i18n/messages) is loaded when its language is first used. The Web app precaches the catalogs for offline use.
+
+- Wrap text shown to people in `t('…')`, and counts in `plural(n, one, other)`. Mark constants with `msg('…')` and translate them where they are displayed. Keep a sentence in one message with `{placeholders}`. Do not join fragments, since word order differs between languages.
+- Model prompts stay in English and name the reply language. Never pass them through `t()`.
+- Place categories and starter questions trigger map lookups by matching words. A new translation has to match the patterns in [`nearby.ts`](../packages/tabitomo-core/src/travel/nearby.ts). [Catalog tests](../packages/tabitomo-core/src/catalogs.test.ts) check this for each language.
+- `languageInText()` gives a language name in the form used inside a sentence. `languageName()` is for lists and labels.
+- The choice is stored per device: `localStorage` on Web and `Settings` on iOS. It is not part of settings sync or configuration exports.
+- iOS permission prompts are separate. Edit both `apps/mobile/locales` and the matching `InfoPlist.strings` in `apps/mobile/ios/tabitomo/Supporting`.
+
+After changing text, run `pnpm test:i18n`. It reports missing, unused and mismatched messages in every catalog. To add a language, extend `UI_LANGUAGES` and `LOCALE_TAGS`, add a catalog, then register it in `src/locale.ts` and `apps/mobile/src/locale.ts`, in the iOS permission texts, and in the Web and mobile language reviews.
+
 ## Verification
 
-Use the pnpm version pinned in the workspace. The Web suite requires an up-to-date production build. The two live scenes request Apple services using a disposable simulator with a simulated public location. Set `IOS_SMOKE_OS_VERSION` to an exact installed version and `IOS_SMOKE_DEVICE_TYPE` to a simulator device identifier to verify a specific combination. Unavailable selections fail explicitly.
+Use the pnpm version pinned in the workspace. The Web suite requires an up-to-date production build. The two live scenes request Apple services using a disposable simulator with a simulated public location. Set `IOS_SMOKE_OS_VERSION` to an exact installed version and `IOS_SMOKE_DEVICE_TYPE` to a simulator device identifier to verify a specific combination. Unavailable selections fail explicitly. Native checks open the app in English. Set `IOS_SMOKE_LANGUAGE` to `zh-Hans`, `zh-Hant`, `ja`, `ko`, `fr` or `es` to capture the scenes in another language. The configuration and QR scenes need English, because they recognize the Keychain error of an unsigned build by its text.
 
 ```sh
 pnpm test:core
+pnpm test:i18n
 pnpm --dir packages/tabitomo-core exec tsc --noEmit
 pnpm typecheck
 pnpm --dir apps/mobile typecheck
@@ -140,6 +154,12 @@ IOS_NAVIGATION_HISTORY=1 pnpm test:mobile:ios-navigation
 # Optional live Apple Maps search and relaunch check using a new simulator
 IOS_NAVIGATION_LIVE_MAPS=1 pnpm test:mobile:ios-navigation
 ```
+
+### 2027-01-01 interface language checks
+
+- The [language suite](../e2e/language.spec.ts) opens the Web app in each translation at 390 and 320 px in all five browser projects. It covers every tab, all settings sections, a sample trip and the stop editor, and looks for overflow and words split across lines. The [Expo review](../scripts/language-mobile-review.mjs) does the same for the tabs and Settings on phone sizes.
+- On an iOS 27.2 iPhone simulator, the Release app followed French, Spanish, Japanese and Traditional Chinese device languages. The remaining native scenes and the navigation, history and location tests ran in English.
+- The translations are machine-written and checked for completeness, placeholders and place lookups. Native speakers have not reviewed them.
 
 ### 2027-01-01 travel history checks
 

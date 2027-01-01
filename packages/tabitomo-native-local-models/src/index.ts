@@ -1,4 +1,5 @@
 import TabitomoNativeLocalModelsModule, {
+  type NativeDeviceLoad,
   type NativeLocalASROptions,
   type NativeLocalASRResult,
   type NativeLocalModelId,
@@ -7,6 +8,7 @@ import TabitomoNativeLocalModelsModule, {
 } from './TabitomoNativeLocalModelsModule';
 
 export type {
+  NativeDeviceLoad,
   NativeLocalASROptions,
   NativeLocalASRResult,
   NativeLocalModelId,
@@ -27,14 +29,16 @@ export async function isNativeLocalModelsAvailableAsync(): Promise<boolean> {
   return Boolean(await TabitomoNativeLocalModelsModule?.isAvailableAsync());
 }
 
+/** Loads the model. Pass the options of the next recording to avoid a second load. */
 export async function validateNativeLocalModelPackAsync(
   modelId: NativeLocalModelId,
-  modelRootUri: string
+  modelRootUri: string,
+  options: NativeLocalASROptions = {}
 ): Promise<NativeLocalModelValidationResult> {
   if (!TabitomoNativeLocalModelsModule) {
     throw new Error('Native local-model runtime is not available in this build.');
   }
-  return TabitomoNativeLocalModelsModule.validateModelPackAsync(modelId, modelRootUri);
+  return TabitomoNativeLocalModelsModule.validateModelPackAsync(modelId, modelRootUri, options);
 }
 
 export async function transcribeWithNativeLocalModelAsync(
@@ -58,6 +62,13 @@ export async function recognizeTextWithNativePPOCRAsync(
     throw new Error('Native PP-OCR runtime is not available in this build.');
   }
   return TabitomoNativeLocalModelsModule.recognizeTextAsync(imageUri, modelId, modelRootUri);
+}
+
+export async function nativeDeviceLoadAsync(): Promise<NativeDeviceLoad> {
+  if (!TabitomoNativeLocalModelsModule) {
+    throw new Error('Native local-model runtime is not available in this build.');
+  }
+  return TabitomoNativeLocalModelsModule.deviceLoadAsync();
 }
 
 export async function unloadNativeLocalModelAsync(

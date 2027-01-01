@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { gcm } from '@noble/ciphers/aes.js';
 import { randomBytes, utf8ToBytes, bytesToUtf8 } from '@noble/ciphers/utils.js';
 import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
@@ -46,7 +47,7 @@ function bytesToBase64(bytes: Uint8Array): string {
 function base64ToBytes(value: string): Uint8Array {
   const clean = value.replace(/\s/g, '');
   if (clean.length % 4 !== 0) {
-    throw new Error('Invalid encrypted config payload.');
+    throw new Error(t('Invalid encrypted config payload.'));
   }
 
   const bytes: number[] = [];
@@ -56,7 +57,7 @@ function base64ToBytes(value: string): Uint8Array {
       if (char === '=') return 0;
       const index = BASE64_ALPHABET.indexOf(char);
       if (index < 0) {
-        throw new Error('Invalid encrypted config payload.');
+        throw new Error(t('Invalid encrypted config payload.'));
       }
       return index;
     });
@@ -72,7 +73,7 @@ function base64ToBytes(value: string): Uint8Array {
 
 async function deriveConfigKey(password: string, salt: Uint8Array): Promise<Uint8Array> {
   if (!password) {
-    throw new Error('Password is required.');
+    throw new Error(t('Password is required.'));
   }
 
   return pbkdf2Async(sha256, utf8ToBytes(password), salt, {
@@ -100,7 +101,7 @@ export async function encryptConfig(config: AISettings, password: string): Promi
 export async function decryptConfig(encryptedData: string, password: string): Promise<AISettings> {
   const combined = base64ToBytes(encryptedData);
   if (combined.length <= SALT_LENGTH + IV_LENGTH) {
-    throw new Error('Invalid encrypted config payload.');
+    throw new Error(t('Invalid encrypted config payload.'));
   }
 
   const salt = combined.slice(0, SALT_LENGTH);
@@ -112,7 +113,7 @@ export async function decryptConfig(encryptedData: string, password: string): Pr
   try {
     plaintext = gcm(key, iv).decrypt(ciphertext);
   } catch {
-    throw new Error('Invalid password or corrupted config.');
+    throw new Error(t('Invalid password or corrupted config.'));
   }
 
   return parseConfigDocument(JSON.parse(bytesToUtf8(plaintext)));

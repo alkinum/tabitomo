@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { type LanguageCode, SUPPORTED_LANGUAGES } from './languages';
 import { activeModel, hasProviderConnection, type AISettings } from './settings';
 import { formatProviderText, generateProviderText, type ProviderConfig } from './provider';
@@ -71,7 +72,7 @@ const parseStructuredTranslation = (text: string): string => {
   catch {
     // Accept plain text, but never display a cut-off structured answer.
     if (/^\s*\{\s*"(?:translation|translatedText)"\s*:/.test(candidate)) {
-      throw new Error('The translation was cut short. Try a shorter request.');
+      throw new Error(t('The translation was cut short. Try a shorter request.'));
     }
     return cleaned;
   }
@@ -79,7 +80,7 @@ const parseStructuredTranslation = (text: string): string => {
   const data = parsed as Record<string, unknown>;
   const value = data.translation ?? data.translatedText;
   if (typeof value !== 'string' || !value.trim()) {
-    throw new Error('No translation received. Try plain text output or another model.');
+    throw new Error(t('No translation received. Try plain text output or another model.'));
   }
   return value.trim();
 };

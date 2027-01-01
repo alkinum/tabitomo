@@ -1,0 +1,6 @@
+NSCameraUsageDescription = "用于拍摄招牌、菜单和标签进行翻译，以及扫描加密的设置二维码。";
+NSMicrophoneUsageDescription = "用于录制语音进行翻译。";
+NSPhotoLibraryUsageDescription = "用于读取旅行照片进行图片翻译。";
+NSSpeechRecognitionUsageDescription = "用于识别语音进行翻译。标准语音识别可能会将音频发送给 Apple；设备端模式下音频不会离开本机。";
+NSLocalNetworkUsageDescription = "用于连接本地网络中电脑上运行的 AI 模型。";
+NSLocationWhenInUseUsageDescription = "用于查找地点、查看路线，或将当前位置添加到足迹。附近提醒仅在你查看“行程”时使用位置。";

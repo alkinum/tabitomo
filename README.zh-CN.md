@@ -19,6 +19,10 @@
 6. **随时翻译**。在 **Translate** 输入文字、语音或照片，使用翻译、语言解释、日语读音和快速问答。翻译、语音识别、OCR 和视觉模型可以单独设置。
 7. **回看旅行**。在 **Plan** 点历史图标打开[旅行记录](docs/travel/ios-history.png)，按年份、月份或地名查找，用 **Record trip** 补记过去的旅程。**Footprints** 汇总已确认到访的站点，也可以单独添加地点。点开[足迹地图](docs/travel/ios-footprints-map.png)上的标记可查看日期和备注。没有定位权限也能记录。
 
+## 界面语言
+
+界面提供 English、简体中文、繁體中文、日本語、한국어、Français 和 Español，默认跟随浏览器或设备语言。可在首次设置或 **Settings → AI** 顶部更改，选择只保存在当前设备。向导回复和会话释义默认使用界面语言，也可单独选择。翻译功能支持的语言更多。隐私政策和安装说明页没有全部译成各界面语言。
+
 ## 本地启动
 
 使用兼容工作区的 Node.js 和 [package.json](package.json) 指定的 pnpm 版本。
@@ -50,6 +54,7 @@ Web 默认使用 MapLibre GL JS 和 OpenFreeMap。**Show map** 看行程，**Pic
 
 - [旅行助手架构、平台差异与测试](docs/travel-assistant.md)
 - [React Web 端](src/travel) · [Expo 移动端](apps/mobile/src/travel) · [iOS 原生地图和模型](apps/mobile/modules/tabitomo-travel/ios) · [共享 TypeScript 核心](packages/tabitomo-core/src/travel)
+- [新增或修改界面文字](docs/travel-assistant.md#interface-languages)
 - [品牌与插画](docs/travel-artwork.md) · [iOS 上架检查](docs/app-store/README.zh-CN.md)
 
 ```sh
@@ -57,6 +62,7 @@ pnpm typecheck
 pnpm --dir packages/tabitomo-core exec tsc --noEmit
 pnpm --dir apps/mobile typecheck
 pnpm test:core
+pnpm test:i18n
 pnpm lint --max-warnings=0
 pnpm test:mobile:parity-audit
 pnpm test:mobile:web-smoke

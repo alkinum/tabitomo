@@ -1,3 +1,4 @@
+import { t } from '../../../packages/tabitomo-core/src/i18n';
 import { CURRENT_SCHEMA_VERSION, type AIConfigV1 } from './configSchema';
 import { parseStoredSettings } from './settings';
 
@@ -57,8 +58,8 @@ export function migrateConfig(config: UnknownRecord): AIConfigV1 {
   // If version is higher than current, this is from a newer version
   if (currentVersion > CURRENT_SCHEMA_VERSION) {
     throw new Error(
-      `Config version ${currentVersion} is newer than supported version ${CURRENT_SCHEMA_VERSION}. ` +
-      `Please update the application to import this config.`
+      t('Config version {version} is newer than supported version {supported}. Please update the application to import this config.',
+        { version: currentVersion, supported: CURRENT_SCHEMA_VERSION })
     );
   }
 
@@ -68,8 +69,8 @@ export function migrateConfig(config: UnknownRecord): AIConfigV1 {
 
     if (!migration) {
       throw new Error(
-        `No migration path found from version ${currentVersion} to ${CURRENT_SCHEMA_VERSION}. ` +
-        `This config may be corrupted or from an incompatible version.`
+        t('No migration path found from version {version} to {supported}. This config may be corrupted or from an incompatible version.',
+          { version: currentVersion, supported: CURRENT_SCHEMA_VERSION })
       );
     }
 

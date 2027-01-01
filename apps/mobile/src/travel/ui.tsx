@@ -10,8 +10,8 @@ import {
 } from 'lucide-react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as Speech from 'expo-speech';
-import {
-  focusLabel, hasGeneralAISettings, JOB_LABELS, LANGUAGE_OPTIONS, mapsURL, modelLabel, MODEL_MODES, searchCredential,
+import { labels, hasFocusArea, t,
+  focusLabel, hasGeneralAISettings, JOB_LABELS, mapsURL, modelLabel, MODEL_MODES, searchCredential, speechLocale, SUPPORTED_LANGUAGES,
   type AISettings, type AppTheme, type GuideResult, type LanguageCode, type Place, type Transport,
   type TravelEditor, type TravelPage, type TravelSession, type TravelState,
 } from '@tabitomo/core';
@@ -54,7 +54,7 @@ export interface Workspace {
 export const TravelContext = createContext<Workspace | null>(null);
 export function useTravel() {
   const value = useContext(TravelContext);
-  if (!value) throw new Error('Missing travel context.');
+  if (!value) throw new Error(t('Missing travel context.'));
   return value;
 }
 
@@ -62,9 +62,9 @@ export function GuideQuestionLink({ question, disabled, notify }: {
   question: string; disabled: boolean; notify(message: string): void;
 }) {
   const { state, go, travel, s } = useTravel();
-  const label = question.trim() ? 'Open in Guide' : 'Open Guide';
+  const label = question.trim() ? t('Open in Guide') : t('Open Guide');
   return <Pressable accessibilityRole="button" accessibilityLabel={label}
-    accessibilityHint="Review this question with your trip and area in Guide"
+    accessibilityHint={t('Review this question with your trip and area in Guide')}
     disabled={disabled || !state.ready} onPress={() => {
       const message = travel.stageGuideQuestion(question);
       if (message) return notify(message);
@@ -121,7 +121,7 @@ export function PageHeading({ title, children, onTitle, label }: {
     </Pressable> : <View style={s.grow}>{name}</View>}
     <View style={s.headingActions}>
       {children}
-      <IconButton title="Settings" icon={Settings} symbol="gearshape" appearance="glass" onPress={configure} />
+      <IconButton title={t('Settings')} icon={Settings} symbol="gearshape" appearance="glass" onPress={configure} />
     </View>
   </View>;
 }
@@ -169,28 +169,27 @@ export function Pick<T extends string>({ title, value, options, change, inline, 
     </Pressable>
   </View>;
 }
-const languages = Object.fromEntries(LANGUAGE_OPTIONS.map(lang => [lang.code, lang.name])) as Record<LanguageCode, string>;
 export function Language({ title, value, change, inline }: { title: string; value: LanguageCode; change(value: LanguageCode): void; inline?: boolean }) {
-  return <Pick inline={inline} title={title} value={value} options={languages} change={change} />;
+  return <Pick inline={inline} title={title} value={value} options={labels(SUPPORTED_LANGUAGES)} change={change} />;
 }
 export function Feedback() {
   const { state, s, theme, travel } = useTravel();
   const { job, storageError, error, notice } = state;
   return <>
-    {storageError && <Text accessibilityRole="alert" style={[s.note, s.danger]}>{storageError}</Text>}
+    {storageError && <Text accessibilityRole="alert" style={[s.note, s.danger]}>{t(storageError)}</Text>}
     {(job || error || notice) && <View style={s.status}>
       {job && <ActivityIndicator color={theme.accentStrong} />}
-      <Text accessibilityLiveRegion="polite" style={[s.note, s.grow, !!error && s.danger]}>{job ? JOB_LABELS[job] : error || notice}</Text>
-      {job ? <Button quiet title="Cancel" onPress={travel.cancel} /> :
-        <IconButton icon={X} title="Dismiss" onPress={travel.clearFeedback} />}
+      <Text accessibilityLiveRegion="polite" style={[s.note, s.grow, !!error && s.danger]}>{job ? t(JOB_LABELS[job]) : error || notice}</Text>
+      {job ? <Button quiet title={t('Cancel')} onPress={travel.cancel} /> :
+        <IconButton icon={X} title={t('Dismiss')} onPress={travel.clearFeedback} />}
     </View>}
   </>;
 }
 
 export function openExternal(url: string, travel: TravelSession) {
-  void Linking.openURL(url).catch(() => travel.report(new Error('Cannot open this link on your device.')));
+  void Linking.openURL(url).catch(() => travel.report(new Error(t('Cannot open this link on your device.'))));
 }
-export function MapsLink({ title = 'Apple Maps', places, destination, mode, fromHere, quiet }: {
+export function MapsLink({ title = t('Apple Maps'), places, destination, mode, fromHere, quiet }: {
   title?: string; places: Place[]; destination: string; mode?: Transport; fromHere?: boolean; quiet?: boolean;
 }) {
   const { travel } = useTravel();
@@ -199,10 +198,10 @@ export function MapsLink({ title = 'Apple Maps', places, destination, mode, from
 export function Area() {
   const { state, edit, s, theme } = useTravel();
   const name = focusLabel(state);
-  return <Pressable accessibilityRole="button" accessibilityLabel={'Choose area: ' + name} onPress={() => edit({ kind: 'context' })}
+  return <Pressable accessibilityRole="button" accessibilityLabel={t('Choose area: {area}', { area: name })} onPress={() => edit({ kind: 'context' })}
     style={({ pressed }) => [s.row, { minHeight: 44, alignSelf: 'flex-start' }, pressed && s.pressed]}>
     <MapPin size={16} color={theme.accentStrong} />
-    <Text style={[s.detail, s.accent]}>{name === 'No location' ? 'Choose an area' : name}</Text>
+    <Text style={[s.detail, s.accent]}>{hasFocusArea(state) ? name : t('Choose an area')}</Text>
     <ChevronDown size={14} color={theme.travelMuted} />
   </Pressable>;
 }
@@ -210,32 +209,32 @@ export function Sources({ result }: { result: GuideResult }) {
   const { s, travel } = useTravel();
   if (!result.searched) return null;
   return result.sources.length ? <View style={s.rule}>
-    <Text style={s.caption}>DeepSeek Web Search</Text>
+    <Text style={s.caption}>{t('DeepSeek Web Search')}</Text>
     {result.sources.map((source, i) => <Pressable key={source.url} accessibilityRole="link"
       onPress={() => openExternal(source.url, travel)} style={({ pressed }) => [s.row, { minHeight: 44 }, pressed && s.pressed]}>
       <Text style={[s.note, s.accent]}>[{i + 1}] {source.title}</Text>
     </Pressable>)}
-  </View> : <Text style={s.note}>Web Search found no usable sources. Check details before you go.</Text>;
+  </View> : <Text style={s.note}>{t('Web Search found no usable sources. Check details before you go.')}</Text>;
 }
 export function AiOptions({ reply = true }: { reply?: boolean }) {
   const { settings, state, travel, configure, s, theme } = useTravel();
   return <View>
-    {hasGeneralAISettings(settings) && <Pressable accessibilityRole="button" accessibilityLabel="Model settings"
+    {hasGeneralAISettings(settings) && <Pressable accessibilityRole="button" accessibilityLabel={t('Model settings')}
       style={({ pressed }) => [s.setting, pressed && s.pressed]} onPress={configure}>
-      <Text style={s.detail}>{MODEL_MODES[settings.inference.mode]}</Text>
+      <Text style={s.detail}>{t(MODEL_MODES[settings.inference.mode])}</Text>
       <Text style={[s.settingText, s.accent]}>{modelLabel(settings)}</Text>
     </Pressable>}
-    {reply && <Language inline title="Reply in" value={state.reply} change={lang => travel.setReply(lang)} />}
+    {reply && <Language inline title={t('Reply in')} value={state.reply} change={lang => travel.setReply(lang)} />}
     {searchCredential(settings) ?
-      <View style={[s.line, { minHeight: 46 }]}><Text style={[s.body, s.shrink]}>Web Search</Text>
-        <Switch accessibilityLabel="Web Search" trackColor={{ true: theme.accent }} value={state.search} onValueChange={v => travel.setSearch(v)} />
-      </View> : hasGeneralAISettings(settings) && <Button quiet title="Set up Web Search" onPress={configure} />}
+      <View style={[s.line, { minHeight: 46 }]}><Text style={[s.body, s.shrink]}>{t('Web Search')}</Text>
+        <Switch accessibilityLabel={t('Web Search')} trackColor={{ true: theme.accent }} value={state.search} onValueChange={v => travel.setSearch(v)} />
+      </View> : hasGeneralAISettings(settings) && <Button quiet title={t('Set up Web Search')} onPress={configure} />}
   </View>;
 }
 export function AiAction(props: Action) {
   const { settings, state, connect } = useTravel();
   return hasGeneralAISettings(settings) ? <Button primary {...props} disabled={!!state.job || props.disabled}
-    onPress={() => { Keyboard.dismiss(); props.onPress(); }} /> : <Button primary title="Choose a model" onPress={connect} />;
+    onPress={() => { Keyboard.dismiss(); props.onPress(); }} /> : <Button primary title={t('Choose a model')} onPress={connect} />;
 }
 
 // Stale completion callbacks from a previous line must not stop the next one.
@@ -253,7 +252,7 @@ export function TextActions({ text, language, vertical }: { text: string; langua
   }, [copied]);
   const copy = async () => {
     try { await Clipboard.setStringAsync(text); setCopied(true); }
-    catch { travel.report(new Error('Clipboard unavailable. Select the text to copy it.')); }
+    catch { travel.report(new Error(t('Clipboard unavailable. Select the text to copy it.'))); }
   };
   const play = async () => {
     const stopping = !!active.current;
@@ -270,16 +269,16 @@ export function TextActions({ text, language, vertical }: { text: string; langua
     try {
       await Speech.stop();
       if (active.current !== cancel) return;
-      Speech.speak(text, { language, rate: 0.9, onDone: finish, onStopped: finish,
+      Speech.speak(text, { language: speechLocale(language), rate: 0.9, onDone: finish, onStopped: finish,
         onError: () => {
           if (active.current !== cancel) return;
-          finish(); travel.report(new Error('Speech unavailable for this language.'));
+          finish(); travel.report(new Error(t('Speech unavailable for this language.')));
         } });
-    } catch { finish(); travel.report(new Error('Speech unavailable on this device.')); }
+    } catch { finish(); travel.report(new Error(t('Speech unavailable on this device.'))); }
   };
   return <View style={vertical ? undefined : s.row}>
-    <IconButton title={playing ? 'Stop audio' : 'Play audio'} icon={playing ? Square : Volume2} symbol={playing ? "stop.fill" : "speaker.wave.2"} onPress={() => void play()} />
-    <IconButton title={copied ? 'Copied' : 'Copy text'} icon={copied ? Check : Copy} symbol={copied ? "checkmark" : "doc.on.doc"} onPress={() => void copy()} />
+    <IconButton title={playing ? t('Stop audio') : t('Play audio')} icon={playing ? Square : Volume2} symbol={playing ? "stop.fill" : "speaker.wave.2"} onPress={() => void play()} />
+    <IconButton title={copied ? t('Copied') : t('Copy text')} icon={copied ? Check : Copy} symbol={copied ? "checkmark" : "doc.on.doc"} onPress={() => void copy()} />
   </View>;
 }
 
@@ -288,7 +287,7 @@ export function OptionsList({ options, back }: { options: Options; back(): void 
   const [query, setQuery] = useState('');
   const items = options.choices.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()));
   return <View style={s.grow}>
-    {options.choices.length > 8 && <Input hiddenTitle title="Filter options" placeholder="Search…" value={query} change={setQuery} />}
+    {options.choices.length > 8 && <Input hiddenTitle title={t('Filter options')} placeholder={t('Search…')} value={query} change={setQuery} />}
     <ScrollView keyboardShouldPersistTaps="handled" style={s.grow} contentContainerStyle={s.sheetBody}>
       {items.map(item => <Pressable key={item.value} accessibilityRole="button" accessibilityLabel={item.name}
         disabled={item.disabled} accessibilityState={{ disabled: item.disabled, selected: options.current === item.value }}
@@ -297,7 +296,7 @@ export function OptionsList({ options, back }: { options: Options; back(): void 
         }}>
         <Text style={[s.body, s.grow]}>{item.name}</Text>{item.value === options.current && <Check size={18} color={theme.accentStrong} />}
       </Pressable>)}
-      {!items.length && <Text style={s.note}>No matches.</Text>}
+      {!items.length && <Text style={s.note}>{t('No matches.')}</Text>}
     </ScrollView>
   </View>;
 }

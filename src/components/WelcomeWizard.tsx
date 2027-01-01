@@ -1,3 +1,4 @@
+import { errorText, t } from '../../packages/tabitomo-core/src/i18n';
 import { getSherpaModelInfo } from '../utils/audio/sherpaOnnxRuntime';
 import { SpeechConnection } from './SpeechConnection';
 import { PrivacyControls } from './PrivacyControls';
@@ -6,6 +7,7 @@ import { TranslationConnection } from './TranslationConnection';
 import { clearTranslationOverride } from '../../packages/tabitomo-core/src/providerPresets';
 import { OCRSettings, VisionSource } from './OCRSettings';
 import { hasGeneralAISettings, hasProviderConnection } from '../utils/config/settings';
+import { LanguagePicker } from './LanguagePicker';
 import { ModelControls } from './ModelControls';
 import React, { useState, useRef, useEffect } from 'react';
 import { Plug, X, Upload, Scan, Eye, EyeOff, Mic, Image as ImageIcon, CheckCircle, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -73,7 +75,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
     const finalSettings = normalizeSettings(configMode === 'general' ? clearTranslationOverride(settings) : settings);
     setSaveError(null);
     try { onComplete(finalSettings); }
-    catch (error) { setSaveError(error instanceof Error ? error.message : 'Could not save settings. Try again.'); }
+    catch (error) { setSaveError(errorText(error, 'Could not save settings. Try again.')); }
   };
 
   const handleSetLater = () => {
@@ -88,7 +90,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
   const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file || !password) {
-      setImportError('Please select a file and enter the password');
+      setImportError(t('Please select a file and enter the password'));
       return;
     }
 
@@ -101,7 +103,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
       onComplete(imported);
     } catch (err) {
       if (generation !== scannerGeneration.current) return;
-      setImportError(`Import failed: ${err instanceof Error ? err.message : 'Invalid password or corrupted file'}`);
+      setImportError(t('Import failed: {error}', { error: errorText(err, 'Invalid password or corrupted file') }));
     } finally {
       if (generation === scannerGeneration.current) {
         setIsProcessing(false);
@@ -135,7 +137,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
   };
 
   const isChoice = currentStep === 'choice' && setupMode === 'manual';
-  const title = isChoice ? 'Set up tabitomo' : setupMode === 'import' ? 'Import config' : currentStep === 'translation' ? 'Connect a model' : currentStep === 'speech' ? 'Speech input' : 'Image translation';
+  const title = isChoice ? t('Set up tabitomo') : setupMode === 'import' ? t('Import config') : currentStep === 'translation' ? t('Connect a model') : currentStep === 'speech' ? t('Speech input') : t('Image translation');
   const goBack = () => {
     if (setupMode === 'import' && importMode) resetImport();
     else if (setupMode === 'import' || currentStep === 'translation') handleBackToChoice();
@@ -150,24 +152,25 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
     >
       <div data-step={isChoice ? 'choice' : 'form'} className="setup-dialog relative w-full max-w-md rounded-3xl shadow-2xl">
         <div className="setup-header">
-          {!isChoice && <button type="button" aria-label="Back" onClick={goBack}><ChevronLeft size={21} /></button>}
+          {!isChoice && <button type="button" aria-label={t('Back')} onClick={goBack}><ChevronLeft size={21} /></button>}
           <h2 id="setup-title">{title}</h2>
-          <button type="button" onClick={onSkip} aria-label="Skip for now"><X size={21} /></button>
+          <button type="button" onClick={onSkip} aria-label={t('Skip for now')}><X size={21} /></button>
         </div>
 
         {saveError && <p role="alert" className="px-6 pt-3 text-sm text-red-600 dark:text-red-400">{saveError}</p>}
         {/* Content */}
         <div className="setup-content custom-scrollbar">
           {isChoice && <div className="setup-choices">
+            <LanguagePicker />
             <div className="setup-choice-group">
-              <button type="button" className="setup-choice" aria-label="Connect AI" onClick={() => { setSetupMode('manual'); setCurrentStep('translation'); }}>
+              <button type="button" className="setup-choice" aria-label={t('Connect AI')} onClick={() => { setSetupMode('manual'); setCurrentStep('translation'); }}>
                 <span className="setup-choice-icon"><Plug size={22} /></span>
-                <span><strong>Connect AI</strong></span>
+                <span><strong>{t('Connect AI')}</strong></span>
                 <ChevronRight size={18} />
               </button>
-              <button type="button" className="setup-choice" aria-label="Import config" onClick={() => setSetupMode('import')}>
+              <button type="button" className="setup-choice" aria-label={t('Import config')} onClick={() => setSetupMode('import')}>
                 <span className="setup-choice-icon"><Upload size={21} /></span>
-                <span><strong>Import config</strong></span>
+                <span><strong>{t('Import config')}</strong></span>
                 <ChevronRight size={18} />
               </button>
             </div>
@@ -177,9 +180,9 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
           {currentStep === 'translation' && setupMode === 'manual' && (
             <div className="space-y-4">
 
-              <div className="setup-mode" role="group" aria-label="Connection type">
-                <button type="button" aria-pressed={configMode === 'general'} onClick={() => setConfigMode('general')}>General AI</button>
-                <button type="button" aria-pressed={configMode === 'translation'} onClick={() => setConfigMode('translation')}>Translation</button>
+              <div className="setup-mode" role="group" aria-label={t('Connection type')}>
+                <button type="button" aria-pressed={configMode === 'general'} onClick={() => setConfigMode('general')}>{t('General AI')}</button>
+                <button type="button" aria-pressed={configMode === 'translation'} onClick={() => setConfigMode('translation')}>{t('Translation')}</button>
               </div>
 
               {configMode === 'general' ? (
@@ -192,9 +195,9 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
                 </div>
               )}
 
-              <button onClick={handleImageComplete} disabled={configMode === 'general' ? !hasGeneralAISettings(settings) : !hasProviderConnection(settings)} className="workspace-primary w-full justify-center">Finish setup</button>
+              <button onClick={handleImageComplete} disabled={configMode === 'general' ? !hasGeneralAISettings(settings) : !hasProviderConnection(settings)} className="workspace-primary w-full justify-center">{t('Finish setup')}</button>
               <button onClick={handleTranslationNext} disabled={configMode === 'general' ? !(hasGeneralAISettings(settings)) : !(hasProviderConnection(settings))} className="setup-later w-full disabled:opacity-50">
-                Speech & image options
+                {t('Speech & image options')}
               </button>
             </div>
           )}
@@ -205,14 +208,14 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-gray-800 dark:text-white flex items-center gap-2">
                   <Mic className="w-4 h-4" />
-                  Speech Recognition
+                  {t('Speech Recognition')}
                 </h3>
-                <span className="text-xs text-gray-500 dark:text-gray-400">Step 2 of 3</span>
+                <span className="text-xs text-gray-500 dark:text-gray-400">{t('Step 2 of 3')}</span>
               </div>
 
               <div className="space-y-3">
                 <div className="space-y-2">
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Provider</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('Provider')}</label>
                   <Select
                     value={settings.speechRecognition.provider}
                     onValueChange={(value: 'web-speech' | 'openai-compatible' | 'local') =>
@@ -231,9 +234,9 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="web-speech">Web Speech API (Browser)</SelectItem>
-                      <SelectItem value="openai-compatible">Compatible transcription API</SelectItem>
-                      <SelectItem value="local">Local Model (sherpa-onnx)</SelectItem>
+                      <SelectItem value="web-speech">{t('Web Speech API (Browser)')}</SelectItem>
+                      <SelectItem value="openai-compatible">{t('Compatible transcription API')}</SelectItem>
+                      <SelectItem value="local">{t('Local Model (sherpa-onnx)')}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -245,7 +248,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
                 {settings.speechRecognition.provider === 'local' && (
                   <>
                     <div className="space-y-2">
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Local Engine</label>
+                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('Local Engine')}</label>
                       <Select
                         value={settings.speechRecognition.localEngine || 'whisper'}
                         onValueChange={(value: LocalAsrEngine) =>
@@ -269,7 +272,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
                     </div>
 
                     <div className="space-y-2">
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Model Directory URL</label>
+                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('Model Directory URL')}</label>
                       <input
                         type="text"
                         value={settings.speechRecognition.localModelPath || ''}
@@ -287,7 +290,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
                     </div>
 
                     <div className="space-y-2">
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">VAD Mode</label>
+                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('VAD Mode')}</label>
                       <Select
                         value={settings.speechRecognition.vadMode || 'silero'}
                         onValueChange={(value: LocalVadMode) =>
@@ -302,8 +305,8 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="silero">Silero VAD</SelectItem>
-                          <SelectItem value="energy">Energy fallback</SelectItem>
-                          <SelectItem value="off">Off</SelectItem>
+                          <SelectItem value="energy">{t('Energy fallback')}</SelectItem>
+                          <SelectItem value="off">{t('Off')}</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
@@ -312,7 +315,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
 
                 {(settings.speechRecognition.provider === 'openai-compatible' || settings.speechRecognition.provider === 'local') && (
                   <div className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-900/50 rounded-xl">
-                    <label htmlFor="realtimeTranscription" className="text-sm text-gray-700 dark:text-gray-300">Realtime Transcription</label>
+                    <label htmlFor="realtimeTranscription" className="text-sm text-gray-700 dark:text-gray-300">{t('Realtime Transcription')}</label>
                     <Switch
                       id="realtimeTranscription"
                       checked={settings.speechRecognition.enableRealtimeTranscription !== false}
@@ -332,11 +335,11 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
 
               <div className="flex gap-2">
                 <button onClick={handleSetLater} className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded-xl transition-all duration-200 btn-pop">
-                  Set it later
+                  {t('Set it later')}
                 </button>
                 <button onClick={handleSpeechNext} className="flex-1 flex items-center justify-center gap-2 px-6 py-3 bg-indigo-500 text-white font-semibold rounded-xl cute-shadow hover:bg-indigo-400 transition-all duration-200 btn-pop">
                   <ImageIcon className="w-5 h-5" />
-                  Next: Image Recognition
+                  {t('Next: Image Recognition')}
                 </button>
               </div>
             </div>
@@ -348,9 +351,9 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-gray-800 dark:text-white flex items-center gap-2">
                   <ImageIcon className="w-4 h-4" />
-                  OCR Recognition
+                  {t('OCR Recognition')}
                 </h3>
-                <span className="text-xs text-gray-500 dark:text-gray-400">Step 3 of 3</span>
+                <span className="text-xs text-gray-500 dark:text-gray-400">{t('Step 3 of 3')}</span>
               </div>
 
               <div className="space-y-4">
@@ -360,25 +363,23 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
                 <div className="space-y-3 pt-5 border-t-2 border-gray-200 dark:border-gray-700">
                   <h3 className="text-sm font-bold text-gray-800 dark:text-white flex items-center gap-2">
                     <ImageIcon className="w-4 h-4" />
-                    VLM Direct Translation
+                    {t('VLM Direct Translation')}
                   </h3>
                   <VisionSource settings={settings} onChange={setSettings} />
 
                   {!settings.vlm.useGeneralAI && !settings.vlm.useCustom && (
                     <div className="space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 dark:border-indigo-800 dark:bg-indigo-900/20">
-                      <div className="text-sm font-semibold text-gray-800 dark:text-white">OCR settings used by VLM</div>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
-                        {['local-ppocr', 'jina'].includes(settings.imageOCR.provider)
-                          ? 'Choose General AI or Custom for direct image translation.'
-                          : 'Uses your OCR vision connection.'}
-                      </p>
+                      <div className="text-sm font-semibold text-gray-800 dark:text-white">{t('OCR settings used by VLM')}</div>
+                      {['local-ppocr', 'jina'].includes(settings.imageOCR.provider) && <p className="text-xs text-gray-500 dark:text-gray-400">
+                        {t('Choose General AI or Custom for direct image translation.')}
+                      </p>}
                     </div>
                   )}
 
                   {!settings.vlm.useGeneralAI && settings.vlm.useCustom && (
                     <>
                       <div className="space-y-2">
-                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">VLM API Endpoint</label>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('VLM API Endpoint')}</label>
                         <input
                           type="text"
                           value={settings.vlm.endpoint || ''}
@@ -393,7 +394,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
                         />
                       </div>
                       <div className="space-y-2">
-                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">VLM Model Name</label>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('VLM Model Name')}</label>
                         <input
                           type="text"
                           value={settings.vlm.modelName || ''}
@@ -408,7 +409,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
                         />
                       </div>
                       <div className="space-y-2">
-                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">VLM API Key</label>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('VLM API Key')}</label>
                         <input
                           type="password"
                           value={settings.vlm.apiKey || ''}
@@ -430,7 +431,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
                     <div className="flex items-center justify-between">
                       <div className="flex-1">
                         <label htmlFor="thinkingMode" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                          Enable Thinking Mode
+                          {t('Enable Thinking Mode')}
                         </label>
 
                       </div>
@@ -451,11 +452,11 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
 
               <div className="flex gap-2">
                 <button onClick={handleSetLater} className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded-xl transition-all duration-200 btn-pop">
-                  Set it later
+                  {t('Set it later')}
                 </button>
                 <button onClick={handleImageComplete} className="flex-1 flex items-center justify-center gap-2 px-6 py-3 bg-indigo-500 text-white font-semibold rounded-xl cute-shadow hover:bg-indigo-400 transition-all duration-200 btn-pop">
                   <CheckCircle className="w-5 h-5" />
-                  Complete Setup
+                  {t('Complete Setup')}
                 </button>
               </div>
             </div>
@@ -470,20 +471,14 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
                   <div className="grid grid-cols-2 gap-2">
                     <button onClick={() => setImportMode('import-file')} className="p-4 rounded-xl border-2 border-gray-200 dark:border-gray-700 hover:border-indigo-200 dark:hover:border-indigo-800 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-all duration-200 min-h-[100px] flex flex-col items-center justify-center btn-pop">
                       <Upload className="w-6 h-6 mb-2 text-indigo-500" />
-                      <div className="text-sm font-bold text-gray-800 dark:text-white">File</div>
+                      <div className="text-sm font-bold text-gray-800 dark:text-white">{t('File')}</div>
 
                     </button>
                     <button onClick={() => setImportMode('import-qr')} className="p-4 rounded-xl border-2 border-gray-200 dark:border-gray-700 hover:border-indigo-200 dark:hover:border-indigo-800 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-all duration-200 min-h-[100px] flex flex-col items-center justify-center btn-pop">
                       <Scan className="w-6 h-6 mb-2 text-indigo-500" />
-                      <div className="text-sm font-bold text-gray-800 dark:text-white">Scan QR</div>
+                      <div className="text-sm font-bold text-gray-800 dark:text-white">{t('Scan QR')}</div>
 
                     </button>
-                  </div>
-
-                  <div className="p-3 bg-indigo-50 dark:bg-indigo-900/30 rounded-xl border border-indigo-200 dark:border-indigo-800">
-                    <p className="text-xs text-indigo-800 dark:text-indigo-200">
-                      Use the password chosen during export.
-                    </p>
                   </div>
                 </div>
               ) : (
@@ -491,11 +486,11 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
                   {/* Password Input */}
                   <div className="space-y-1.5">
                     <label htmlFor="password" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                      Password
+                      {t('Password')}
                     </label>
                     <div className="relative">
-                      <input id="password" type={showPassword ? 'text' : 'password'} value={password} disabled={isScanning || isProcessing} onChange={(e) => { setPassword(e.target.value); setImportError(null); }} placeholder="Enter decryption password" className="w-full px-3 py-2 pr-10 text-sm rounded-xl border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:border-indigo-500 focus:outline-none transition-colors" />
-                      <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword(!showPassword)} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
+                      <input id="password" type={showPassword ? 'text' : 'password'} value={password} disabled={isScanning || isProcessing} onChange={(e) => { setPassword(e.target.value); setImportError(null); }} placeholder={t('Enter decryption password')} className="w-full px-3 py-2 pr-10 text-sm rounded-xl border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:border-indigo-500 focus:outline-none transition-colors" />
+                      <button type="button" aria-label={showPassword ? t('Hide password') : t('Show password')} onClick={() => setShowPassword(!showPassword)} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
@@ -507,7 +502,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
                       <input ref={fileInputRef} type="file" accept=".ttconfig" onChange={handleImportFile} className="hidden" />
                       <button onClick={() => fileInputRef.current?.click()} disabled={isProcessing || !password} className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-indigo-500 text-white font-semibold rounded-xl cute-shadow hover:bg-indigo-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 btn-pop">
                         <Upload className="w-4 h-4" />
-                        {isProcessing ? 'Importing...' : 'Select File'}
+                        {isProcessing ? t('Importing...') : t('Select File')}
                       </button>
                     </>
                   )}
@@ -518,14 +513,14 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({ isOpen, onComplete
                       {!isScanning ? (
                         <button onClick={startQRScanner} disabled={isProcessing || !password} className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-indigo-500 text-white font-semibold rounded-xl cute-shadow hover:bg-indigo-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 btn-pop">
                           <Scan className="w-4 h-4" />
-                          Start Scanning
+                          {t('Start Scanning')}
                         </button>
                       ) : (
                         <div className="space-y-3">
                           <ConfigScanner id="qr-reader-wizard" password={password} onImport={onComplete}
                             onStop={message => { setIsScanning(false); setImportError(message ?? null); }} />
                           <button onClick={stopQRScanner} className="w-full px-4 py-2 text-sm font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-xl transition-all duration-200 btn-pop">
-                            Stop Scanning
+                            {t('Stop Scanning')}
                           </button>
                         </div>
                       )}

@@ -1,3 +1,4 @@
+import { msg } from '../i18n';
 import type { SettingsSyncStorePorts, SettingsCloudRecord } from '../settingsSyncStore';
 import { newId } from './itinerary';
 import { cloudJournal, readCloudJournal, restoreTravel, type DeletedTravel, type TravelDocument } from './cloud';
@@ -27,23 +28,23 @@ export interface TravelSyncStatus {
   lastSyncedAt?: number;
 }
 
-const local = 'Trips and footprints stay on this device.';
-const changed = 'Your iCloud account changed. Travel sync is off. Turn it on to merge local trips with the current account.';
-const reset = 'The iCloud travel copy was removed or replaced. Sync is off. Turn it on again to share your local trips.';
-const blocked = 'Check local travel storage. No new data will be synced until the problem is fixed.';
-const unsupported = 'Cannot read the iCloud travel copy. Update the app or try again. The copy was left untouched.';
-const pending = 'iCloud is unavailable. Changes stay on this device for now. Try again when connected.';
-const preferenceError = 'Could not save the travel sync preference. Unlock your device and try again.';
-const signIn = 'Sign in to iCloud on this device and try again.';
+const local = msg('Trips and footprints stay on this device.');
+const changed = msg('Your iCloud account changed. Travel sync is off. Turn it on to merge local trips with the current account.');
+const reset = msg('The iCloud travel copy was removed or replaced. Sync is off. Turn it on again to share your local trips.');
+const blocked = msg('Check local travel storage. No new data will be synced until the problem is fixed.');
+const unsupported = msg('Cannot read the iCloud travel copy. Update the app or try again. The copy was left untouched.');
+const pending = msg('iCloud is unavailable. Changes stay on this device for now. Try again when connected.');
+const preferenceError = msg('Could not save the travel sync preference. Unlock your device and try again.');
+const signIn = msg('Sign in to iCloud on this device and try again.');
 // Native errors may include account identifiers or server details. Use only
 // known codes to distinguish problems a network retry won't solve.
 function cloudFailure(code: unknown) {
   switch (code) {
     case 'ERR_CLOUDKIT_ACCOUNT': return signIn;
-    case 'ERR_CLOUDKIT_ACCESS': return 'Check that tabitomo has access to iCloud on this device, then try again.';
-    case 'ERR_CLOUDKIT_QUOTA': return 'Not enough iCloud storage. Free up space in iCloud and sync again.';
-    case 'ERR_CLOUDKIT_STAGING': return 'Unlock your device and check its available storage before syncing again.';
-    case 'ERR_CLOUDKIT_SIZE': return 'The travel file exceeds the 32 MB sync limit. Your local trips are safe.';
+    case 'ERR_CLOUDKIT_ACCESS': return msg('Check that tabitomo has access to iCloud on this device, then try again.');
+    case 'ERR_CLOUDKIT_QUOTA': return msg('Not enough iCloud storage. Free up space in iCloud and sync again.');
+    case 'ERR_CLOUDKIT_STAGING': return msg('Unlock your device and check its available storage before syncing again.');
+    case 'ERR_CLOUDKIT_SIZE': return msg('The travel file exceeds the 32 MB sync limit. Your local trips are safe.');
     case 'ERR_CLOUDKIT_CORRUPT': return unsupported;
     default: return pending;
   }
@@ -93,9 +94,9 @@ export class TravelSync {
           || (value.account !== undefined && typeof value.account !== 'string')
           || (value.acknowledged !== undefined && !validJournalId(value.acknowledged))) throw new Error();
         this.preference = value;
-        if (token === 0 && token === this.generation && value.enabled) this.show('ready', 'Ready to sync trips and footprints.');
+        if (token === 0 && token === this.generation && value.enabled) this.show('ready', msg('Ready to sync trips and footprints.'));
       }).catch(() => {
-        if (token === this.generation) this.show('error', 'Could not read the device sync preference. Travel sync is paused.', false);
+        if (token === this.generation) this.show('error', msg('Could not read the device sync preference. Travel sync is paused.'), false);
       });
     }
     return this.opening;
@@ -124,8 +125,8 @@ export class TravelSync {
     this.check(token);
     if (result.status !== 'available' || !result.identity) {
       if (result.status === 'no-account') throw new Notice(signIn);
-      if (result.status === 'restricted') throw new Notice('This device restricts iCloud access.');
-      if (result.status === 'missing-module' || result.status === 'simulator') throw new Notice('Travel sync needs a signed iOS app on a device.');
+      if (result.status === 'restricted') throw new Notice(msg('This device restricts iCloud access.'));
+      if (result.status === 'missing-module' || result.status === 'simulator') throw new Notice(msg('Travel sync needs a signed iOS app on a device.'));
       throw new Notice(pending);
     }
     return result.identity;
@@ -156,11 +157,11 @@ export class TravelSync {
       }
     }
     if (error instanceof DisableFailed) {
-      this.show('disable-failed', 'Sync is paused. Unlock your device and retry turning it off before closing the app. Otherwise sync may resume on restart.', false);
+      this.show('disable-failed', msg('Sync is paused. Unlock your device and retry turning it off before closing the app. Otherwise sync may resume on restart.'), false);
       return false;
     }
     const detail = error instanceof Notice ? error.message : error instanceof TravelCapacityConflict
-      ? 'Another device added too many stops to the same day. Move a stop to another day and retry.'
+      ? msg('Another device added too many stops to the same day. Move a stop to another day and retry.')
       : cloudFailure(code);
     const enabled = this.status.enabled && this.preference.enabled;
     this.show(enabled && detail === pending ? 'local-only' : 'error', detail, enabled);
@@ -170,7 +171,7 @@ export class TravelSync {
   /** Fence late reads immediately. Persisting "off" does not wait on CloudKit. */
   async setEnabled(enabled: boolean): Promise<boolean> {
     const token = ++this.generation;
-    this.show(enabled ? 'syncing' : 'off', enabled ? 'Checking iCloud…' : local, enabled);
+    this.show(enabled ? 'syncing' : 'off', enabled ? msg('Checking iCloud…') : local, enabled);
     try {
       await this.initialize();
       this.check(token);
@@ -232,14 +233,14 @@ export class TravelSync {
     this.check(token);
     if (this.session.snapshot().storageError) throw new Notice(blocked);
     if (!this.editing && !this.session.snapshot().job) return false;
-    this.show('ready', 'Will sync after you finish editing.');
+    this.show('ready', msg('Will sync after you finish editing.'));
     return true;
   }
 
   private async run(token: number) {
     const account = this.preference.account;
     if (!account || this.waiting(token)) return false;
-    this.show('syncing', 'Syncing trips and footprints…');
+    this.show('syncing', msg('Syncing trips and footprints…'));
     await this.session.load();
     await this.session.flush();
     if (this.waiting(token)) return false;
@@ -251,7 +252,7 @@ export class TravelSync {
       await this.confirm(token, account);
       if (this.waiting(token)) return false;
       if (verified.tag === tag && verified.revision === this.session.snapshot().journal.sync) {
-        this.show('synced', tag ? 'Trips and footprints are up to date.' : 'No trips or footprints to sync yet.');
+        this.show('synced', tag ? msg('Trips and footprints are up to date.') : msg('No trips or footprints to sync yet.'));
         return true;
       }
     }
@@ -273,7 +274,7 @@ export class TravelSync {
       }
       if (!document && !copy.trips.length && !copy.footprints.length && !copy.sync.removed.length && !copy.sync.epoch) {
         this.verified = { token, revision: expected.sync, tag: null };
-        this.show('synced', 'No trips or footprints to sync yet.');
+        this.show('synced', msg('No trips or footprints to sync yet.'));
         return true;
       }
       const generation = epoch ?? newId();
@@ -292,31 +293,31 @@ export class TravelSync {
       const actual = this.session.snapshot().journal;
       if (actual !== expected && actual !== restored) continue;
       this.verified = { token, tag, revision: actual.sync };
-      this.show('synced', 'Trips and footprints are up to date.');
+      this.show('synced', msg('Trips and footprints are up to date.'));
       return true;
     }
-    throw new Notice('Trips changed during sync. Your local edits are safe. Try syncing again.');
+    throw new Notice(msg('Trips changed during sync. Your local edits are safe. Try syncing again.'));
   }
 
   async deleteCloud(): Promise<boolean> {
     const token = ++this.generation;
-    this.show('deleting', 'Removing the iCloud travel copy…', false);
+    this.show('deleting', msg('Removing the iCloud travel copy…'), false);
     try {
       await this.initialize();
       this.check(token);
       await this.remember({ ...this.preference, enabled: false }, token);
       const account = await this.account(token);
       if (this.preference.account && account !== this.preference.account)
-        return this.pause(token, 'Your iCloud account changed. Sign back in to remove that account’s travel copy.');
+        return await this.pause(token, msg('Your iCloud account changed. Sign back in to remove that account’s travel copy.'));
       return this.enqueue(token, async () => {
         await this.confirm(token, account);
         const { record, document } = await this.load(account, token);
         const marker: DeletedTravel = document && 'deleted' in document ? document
           : { version: 1, deleted: true, epoch: newId() };
         if (marker !== document && !await this.save(account, token, marker, record))
-          throw new Notice('The iCloud travel copy changed on another device. Check it before trying to delete again.');
+          throw new Notice(msg('The iCloud travel copy changed on another device. Check it before trying to delete again.'));
         await this.remember({ account, enabled: false, acknowledged: marker.epoch }, token);
-        this.show('off', 'iCloud travel copy deleted. Your local trips are still here. Sync is off.');
+        this.show('off', msg('iCloud travel copy deleted. Your local trips are still here. Sync is off.'));
         return true;
       });
     } catch (error) { return this.failure(token, error); }

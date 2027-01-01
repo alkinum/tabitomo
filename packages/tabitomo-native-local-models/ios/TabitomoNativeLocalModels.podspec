@@ -18,9 +18,9 @@ Pod::Spec.new do |s|
   s.dependency 'onnxruntime-c', '1.27.0'
 
   s.vendored_frameworks = 'vendor/sherpa-onnx.xcframework'
-  s.source_files = '*.{h,m,mm,swift}'
+  s.source_files = '*.{h,m,mm,cpp,swift}'
   s.public_header_files = 'TabitomoLocalModelsBridge.h'
-  s.frameworks = 'Accelerate', 'AVFoundation', 'CoreGraphics', 'UIKit'
+  s.frameworks = 'Accelerate', 'AVFoundation', 'CoreGraphics', 'ImageIO', 'UIKit'
   s.libraries = 'c++'
 
   s.pod_target_xcconfig = {

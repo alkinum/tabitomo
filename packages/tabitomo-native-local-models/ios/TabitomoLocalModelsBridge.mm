@@ -1,20 +1,18 @@
 #import "TabitomoLocalModelsBridge.h"
 
+#import <ImageIO/ImageIO.h>
 #import <UIKit/UIKit.h>
 
-#include "onnxruntime_cxx_api.h"
+#include "PpOcr.h"
+#include <os/proc.h>
 #include <sherpa-onnx/c-api/c-api.h>
 
 #include <algorithm>
-#include <array>
-#include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <limits>
 #include <memory>
 #include <mutex>
-#include <numeric>
-#include <queue>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -55,25 +53,83 @@ std::string RequiredFile(const std::string &root, const std::string &name) {
   return path;
 }
 
+struct AsrOptions {
+  std::string modelId;
+  std::string root;
+  std::string language;
+  std::string task;
+  bool useITN = true;
+
+  bool whisper() const { return modelId == "whisper-base"; }
+  bool sameModel(const AsrOptions &other) const { return modelId == other.modelId && root == other.root; }
+  bool operator==(const AsrOptions &) const = default;
+};
+
 struct AsrRecognizerHandle {
+  AsrOptions options;
   const SherpaOnnxOfflineRecognizer *recognizer = nullptr;
 
-  explicit AsrRecognizerHandle(const SherpaOnnxOfflineRecognizer *value) : recognizer(value) {}
   ~AsrRecognizerHandle() {
     if (recognizer != nullptr) SherpaOnnxDestroyOfflineRecognizer(recognizer);
   }
 };
 
 std::mutex gAsrMutex;
-std::string gAsrKey;
 std::unique_ptr<AsrRecognizerHandle> gAsrRecognizer;
 
-std::unique_ptr<AsrRecognizerHandle> CreateAsrRecognizer(
-    const std::string &modelId,
-    const std::string &root,
-    const std::string &language,
-    const std::string &task,
-    bool useITN) {
+// A Whisper token is a run of bytes, and one Chinese, Japanese or Korean
+// character often takes two tokens. sherpa-onnx 1.13.4 removes invalid UTF-8
+// from each token before joining them, which deletes those characters (fixed
+// upstream in 2.0). Give it a vocabulary with every byte stored as the
+// character of the same number, and put the bytes back together afterwards.
+NSString *WriteWideTokens(const std::string &path) {
+  std::ifstream input(path);
+  NSMutableString *output = [NSMutableString string];
+  std::string line;
+  while (std::getline(input, line)) {
+    const size_t space = line.rfind(' ');
+    if (space == std::string::npos) continue;
+    NSData *bytes = [[NSData alloc] initWithBase64EncodedString:@(line.substr(0, space).c_str()) options:0];
+    if (bytes == nil) {
+      // The official file has one empty entry, written as "=".
+      [output appendFormat:@"%s\n", line.c_str()];
+      continue;
+    }
+    NSString *wide = [[NSString alloc] initWithData:bytes encoding:NSISOLatin1StringEncoding];
+    [output appendFormat:@"%@%s\n",
+        [[wide dataUsingEncoding:NSUTF8StringEncoding] base64EncodedStringWithOptions:0], line.c_str() + space];
+  }
+  NSString *target = [NSTemporaryDirectory() stringByAppendingPathComponent:
+      [NSString stringWithFormat:@"tabitomo-tokens-%@.txt", NSUUID.UUID.UUIDString]];
+  if (output.length == 0 || ![output writeToFile:target atomically:YES encoding:NSUTF8StringEncoding error:nil]) {
+    throw std::runtime_error("Could not prepare the Whisper vocabulary.");
+  }
+  return target;
+}
+
+NSString *TextFromWideBytes(const char *wide) {
+  NSData *bytes = [@(wide) dataUsingEncoding:NSISOLatin1StringEncoding allowLossyConversion:YES];
+  NSString *text = nil;
+  // A recording that reaches the token limit can end inside a character.
+  [NSString stringEncodingForData:bytes
+                  encodingOptions:@{
+                    NSStringEncodingDetectionSuggestedEncodingsKey: @[@(NSUTF8StringEncoding)],
+                    NSStringEncodingDetectionUseOnlySuggestedEncodingsKey: @YES,
+                    NSStringEncodingDetectionAllowLossyKey: @YES,
+                    NSStringEncodingDetectionLossySubstitutionKey: @"",
+                  }
+                  convertedString:&text
+              usedLossyConversion:nil];
+  return text ?: @"";
+}
+
+/// `config` keeps pointers to `options`, so `options` has to outlive it.
+void SetWhisperOptions(SherpaOnnxOfflineRecognizerConfig &config, const AsrOptions &options) {
+  config.model_config.whisper.language = options.language == "auto" ? "" : options.language.c_str();
+  config.model_config.whisper.task = options.task == "translate" ? "translate" : "transcribe";
+}
+
+std::unique_ptr<AsrRecognizerHandle> CreateAsrRecognizer(const AsrOptions &options) {
   SherpaOnnxOfflineRecognizerConfig config{};
   config.feat_config.sample_rate = 16000;
   config.feat_config.feature_dim = 80;
@@ -87,411 +143,166 @@ std::unique_ptr<AsrRecognizerHandle> CreateAsrRecognizer(
   std::string encoder;
   std::string decoder;
   std::string model;
-  std::string normalizedLanguage = language == "auto" ? "" : language;
-  std::string normalizedTask = task == "translate" ? "translate" : "transcribe";
+  NSString *temporaryTokens = nil;
 
-  if (modelId == "whisper-base") {
-    encoder = RequiredFile(root, "base-encoder.int8.onnx");
-    decoder = RequiredFile(root, "base-decoder.int8.onnx");
-    tokens = RequiredFile(root, "base-tokens.txt");
+  if (options.whisper()) {
+    encoder = RequiredFile(options.root, "base-encoder.int8.onnx");
+    decoder = RequiredFile(options.root, "base-decoder.int8.onnx");
+    temporaryTokens = WriteWideTokens(RequiredFile(options.root, "base-tokens.txt"));
+    tokens = StdString(temporaryTokens);
     config.model_config.whisper.encoder = encoder.c_str();
     config.model_config.whisper.decoder = decoder.c_str();
-    config.model_config.whisper.language = normalizedLanguage.c_str();
-    config.model_config.whisper.task = normalizedTask.c_str();
-  } else if (modelId == "sensevoice-small") {
-    model = RequiredFile(root, "model.int8.onnx");
-    tokens = RequiredFile(root, "tokens.txt");
-    normalizedLanguage = language.empty() ? "auto" : language;
+    SetWhisperOptions(config, options);
+  } else if (options.modelId == "sensevoice-small") {
+    model = RequiredFile(options.root, "model.int8.onnx");
+    tokens = RequiredFile(options.root, "tokens.txt");
     config.model_config.sense_voice.model = model.c_str();
-    config.model_config.sense_voice.language = normalizedLanguage.c_str();
-    config.model_config.sense_voice.use_itn = useITN ? 1 : 0;
+    config.model_config.sense_voice.language = options.language.empty() ? "auto" : options.language.c_str();
+    config.model_config.sense_voice.use_itn = options.useITN ? 1 : 0;
   } else {
-    throw std::runtime_error("Unsupported offline speech model: " + modelId + ".");
+    throw std::runtime_error("Unsupported offline speech model: " + options.modelId + ".");
   }
 
   config.model_config.tokens = tokens.c_str();
   const SherpaOnnxOfflineRecognizer *recognizer = SherpaOnnxCreateOfflineRecognizer(&config);
+  if (temporaryTokens != nil) [NSFileManager.defaultManager removeItemAtPath:temporaryTokens error:nil];
   if (recognizer == nullptr) {
     throw std::runtime_error("sherpa-onnx could not load the verified model files.");
   }
-  return std::make_unique<AsrRecognizerHandle>(recognizer);
+  return std::unique_ptr<AsrRecognizerHandle>(new AsrRecognizerHandle{options, recognizer});
 }
 
-AsrRecognizerHandle *GetAsrRecognizer(
-    const std::string &modelId,
-    const std::string &root,
-    const std::string &language,
-    const std::string &task,
-    bool useITN) {
-  const std::string key = modelId + "|" + root + "|" + language + "|" + task + "|" + (useITN ? "1" : "0");
-  if (gAsrRecognizer == nullptr || gAsrKey != key) {
-    gAsrRecognizer = CreateAsrRecognizer(modelId, root, language, task, useITN);
-    gAsrKey = key;
+/// Call with gAsrMutex held.
+AsrRecognizerHandle &GetAsrRecognizer(const AsrOptions &options) {
+  if (gAsrRecognizer != nullptr && gAsrRecognizer->options == options) return *gAsrRecognizer;
+  if (gAsrRecognizer != nullptr && gAsrRecognizer->options.sameModel(options) && options.whisper()) {
+    // Whisper takes the language and task for each recording. Keep the model loaded.
+    SherpaOnnxOfflineRecognizerConfig config{};
+    SetWhisperOptions(config, options);
+    SherpaOnnxOfflineRecognizerSetConfig(gAsrRecognizer->recognizer, &config);
+    gAsrRecognizer->options = options;
+    return *gAsrRecognizer;
   }
-  return gAsrRecognizer.get();
+  // Release the old model first. Two of them can exceed the memory limit.
+  gAsrRecognizer.reset();
+  gAsrRecognizer = CreateAsrRecognizer(options);
+  return *gAsrRecognizer;
 }
 
-struct ImagePixels {
-  int width = 0;
-  int height = 0;
-  std::vector<uint8_t> rgba;
-};
+NSString *DecodeSamples(const AsrRecognizerHandle &handle, int32_t sampleRate, const float *samples, size_t count) {
+  const SherpaOnnxOfflineRecognizer *recognizer = handle.recognizer;
+  const SherpaOnnxOfflineStream *stream = SherpaOnnxCreateOfflineStream(recognizer);
+  if (stream == nullptr) throw std::runtime_error("sherpa-onnx could not create a recognition stream.");
+  SherpaOnnxAcceptWaveformOffline(stream, sampleRate, samples, static_cast<int32_t>(count));
+  SherpaOnnxDecodeOfflineStream(recognizer, stream);
+  const SherpaOnnxOfflineRecognizerResult *result = SherpaOnnxGetOfflineStreamResult(stream);
+  NSString *text = @"";
+  if (result != nullptr && result->text != nullptr) {
+    text = handle.options.whisper() ? TextFromWideBytes(result->text) : @(result->text) ?: @"";
+  }
+  if (result != nullptr) SherpaOnnxDestroyOfflineRecognizerResult(result);
+  SherpaOnnxDestroyOfflineStream(stream);
+  return text;
+}
 
-ImagePixels LoadImagePixels(NSString *path) {
-  UIImage *source = [UIImage imageWithContentsOfFile:path];
-  if (source == nil) throw std::runtime_error("Could not load the image for PP-OCR.");
+// Whisper reads one 30-second window and ignores the rest. Cut longer
+// recordings at the quietest moment near the end of each window.
+size_t NextWhisperCut(const float *samples, size_t start, size_t total, size_t sampleRate) {
+  const size_t window = sampleRate * 28;
+  if (total - start <= window) return total;
+  const size_t frame = sampleRate / 10;
+  size_t cut = start + window;
+  float quietest = std::numeric_limits<float>::max();
+  for (size_t at = start + sampleRate * 20; at + frame <= start + window; at += frame) {
+    float energy = 0;
+    for (size_t index = at; index < at + frame; ++index) energy += samples[index] * samples[index];
+    if (energy < quietest) {
+      quietest = energy;
+      cut = at + frame / 2;
+    }
+  }
+  return cut;
+}
 
-  UIGraphicsBeginImageContextWithOptions(source.size, YES, source.scale);
-  [source drawInRect:CGRectMake(0, 0, source.size.width, source.size.height)];
-  UIImage *normalized = UIGraphicsGetImageFromCurrentImageContext();
-  UIGraphicsEndImageContext();
-  CGImageRef image = normalized.CGImage;
+// Chinese, Japanese, Thai and similar scripts are written without spaces.
+bool UsesWordSpaces(unichar character) {
+  return character < 0x0E00 || (character >= 0xAC00 && character <= 0xD7AF);
+}
+
+void AppendTranscript(NSMutableString *transcript, NSString *part) {
+  NSString *text = [part stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  if (text.length == 0) return;
+  if (transcript.length > 0 && UsesWordSpaces([transcript characterAtIndex:transcript.length - 1])
+      && UsesWordSpaces([text characterAtIndex:0])) {
+    [transcript appendString:@" "];
+  }
+  [transcript appendString:text];
+}
+
+/// Decodes at the size PP-OCR uses, with the camera orientation applied. A full
+/// 48-megapixel photo would take 190 MB.
+tabitomo::OcrImage LoadOcrImage(NSString *path) {
+  CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], nullptr);
+  if (source == nullptr) throw std::runtime_error("Could not load the image for PP-OCR.");
+  NSDictionary *options = @{
+    (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+    (id)kCGImageSourceCreateThumbnailWithTransform: @YES,
+    (id)kCGImageSourceShouldCache: @NO,
+    (id)kCGImageSourceThumbnailMaxPixelSize: @(tabitomo::kOcrMaxImageSide),
+  };
+  CGImageRef image = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options);
+  CFRelease(source);
   if (image == nullptr) throw std::runtime_error("Could not decode the image pixels for PP-OCR.");
 
-  ImagePixels output;
+  tabitomo::OcrImage output;
   output.width = static_cast<int>(CGImageGetWidth(image));
   output.height = static_cast<int>(CGImageGetHeight(image));
-  output.rgba.resize(static_cast<size_t>(output.width) * output.height * 4);
-
+  output.rgba.assign(static_cast<size_t>(output.width) * output.height * 4, 255);
   CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
   CGContextRef context = CGBitmapContextCreate(
-      output.rgba.data(), output.width, output.height, 8, output.width * 4,
-      colorSpace, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+      output.rgba.data(), output.width, output.height, 8, output.width * 4, colorSpace,
+      static_cast<uint32_t>(kCGImageAlphaNoneSkipLast) | static_cast<uint32_t>(kCGBitmapByteOrder32Big));
   CGColorSpaceRelease(colorSpace);
+  // Row 0 of a bitmap context is already the top of the image.
+  if (context != nullptr) CGContextDrawImage(context, CGRectMake(0, 0, output.width, output.height), image);
+  CGImageRelease(image);
   if (context == nullptr) throw std::runtime_error("Could not allocate the PP-OCR image buffer.");
-  CGContextTranslateCTM(context, 0, output.height);
-  CGContextScaleCTM(context, 1, -1);
-  CGContextDrawImage(context, CGRectMake(0, 0, output.width, output.height), image);
   CGContextRelease(context);
   return output;
 }
 
-float SampleChannel(const ImagePixels &image, float x, float y, int channel) {
-  x = std::clamp(x, 0.0f, static_cast<float>(image.width - 1));
-  y = std::clamp(y, 0.0f, static_cast<float>(image.height - 1));
-  const int x0 = static_cast<int>(std::floor(x));
-  const int y0 = static_cast<int>(std::floor(y));
-  const int x1 = std::min(x0 + 1, image.width - 1);
-  const int y1 = std::min(y0 + 1, image.height - 1);
-  const float dx = x - x0;
-  const float dy = y - y0;
-  const auto value = [&](int px, int py) -> float {
-    return image.rgba[(static_cast<size_t>(py) * image.width + px) * 4 + channel];
-  };
-  const float top = value(x0, y0) * (1 - dx) + value(x1, y0) * dx;
-  const float bottom = value(x0, y1) * (1 - dx) + value(x1, y1) * dx;
-  return top * (1 - dy) + bottom * dy;
+/// Callers use the pixel size of the file, not the size it was decoded to.
+double FileScale(NSString *path, const tabitomo::OcrImage &image) {
+  CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], nullptr);
+  if (source == nullptr) return 1;
+  NSDictionary *properties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, nullptr));
+  CFRelease(source);
+  const double longest = std::max([properties[(id)kCGImagePropertyPixelWidth] doubleValue],
+                                  [properties[(id)kCGImagePropertyPixelHeight] doubleValue]);
+  return longest > 0 ? longest / std::max(image.width, image.height) : 1;
 }
-
-struct TextBox {
-  float x = 0;
-  float y = 0;
-  float width = 0;
-  float height = 0;
-  float score = 0;
-};
-
-struct OcrModelConfig {
-  float detectorThreshold;
-  float detectorBoxThreshold;
-  float detectorUnclipRatio;
-  int detectorMaxCandidates;
-  int recognizerHeight;
-  int recognizerBaseWidth;
-  int recognizerMaxWidth;
-};
-
-const OcrModelConfig &OcrConfigForModel(const std::string &modelId) {
-  static const OcrModelConfig ppocrV6Small{
-      0.2f,
-      0.45f,
-      1.4f,
-      3000,
-      48,
-      320,
-      3200,
-  };
-  if (modelId == "ppocr-v6-small") return ppocrV6Small;
-  throw std::runtime_error("Unsupported PP-OCR model: " + modelId);
-}
-
-Ort::Env &OrtEnvironment() {
-  static Ort::Env environment(ORT_LOGGING_LEVEL_WARNING, "tabitomo-local-models");
-  return environment;
-}
-
-struct OcrSessions {
-  OcrModelConfig config;
-  Ort::Session detector;
-  Ort::Session recognizer;
-  std::string detectorInput;
-  std::string detectorOutput;
-  std::string recognizerInput;
-  std::string recognizerOutput;
-  std::vector<std::string> characters;
-
-  explicit OcrSessions(const std::string &modelId, const std::string &root)
-      : config(OcrConfigForModel(modelId)),
-        detector(OrtEnvironment(), RequiredFile(root, "det.onnx").c_str(), SessionOptions()),
-        recognizer(OrtEnvironment(), RequiredFile(root, "rec.onnx").c_str(), SessionOptions()) {
-    Ort::AllocatorWithDefaultOptions allocator;
-    detectorInput = detector.GetInputNameAllocated(0, allocator).get();
-    detectorOutput = detector.GetOutputNameAllocated(0, allocator).get();
-    recognizerInput = recognizer.GetInputNameAllocated(0, allocator).get();
-    recognizerOutput = recognizer.GetOutputNameAllocated(0, allocator).get();
-
-    std::ifstream dictionary(RequiredFile(root, "dict.txt"));
-    if (!dictionary.is_open()) throw std::runtime_error("Could not open the PP-OCR character dictionary.");
-    std::string line;
-    while (std::getline(dictionary, line)) {
-      if (!line.empty() && line.back() == '\r') line.pop_back();
-      characters.push_back(line);
-    }
-    if (characters.empty()) throw std::runtime_error("The PP-OCR character dictionary is empty.");
-  }
-
-  static Ort::SessionOptions SessionOptions() {
-    Ort::SessionOptions options;
-    options.SetIntraOpNumThreads(2);
-    options.SetInterOpNumThreads(1);
-    options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-    return options;
-  }
-};
 
 std::mutex gOcrMutex;
 std::string gOcrKey;
-std::unique_ptr<OcrSessions> gOcrSessions;
+std::unique_ptr<tabitomo::PpOcr> gOcr;
 
-OcrSessions *GetOcrSessions(const std::string &modelId, const std::string &root) {
-  const std::string key = modelId + "\n" + root;
-  if (gOcrSessions == nullptr || gOcrKey != key) {
-    gOcrSessions = std::make_unique<OcrSessions>(modelId, root);
+/// Call with gOcrMutex held.
+const tabitomo::PpOcr &GetOcr(const std::string &root) {
+  tabitomo::OcrOptions options;
+  // The detector needs about 600 MB for a moment at 1280 pixels and 350 MB at 960.
+  // The simulator has no limit and reports 0.
+  const size_t available = os_proc_available_memory();
+  if (available > 0 && available < 1'000'000'000) options.detectorMaxSide = 960;
+  // Lines are shared out one at a time, so the slower cores help and never hold up the faster ones.
+  options.recognizerWorkers = static_cast<int>(std::clamp<NSInteger>(NSProcessInfo.processInfo.activeProcessorCount - 2, 1, 4));
+  const std::string key = root + "\n" + std::to_string(options.detectorMaxSide);
+  if (gOcr == nullptr || gOcrKey != key) {
+    gOcr.reset();
+    gOcr = std::make_unique<tabitomo::PpOcr>(
+        RequiredFile(root, "det.onnx"), RequiredFile(root, "rec.onnx"), RequiredFile(root, "dict.txt"), options);
     gOcrKey = key;
   }
-  return gOcrSessions.get();
-}
-
-std::vector<float> DetectorInput(const ImagePixels &image, int &targetWidth, int &targetHeight) {
-  const float scale = std::min(1.0f, 960.0f / std::max(image.width, image.height));
-  targetWidth = std::max(32, static_cast<int>(std::round(image.width * scale / 32.0f)) * 32);
-  targetHeight = std::max(32, static_cast<int>(std::round(image.height * scale / 32.0f)) * 32);
-  std::vector<float> input(static_cast<size_t>(3) * targetWidth * targetHeight);
-  constexpr float mean[] = {0.485f, 0.456f, 0.406f};
-  constexpr float stddev[] = {0.229f, 0.224f, 0.225f};
-
-  for (int y = 0; y < targetHeight; ++y) {
-    const float sourceY = (y + 0.5f) * image.height / targetHeight - 0.5f;
-    for (int x = 0; x < targetWidth; ++x) {
-      const float sourceX = (x + 0.5f) * image.width / targetWidth - 0.5f;
-      const size_t offset = static_cast<size_t>(y) * targetWidth + x;
-      const float blue = SampleChannel(image, sourceX, sourceY, 2) / 255.0f;
-      const float green = SampleChannel(image, sourceX, sourceY, 1) / 255.0f;
-      const float red = SampleChannel(image, sourceX, sourceY, 0) / 255.0f;
-      input[offset] = (blue - mean[0]) / stddev[0];
-      input[static_cast<size_t>(targetWidth) * targetHeight + offset] = (green - mean[1]) / stddev[1];
-      input[static_cast<size_t>(targetWidth) * targetHeight * 2 + offset] = (red - mean[2]) / stddev[2];
-    }
-  }
-  return input;
-}
-
-std::vector<TextBox> DetectorBoxes(
-    const float *scores,
-    int mapWidth,
-    int mapHeight,
-    int imageWidth,
-    int imageHeight,
-    const OcrModelConfig &config) {
-  const size_t count = static_cast<size_t>(mapWidth) * mapHeight;
-  std::vector<uint8_t> visited(count, 0);
-  std::vector<TextBox> boxes;
-  std::vector<int> pending;
-  pending.reserve(4096);
-  const int neighbors[8][2] = {{-1,-1},{0,-1},{1,-1},{-1,0},{1,0},{-1,1},{0,1},{1,1}};
-  int candidateCount = 0;
-
-  for (int y = 0; y < mapHeight; ++y) {
-    for (int x = 0; x < mapWidth; ++x) {
-      const int start = y * mapWidth + x;
-      if (visited[start] || scores[start] < config.detectorThreshold) continue;
-      if (++candidateCount > config.detectorMaxCandidates) break;
-      pending.clear();
-      pending.push_back(start);
-      visited[start] = 1;
-      int minX = x, maxX = x, minY = y, maxY = y, pixels = 0;
-      double scoreSum = 0;
-
-      for (size_t cursor = 0; cursor < pending.size(); ++cursor) {
-        const int index = pending[cursor];
-        const int currentX = index % mapWidth;
-        const int currentY = index / mapWidth;
-        minX = std::min(minX, currentX);
-        maxX = std::max(maxX, currentX);
-        minY = std::min(minY, currentY);
-        maxY = std::max(maxY, currentY);
-        scoreSum += scores[index];
-        ++pixels;
-        for (const auto &neighbor : neighbors) {
-          const int nextX = currentX + neighbor[0];
-          const int nextY = currentY + neighbor[1];
-          if (nextX < 0 || nextY < 0 || nextX >= mapWidth || nextY >= mapHeight) continue;
-          const int next = nextY * mapWidth + nextX;
-          if (!visited[next] && scores[next] >= config.detectorThreshold) {
-            visited[next] = 1;
-            pending.push_back(next);
-          }
-        }
-      }
-
-      const float average = pixels == 0 ? 0 : static_cast<float>(scoreSum / pixels);
-      if (pixels < 4 || average < config.detectorBoxThreshold) continue;
-      const float scaleX = static_cast<float>(imageWidth) / mapWidth;
-      const float scaleY = static_cast<float>(imageHeight) / mapHeight;
-      float left = minX * scaleX;
-      float top = minY * scaleY;
-      float right = (maxX + 1) * scaleX;
-      float bottom = (maxY + 1) * scaleY;
-      const float width = right - left;
-      const float height = bottom - top;
-      const float perimeter = 2.0f * (width + height);
-      const float unclip = perimeter > 0
-          ? width * height * config.detectorUnclipRatio / perimeter
-          : 0.0f;
-      left = std::max(0.0f, left - std::max(2.0f, unclip));
-      top = std::max(0.0f, top - std::max(2.0f, unclip));
-      right = std::min(static_cast<float>(imageWidth), right + std::max(2.0f, unclip));
-      bottom = std::min(static_cast<float>(imageHeight), bottom + std::max(2.0f, unclip));
-      if (right - left < 4 || bottom - top < 4) continue;
-      boxes.push_back({left, top, right - left, bottom - top, average});
-    }
-  }
-
-  std::sort(boxes.begin(), boxes.end(), [](const TextBox &left, const TextBox &right) {
-    const float tolerance = std::min(left.height, right.height) * 0.5f;
-    if (std::abs(left.y - right.y) <= tolerance) return left.x < right.x;
-    return left.y < right.y;
-  });
-  if (boxes.size() > 100) boxes.resize(100);
-  return boxes;
-}
-
-std::vector<float> RecognizerInput(
-    const ImagePixels &image,
-    const TextBox &box,
-    const OcrModelConfig &config,
-    int &targetWidth) {
-  const int targetHeight = config.recognizerHeight;
-  const float aspect = box.width / std::max(1.0f, box.height);
-  targetWidth = std::min(
-      config.recognizerMaxWidth,
-      std::max(config.recognizerBaseWidth, static_cast<int>(std::ceil(targetHeight * aspect))));
-  const int contentWidth = std::min(targetWidth, std::max(8, static_cast<int>(std::ceil(targetHeight * aspect))));
-  std::vector<float> input(static_cast<size_t>(3) * targetHeight * targetWidth, 0.0f);
-
-  for (int y = 0; y < targetHeight; ++y) {
-    const float sourceY = box.y + (y + 0.5f) * box.height / targetHeight - 0.5f;
-    for (int x = 0; x < contentWidth; ++x) {
-      const float sourceX = box.x + (x + 0.5f) * box.width / contentWidth - 0.5f;
-      const size_t offset = static_cast<size_t>(y) * targetWidth + x;
-      input[offset] = SampleChannel(image, sourceX, sourceY, 2) / 127.5f - 1.0f;
-      input[static_cast<size_t>(targetWidth) * targetHeight + offset] = SampleChannel(image, sourceX, sourceY, 1) / 127.5f - 1.0f;
-      input[static_cast<size_t>(targetWidth) * targetHeight * 2 + offset] = SampleChannel(image, sourceX, sourceY, 0) / 127.5f - 1.0f;
-    }
-  }
-  return input;
-}
-
-struct Recognition {
-  std::string text;
-  float confidence = 0;
-};
-
-Recognition DecodeCTC(const float *values, int steps, int classes, const std::vector<std::string> &characters) {
-  Recognition output;
-  int previous = -1;
-  double confidenceSum = 0;
-  int confidenceCount = 0;
-
-  for (int step = 0; step < steps; ++step) {
-    const float *row = values + static_cast<size_t>(step) * classes;
-    int best = 0;
-    float bestValue = row[0];
-    double rawSum = row[0];
-    bool probabilities = row[0] >= 0 && row[0] <= 1;
-    for (int index = 1; index < classes; ++index) {
-      rawSum += row[index];
-      probabilities = probabilities && row[index] >= 0 && row[index] <= 1;
-      if (row[index] > bestValue) {
-        best = index;
-        bestValue = row[index];
-      }
-    }
-    float probability = bestValue;
-    if (!probabilities || rawSum < 0.5 || rawSum > 1.5) {
-      double denominator = 0;
-      for (int index = 0; index < classes; ++index) denominator += std::exp(row[index] - bestValue);
-      probability = static_cast<float>(1.0 / denominator);
-    }
-
-    if (best != 0 && best != previous) {
-      if (best >= 1 && best <= static_cast<int>(characters.size())) {
-        output.text += characters[best - 1];
-      } else if (best == static_cast<int>(characters.size()) + 1) {
-        output.text += " ";
-      }
-      confidenceSum += probability;
-      ++confidenceCount;
-    }
-    previous = best;
-  }
-  output.confidence = confidenceCount == 0 ? 0 : static_cast<float>(confidenceSum / confidenceCount);
-  return output;
-}
-
-std::vector<std::pair<TextBox, Recognition>> RunOcr(const ImagePixels &image, OcrSessions &sessions) {
-  int detWidth = 0, detHeight = 0;
-  std::vector<float> detInput = DetectorInput(image, detWidth, detHeight);
-  std::array<int64_t, 4> detShape = {1, 3, detHeight, detWidth};
-  Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
-  Ort::Value detTensor = Ort::Value::CreateTensor<float>(
-      memory, detInput.data(), detInput.size(), detShape.data(), detShape.size());
-  const char *detInputNames[] = {sessions.detectorInput.c_str()};
-  const char *detOutputNames[] = {sessions.detectorOutput.c_str()};
-  auto detOutputs = sessions.detector.Run(
-      Ort::RunOptions{nullptr}, detInputNames, &detTensor, 1, detOutputNames, 1);
-  auto detOutputShape = detOutputs[0].GetTensorTypeAndShapeInfo().GetShape();
-  if (detOutputShape.size() < 3) throw std::runtime_error("PP-OCR detector returned an unsupported output shape.");
-  const int mapHeight = static_cast<int>(detOutputShape[detOutputShape.size() - 2]);
-  const int mapWidth = static_cast<int>(detOutputShape[detOutputShape.size() - 1]);
-  auto boxes = DetectorBoxes(
-      detOutputs[0].GetTensorData<float>(),
-      mapWidth,
-      mapHeight,
-      image.width,
-      image.height,
-      sessions.config);
-
-  std::vector<std::pair<TextBox, Recognition>> results;
-  for (const TextBox &box : boxes) {
-    int recWidth = sessions.config.recognizerBaseWidth;
-    std::vector<float> recInput = RecognizerInput(image, box, sessions.config, recWidth);
-    std::array<int64_t, 4> recShape = {1, 3, sessions.config.recognizerHeight, recWidth};
-    Ort::Value recTensor = Ort::Value::CreateTensor<float>(
-        memory, recInput.data(), recInput.size(), recShape.data(), recShape.size());
-    const char *recInputNames[] = {sessions.recognizerInput.c_str()};
-    const char *recOutputNames[] = {sessions.recognizerOutput.c_str()};
-    auto recOutputs = sessions.recognizer.Run(
-        Ort::RunOptions{nullptr}, recInputNames, &recTensor, 1, recOutputNames, 1);
-    auto recOutputShape = recOutputs[0].GetTensorTypeAndShapeInfo().GetShape();
-    if (recOutputShape.size() != 3) throw std::runtime_error("PP-OCR recognizer returned an unsupported output shape.");
-    const int steps = static_cast<int>(recOutputShape[1]);
-    const int classes = static_cast<int>(recOutputShape[2]);
-    Recognition recognition = DecodeCTC(
-        recOutputs[0].GetTensorData<float>(), steps, classes, sessions.characters);
-    if (!recognition.text.empty()) results.emplace_back(box, std::move(recognition));
-  }
-  return results;
+  return *gOcr;
 }
 
 }  // namespace
@@ -502,16 +313,19 @@ std::vector<std::pair<TextBox, Recognition>> RunOcr(const ImagePixels &image, Oc
   return YES;
 }
 
-+ (BOOL)validateModel:(NSString *)modelId rootPath:(NSString *)rootPath error:(NSError **)error {
++ (BOOL)validateModel:(NSString *)modelId
+             rootPath:(NSString *)rootPath
+             language:(NSString *)language
+                 task:(NSString *)task
+               useITN:(BOOL)useITN
+                error:(NSError **)error {
   try {
-    const std::string id = StdString(modelId);
-    const std::string root = StdString(rootPath);
-    if (id == "ppocr-v6-small") {
+    if ([modelId isEqualToString:@"ppocr-v6-small"]) {
       std::lock_guard<std::mutex> lock(gOcrMutex);
-      (void)GetOcrSessions(id, root);
+      (void)GetOcr(StdString(rootPath));
     } else {
       std::lock_guard<std::mutex> lock(gAsrMutex);
-      (void)GetAsrRecognizer(id, root, "auto", "transcribe", true);
+      (void)GetAsrRecognizer({StdString(modelId), StdString(rootPath), StdString(language), StdString(task), static_cast<bool>(useITN)});
     }
     return YES;
   } catch (const std::exception &exception) {
@@ -538,20 +352,18 @@ std::vector<std::pair<TextBox, Recognition>> RunOcr(const ImagePixels &image, Oc
     }
 
     std::lock_guard<std::mutex> lock(gAsrMutex);
-    AsrRecognizerHandle *handle = GetAsrRecognizer(
-        StdString(modelId), StdString(rootPath), StdString(language), StdString(task), useITN);
-    const SherpaOnnxOfflineStream *stream = SherpaOnnxCreateOfflineStream(handle->recognizer);
-    if (stream == nullptr) throw std::runtime_error("sherpa-onnx could not create a recognition stream.");
-    SherpaOnnxAcceptWaveformOffline(
-        stream, static_cast<int32_t>(sampleRate), static_cast<const float *>(pcmData.bytes),
-        static_cast<int32_t>(sampleCount));
-    SherpaOnnxDecodeOfflineStream(handle->recognizer, stream);
-    const SherpaOnnxOfflineRecognizerResult *result = SherpaOnnxGetOfflineStreamResult(stream);
-    std::string text;
-    if (result != nullptr && result->text != nullptr) text = result->text;
-    if (result != nullptr) SherpaOnnxDestroyOfflineRecognizerResult(result);
-    SherpaOnnxDestroyOfflineStream(stream);
-    return [NSString stringWithUTF8String:text.c_str()] ?: @"";
+    const AsrRecognizerHandle &handle = GetAsrRecognizer(
+        {StdString(modelId), StdString(rootPath), StdString(language), StdString(task), static_cast<bool>(useITN)});
+    const float *samples = static_cast<const float *>(pcmData.bytes);
+    NSMutableString *transcript = [NSMutableString string];
+    for (size_t start = 0; start < sampleCount;) {
+      const size_t end = handle.options.whisper()
+          ? NextWhisperCut(samples, start, sampleCount, static_cast<size_t>(sampleRate)) : sampleCount;
+      AppendTranscript(transcript, DecodeSamples(
+          handle, static_cast<int32_t>(sampleRate), samples + start, end - start));
+      start = end;
+    }
+    return transcript;
   } catch (const std::exception &exception) {
     SetError(error, 2, StringFromException(exception));
     return nil;
@@ -563,27 +375,26 @@ std::vector<std::pair<TextBox, Recognition>> RunOcr(const ImagePixels &image, Oc
                                                          rootPath:(NSString *)rootPath
                                                             error:(NSError **)error {
   try {
-    ImagePixels image = LoadImagePixels(imagePath);
+    if (![modelId isEqualToString:@"ppocr-v6-small"]) throw std::runtime_error("Unsupported PP-OCR model.");
+    const tabitomo::OcrImage image = LoadOcrImage(imagePath);
+    const double scale = FileScale(imagePath, image);
     std::lock_guard<std::mutex> lock(gOcrMutex);
-    OcrSessions *sessions = GetOcrSessions(StdString(modelId), StdString(rootPath));
-    auto results = RunOcr(image, *sessions);
-    NSMutableArray<NSDictionary<NSString *, id> *> *items = [NSMutableArray arrayWithCapacity:results.size()];
-    for (const auto &entry : results) {
-      const TextBox &box = entry.first;
-      const Recognition &recognition = entry.second;
-      NSString *text = [NSString stringWithUTF8String:recognition.text.c_str()];
+    const std::vector<tabitomo::OcrLine> lines = GetOcr(StdString(rootPath)).recognize(image);
+    NSMutableArray<NSDictionary<NSString *, id> *> *items = [NSMutableArray arrayWithCapacity:lines.size()];
+    for (const tabitomo::OcrLine &line : lines) {
+      NSString *text = [NSString stringWithUTF8String:line.text.c_str()];
       if (text.length == 0) continue;
-      const double left = box.x;
-      const double top = box.y;
-      const double right = box.x + box.width;
-      const double bottom = box.y + box.height;
-      NSArray *location = @[@(left), @(top), @(right), @(top), @(right), @(bottom), @(left), @(bottom)];
-      NSArray *rotateRect = @[@(left + box.width / 2), @(top + box.height / 2), @(box.width), @(box.height), @0];
+      NSMutableArray<NSNumber *> *location = [NSMutableArray arrayWithCapacity:8];
+      for (const tabitomo::OcrPoint &corner : line.box.corners()) {
+        [location addObject:@(corner.x * scale)];
+        [location addObject:@(corner.y * scale)];
+      }
       [items addObject:@{
         @"text": text,
-        @"confidence": @(recognition.confidence),
+        @"confidence": @(line.confidence),
         @"location": location,
-        @"rotate_rect": rotateRect,
+        @"rotate_rect": @[@(line.box.cx * scale), @(line.box.cy * scale), @(line.box.width * scale),
+                          @(line.box.height * scale), @(line.box.angle)],
       }];
     }
     return items;
@@ -594,21 +405,23 @@ std::vector<std::pair<TextBox, Recognition>> RunOcr(const ImagePixels &image, Oc
 }
 
 + (void)unloadModel:(NSString *)modelId rootPath:(NSString *)rootPath {
-  const std::string id = StdString(modelId);
   const std::string root = StdString(rootPath);
-  if (id == "ppocr-v6-small") {
+  if ([modelId isEqualToString:@"ppocr-v6-small"]) {
     std::lock_guard<std::mutex> lock(gOcrMutex);
-    if (gOcrKey == id + "\n" + root) {
-      gOcrSessions.reset();
-      gOcrKey.clear();
-    }
+    if (gOcrKey.starts_with(root + "\n")) gOcr.reset();
   } else {
     std::lock_guard<std::mutex> lock(gAsrMutex);
-    if (gAsrKey.find(root) != std::string::npos) {
-      gAsrRecognizer.reset();
-      gAsrKey.clear();
-    }
+    if (gAsrRecognizer != nullptr && gAsrRecognizer->options.root == root) gAsrRecognizer.reset();
   }
+}
+
++ (void)unloadAllModels {
+  {
+    std::lock_guard<std::mutex> lock(gOcrMutex);
+    gOcr.reset();
+  }
+  std::lock_guard<std::mutex> lock(gAsrMutex);
+  gAsrRecognizer.reset();
 }
 
 @end

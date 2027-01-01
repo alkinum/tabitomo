@@ -1,3 +1,4 @@
+import { t } from '@tabitomo/core';
 import { Input } from './ui';
 
 export interface DateFieldProps {
@@ -9,5 +10,5 @@ export interface DateFieldProps {
 }
 export function DateField({ title, value, change, mode }: DateFieldProps) {
   return <Input title={title} value={value} change={change} autoCorrect={false}
-    placeholder={mode === 'date' ? 'YYYY-MM-DD' : 'HH:MM'} maxLength={mode === 'date' ? 10 : 5} />;
+    placeholder={mode === 'date' ? t('YYYY-MM-DD') : t('HH:MM')} maxLength={mode === 'date' ? 10 : 5} />;
 }

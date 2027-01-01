@@ -1,0 +1,10 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "看板やメニュー、ラベルを撮影して翻訳したり、暗号化された設定のQRコードを読み取ったりするために使用します。",
+    "NSMicrophoneUsageDescription": "翻訳する音声を録音するために使用します。",
+    "NSPhotoLibraryUsageDescription": "旅行の写真を読み込んで画像を翻訳するために使用します。",
+    "NSSpeechRecognitionUsageDescription": "翻訳する音声を認識するために使用します。標準の音声認識では音声がAppleに送信されることがあります。オンデバイスモードでは音声はこのデバイスの外に出ません。",
+    "NSLocalNetworkUsageDescription": "ローカルネットワーク上のコンピュータで動作しているAIモデルに接続するために使用します。",
+    "NSLocationWhenInUseUsageDescription": "場所の検索、経路の確認、現在地の足あとへの追加に使用します。近くのお知らせで位置情報を使うのは「プラン」を表示している間だけです。"
+  }
+}

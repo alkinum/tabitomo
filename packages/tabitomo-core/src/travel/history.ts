@@ -1,3 +1,4 @@
+import { formatDate, msg, plural, t } from '../i18n';
 import {
   addDays, clockLabel, coordinateLabel, dayLabel, mapPoint, newId, parseCoordinate, schedule,
   textField, today, validCoordinate, validDate, validTime, type MapServices, type Place, type Stop, type Trip,
@@ -31,22 +32,21 @@ export interface HistoryView {
 export const historyView = (tab: HistoryTab = 'trips'): HistoryView =>
   ({ tab, year: '', month: '', query: '', map: false });
 
-export const HISTORY_MONTHS: Record<string, string> = {
-  '01': 'January', '02': 'February', '03': 'March', '04': 'April', '05': 'May', '06': 'June',
-  '07': 'July', '08': 'August', '09': 'September', '10': 'October', '11': 'November', '12': 'December',
-};
-export const monthNames = Object.keys(HISTORY_MONTHS).sort();
+export const monthKeys = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'));
+/** Month names in the interface language. Keys keep calendar order with a leading zero. */
+export const historyMonths = (): Record<string, string> =>
+  Object.fromEntries(monthKeys.map(month => [month, formatDate('2001-' + month + '-01', { month: 'long' })]));
 
 export function buildFootprint(input: FootprintDraft, id = newId()): Footprint {
-  if (!validDate(input.date) || !/^(19|20|21)/.test(input.date)) throw new Error('Choose a valid visit date.');
-  if (input.time !== undefined && input.time !== '' && !validTime(input.time)) throw new Error('Enter a 24-hour time (HH:MM).');
+  if (!validDate(input.date) || !/^(19|20|21)/.test(input.date)) throw new Error(t('Choose a valid visit date.'));
+  if (input.time !== undefined && input.time !== '' && !validTime(input.time)) throw new Error(t('Enter a 24-hour time (HH:MM).'));
   const { coordinate, source } = input;
-  if (coordinate !== undefined && !validCoordinate(coordinate)) throw new Error('Check the pin coordinates.');
-  if (source !== undefined && source !== 'apple' && source !== 'geoapify') throw new Error('Invalid map source.');
+  if (coordinate !== undefined && !validCoordinate(coordinate)) throw new Error(t('Check the pin coordinates.'));
+  if (source !== undefined && source !== 'apple' && source !== 'geoapify') throw new Error(t('Invalid map source.'));
   return {
-    id, name: textField(input.name, 120, 'place name', true), area: textField(input.area, 100, 'city or area'),
-    address: textField(input.address, 250, 'address'), source, date: input.date, time: input.time || undefined,
-    note: textField(input.note, 1000, 'visit note'),
+    id, name: textField(input.name, 120, msg('place name'), true), area: textField(input.area, 100, msg('city or area')),
+    address: textField(input.address, 250, msg('address')), source, date: input.date, time: input.time || undefined,
+    note: textField(input.note, 1000, msg('visit note')),
     coordinate: coordinate && { latitude: coordinate.latitude, longitude: coordinate.longitude },
   };
 }
@@ -64,7 +64,7 @@ export function findStop(journal: Journal, tripId: string, id: string) {
   const trip = journal.trips.find(item => item.id === tripId);
   const day = trip?.days.findIndex(d => d.stops.some(s => s.id === id)) ?? -1;
   const stop = trip?.days[day]?.stops.find(s => s.id === id);
-  if (!trip || !stop || stop.skipped) throw new Error('This stop is no longer available.');
+  if (!trip || !stop || stop.skipped) throw new Error(t('This stop is no longer available.'));
   return { trip, day, stop };
 }
 
@@ -85,7 +85,7 @@ export function visitWhen(record: Footprint) {
 }
 
 export function historyPeriod(key: string) {
-  return HISTORY_MONTHS[key.slice(5, 7)] + ' ' + key.slice(0, 4);
+  return formatDate(key.slice(0, 7) + '-01', { month: 'long', year: 'numeric' });
 }
 
 const includes = (value: string, filter: HistoryView) => (!filter.year || value.slice(0, 4) === filter.year)
@@ -123,7 +123,7 @@ export function travelHistory(journal: Journal, view: HistoryView, current = tod
     const date = relevant.filter(d => includes(d, view)).sort(descending)[0];
     if (!date || !textMatch(query, [trip.destination, trip.memory, ...places])) return [];
     const day = days.findIndex(d => includes(d, view));
-    const status = trip.completed ? 'Completed' : past ? count ? 'Past trip' : 'Past plan' : 'In progress';
+    const status = trip.completed ? t('Completed') : past ? count ? t('Past trip') : t('Past plan') : t('In progress');
     return [{ trip, date, day: day < 0 ? visited.get(date) ?? 0 : day, count, status }];
   }).sort((a, b) => descending(a.date, b.date) || descending(a.trip.firstDate, b.trip.firstDate));
   visits.forEach(v => years.add(v.date.slice(0, 4)));
@@ -150,7 +150,7 @@ export function historyList(journal: Journal, view: HistoryView, renderer: MapSe
   const limit = view.limit ?? 40;
   const rows: HistoryItem[] = isTrips ? trips.slice(0, limit).map(({ trip, date, status, count, day }) => ({
     id: trip.id, tripId: trip.id, day, title: trip.destination, period: historyPeriod(date), note: trip.memory,
-    detail: [tripDates(trip), status, count ? count + ' visited' : ''].filter(Boolean).join(' · '),
+    detail: [tripDates(trip), status, count ? plural(count, '{n} visited', '{n} visited') : ''].filter(Boolean).join(' · '),
   })) : footprints.slice(0, limit).map(record => ({
     id: record.id, record, title: record.name, period: historyPeriod(record.date), note: record.note,
     detail: [visitWhen(record), record.area].filter(Boolean).join(' · '),
@@ -162,14 +162,14 @@ export function historyList(journal: Journal, view: HistoryView, renderer: MapSe
   }
   const pins = renderer && !isTrips ? footprints.slice(0, limit).filter(entry => mapPoint(entry, renderer)) : [];
   const filtered = !!(view.year || view.month || view.query.trim());
-  const empty = filtered ? 'No matches. Try another date or search.' : isTrips
-    ? 'Past plans and trips with visits appear here. You can also record an earlier trip.'
-    : 'Mark a stop visited or add a place you remember.';
+  const empty = filtered ? t('No matches. Try another date or search.') : isTrips
+    ? t('Past plans and trips with visits appear here. You can also record an earlier trip.')
+    : t('Mark a stop visited or add a place you remember.');
   const yearOptions = [...years];
   if (view.year && !yearOptions.includes(view.year)) yearOptions.push(view.year);
   return { groups, total, limit, more: total > limit, empty, filtered, isTrips, pins, years: yearOptions,
-    count: total + (isTrips ? total === 1 ? ' trip' : ' trips' : total === 1 ? ' footprint' : ' footprints'),
-    action: isTrips ? 'Record trip' : 'Add footprint' };
+    count: isTrips ? plural(total, '{n} trip', '{n} trips') : plural(total, '{n} footprint', '{n} footprints'),
+    action: isTrips ? t('Record trip') : t('Add footprint') };
 }
 
 export type HistoryEditor = { kind: 'history'; view?: HistoryView }

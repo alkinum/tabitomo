@@ -5,6 +5,8 @@ final class Navigation: XCTestCase {
 
   @MainActor func testNativeNavigation() {
     continueAfterFailure = false
+    // The labels below are English. A new simulator takes the language of the Mac.
+    app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
     app.launch()
     func find(_ label: String) -> XCUIElement {
       let e = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
@@ -19,7 +21,7 @@ final class Navigation: XCTestCase {
     _ = find("Navigate to Nishiki Market")
     tap("Make next stop")
     _ = find("Edit Nishiki Market")
-    tap("Stop location")
+    tap("Stop using location")
     tap("Mark visited, Nishiki Market")
     _ = find("Navigate to Kiyomizu-dera")
     tap("Adjust times")

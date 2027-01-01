@@ -1,9 +1,9 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import { Keyboard, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { ChevronRight, Crosshair, Map as MapIcon, MapPin, Plus } from 'lucide-react-native';
-import {
-  HISTORY_MONTHS, coordinateLabel, findStop, footprintDraft, footprintEditor, footprintFields, historyList,
-  historyView, monthNames, today, tripDates, visitFields, watchLocalDay,
+import { plural, getLocale, t,
+  coordinateLabel, findStop, footprintDraft, footprintEditor, footprintFields, historyList,
+  historyMonths, historyView, monthKeys, today, tripDates, visitFields, watchLocalDay,
   type HistoryEditor, type HistoryView, type VisitRecord,
 } from '@tabitomo/core';
 import { SystemSegments } from './controls';
@@ -16,38 +16,39 @@ export function History({ initial }: { initial?: HistoryView }) {
   const { state, travel, edit, close, s, theme } = useTravel();
   const [view, set] = useState(() => initial ?? historyView());
   const current = useSyncExternalStore(watchLocalDay, today);
+  const locale = getLocale();
   const { groups, count, limit, more, empty, isTrips, action, pins, years, filtered } =
-    useMemo(() => historyList(state.journal, view, travel.maps.renderer, current), [state.journal, view, travel, current]);
+    useMemo(() => ({ locale, ...historyList(state.journal, view, travel.maps.renderer, current) }), [state.journal, view, travel, current, locale]);
   const patch = (change: Partial<HistoryView>) => set({ ...view, limit: undefined, ...change });
   const open = (entry?: VisitRecord) => edit(footprintEditor(view, entry));
   const { width, fontScale } = useWindowDimensions();
   const narrow = width / fontScale < 355;
   const stackTabs = width / fontScale < 250;
   return <>
-    {SystemSegments && fontScale <= 1.4 ? <SystemSegments labels={['Trips', 'Footprints']} selection={isTrips ? 0 : 1}
+    {SystemSegments && fontScale <= 1.4 ? <SystemSegments labels={[t('Trips'), t('Footprints')]} selection={isTrips ? 0 : 1}
       disabled={[]} style={{ height: 44 }} onSelect={({ nativeEvent }) => patch({ tab: nativeEvent.index ? 'footprints' : 'trips' })} />
       : <View style={stackTabs ? s.compact : s.row}>
-        <Button grow={!stackTabs} selected={isTrips} title="Trips" onPress={() => patch({ tab: 'trips' })} />
-        <Button grow={!stackTabs} selected={!isTrips} title="Footprints" onPress={() => patch({ tab: 'footprints' })} />
+        <Button grow={!stackTabs} selected={isTrips} title={t('Trips')} onPress={() => patch({ tab: 'trips' })} />
+        <Button grow={!stackTabs} selected={!isTrips} title={t('Footprints')} onPress={() => patch({ tab: 'footprints' })} />
       </View>}
     {(years.length > 0 || filtered) && <>
-      <Input hiddenTitle title="Search history" maxLength={120} autoCorrect={false} clearButtonMode="while-editing"
-        placeholder={isTrips ? 'Search trips and places' : 'Search places and notes'}
+      <Input hiddenTitle title={t('Search history')} maxLength={120} autoCorrect={false} clearButtonMode="while-editing"
+        placeholder={isTrips ? t('Search trips and places') : t('Search places and notes')}
         value={view.query} change={query => patch({ query })} />
       <View style={narrow ? s.compact : s.row}>
-        <Pick title="Year" value={view.year} options={{ '': 'All years', ...Object.fromEntries(years.map(y => [y, y])) }}
+        <Pick title={t('Year')} value={view.year} options={{ '': t('All years'), ...Object.fromEntries(years.map(y => [y, y])) }}
           order={['', ...years]} change={year => patch({ year })} />
-        <Pick title="Month" value={view.month} options={{ '': 'All months', ...HISTORY_MONTHS }} order={['', ...monthNames]}
+        <Pick title={t('Month')} value={view.month} options={{ '': t('All months'), ...historyMonths() }} order={['', ...monthKeys]}
           change={month => patch({ month })} />
       </View>
     </>}
     <View style={[s.line, { flexWrap: 'wrap', rowGap: 0 }]}>
       <Text accessibilityLiveRegion="polite" style={s.note}>{count}</Text>
-      {filtered && <Button quiet title="Reset" onPress={() => set(historyView(view.tab))} />}
+      {filtered && <Button quiet title={t('Reset')} onPress={() => set(historyView(view.tab))} />}
       <Button quiet title={action} icon={Plus} onPress={() => isTrips ? edit({ kind: 'trip', editing: false, from: view }) : open()} />
     </View>
     {!!pins.length && <>
-      <Button icon={MapIcon} title={(view.map ? 'Hide map' : 'Show map') + ' · ' + pins.length + (pins.length === 1 ? ' pin' : ' pins')}
+      <Button icon={MapIcon} title={(view.map ? t('Hide map') : t('Show map')) + ' · ' + plural(pins.length, '{n} pin', '{n} pins')}
         onPress={() => { Keyboard.dismiss(); set({ ...view, map: !view.map }); }} />
       {view.map && <View style={s.card}><TripMap places={pins} onStop={index => open(pins[index])} /></View>}
     </>}
@@ -68,7 +69,7 @@ export function History({ initial }: { initial?: HistoryView }) {
           <ChevronRight color={theme.travelMuted} size={17} />
         </Pressable>)}</View>
     </View>)}
-    {more && <Button quiet title="Show more" onPress={() => set({ ...view, limit: limit + 40 })} />}
+    {more && <Button quiet title={t('Show more')} onPress={() => set({ ...view, limit: limit + 40 })} />}
   </>;
 }
 
@@ -78,11 +79,11 @@ function When({ fields, patch, optional }: {
   const { s } = useTravel();
   return <>
     <View style={s.inputRow}>
-      <DateField mode="date" title="Visit date" value={fields.date} change={date => patch({ date })} />
-      <DateField mode="time" title="Visit time" value={fields.time} optional={optional} change={time => patch({ time })} />
+      <DateField mode="date" title={t('Visit date')} value={fields.date} change={date => patch({ date })} />
+      <DateField mode="time" title={t('Visit time')} value={fields.time} optional={optional} change={time => patch({ time })} />
     </View>
-    <Input title="Visit note" value={fields.note} multiline maxLength={1000}
-      placeholder="What do you remember?" change={note => patch({ note })} />
+    <Input title={t('Visit note')} value={fields.note} multiline maxLength={1000}
+      placeholder={t('What do you remember?')} change={note => patch({ note })} />
   </>;
 }
 
@@ -103,8 +104,8 @@ export function VisitForm({ editor }: { editor: Extract<HistoryEditor, { kind: '
       {!!stop.address && <Text style={s.note}>{stop.address}</Text>}
     </View>
     <When fields={form} patch={values => set({ ...form, ...values })} />
-    {editor.from && <Button quiet title="Open trip day" onPress={() => { travel.selectTrip(trip.id, day); close(); }} />}
-    {stop.visitedAt && <Remove title="Delete visit" description="Remove the visit time and note? The stop will stay in the itinerary."
+    {editor.from && <Button quiet title={t('Open trip day')} onPress={() => { travel.selectTrip(trip.id, day); close(); }} />}
+    {stop.visitedAt && <Remove title={t('Delete visit')} description={t('Remove the visit time and note? The stop will stay in the itinerary.')}
       action={() => save()} />}
     <SheetSubmit save={() => save(form)} />
   </>;
@@ -132,15 +133,15 @@ export function FootprintForm({ editor }: { editor: Extract<HistoryEditor, { kin
     const pin = await travel.footprintLocation();
     if (pin) patch({ pin, source: undefined, address: '' });
   };
-  if (state.pinCenter || state.pinOverview) return <PinPicker center={state.pinCenter} back="Back to footprint" confirm={pin => {
+  if (state.pinCenter || state.pinOverview) return <PinPicker center={state.pinCenter} back={t('Back to footprint')} confirm={pin => {
     patch({ pin, source: undefined, address: '' }); travel.clearPlaces();
   }} />;
   return <>
-    <Input title="Place name" autoCorrect={false} value={form.name} maxLength={120}
-      placeholder="A shop, a trail or a landmark" change={name => patch({ name })} />
+    <Input title={t('Place name')} autoCorrect={false} value={form.name} maxLength={120}
+      placeholder={t('A shop, a trail or a landmark')} change={name => patch({ name })} />
     <View style={s.inputRow}>
-      <View style={s.grow}><Input title="City or area" value={form.area} maxLength={100} change={area => patch({ area })} /></View>
-      {!!travel.maps.search && <Button title="Find pin" disabled={!form.name.trim() || !!state.job} onPress={() => {
+      <View style={s.grow}><Input title={t('City or area')} value={form.area} maxLength={100} change={area => patch({ area })} /></View>
+      {!!travel.maps.search && <Button title={t('Find pin')} disabled={!form.name.trim() || !!state.job} onPress={() => {
         Keyboard.dismiss(); void travel.findPlaces(form.name, true, form.area);
       }} />}
     </View>
@@ -153,15 +154,15 @@ export function FootprintForm({ editor }: { editor: Extract<HistoryEditor, { kin
     </Pressable>)}
     {!!form.address && <Text style={s.note}>{form.address}</Text>}
     <When fields={form} patch={patch} optional />
-    <Input title="Map pin" value={form.pin} placeholder="Latitude, longitude (optional)" autoCorrect={false}
+    <Input title={t('Map pin')} value={form.pin} placeholder={t('Latitude, longitude (optional)')} autoCorrect={false}
       change={pin => patch({ pin, source: undefined, address: '' })} />
     <View style={[s.wrap, { columnGap: 18, rowGap: 0 }]}>
-      {travel.maps.canLocate && <Button quiet title="Use my location" icon={Crosshair} disabled={!!state.job} onPress={() => void locate()} />}
-      {!!travel.maps.renderer && <Button quiet icon={MapIcon} title="Pick on map" disabled={!!state.job} onPress={() => {
+      {travel.maps.canLocate && <Button quiet title={t('Use my location')} icon={Crosshair} disabled={!!state.job} onPress={() => void locate()} />}
+      {!!travel.maps.renderer && <Button quiet icon={MapIcon} title={t('Pick on map')} disabled={!!state.job} onPress={() => {
         Keyboard.dismiss(); void travel.pickOnMap(form.pin, undefined, form.area);
       }} />}
     </View>
-    {editor.id && <Remove title="Delete footprint" description={'Remove ' + form.name + ' from your footprints?'} action={() => save(true)} />}
+    {editor.id && <Remove title={t('Delete footprint')} description={t('Remove {place} from your footprints?', { place: form.name })} action={() => save(true)} />}
     <SheetSubmit save={() => save()} />
   </>;
 }

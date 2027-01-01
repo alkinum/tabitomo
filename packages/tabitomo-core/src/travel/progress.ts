@@ -1,3 +1,4 @@
+import { msg, plural, t } from '../i18n';
 import {
   addDays, clockLabel, dayLabel, directionsFromHere, distanceLabel, durationLabel, greatCircle,
   mapPoint, minuteOfDay, MODES, routedDay, schedule, START_OF_DAY, today, validCoordinate, validTime, type Coordinate, type Day, type MapServices,
@@ -31,14 +32,14 @@ export function watchLocalDay(change: () => void) {
 
 export function visitMarker(place: Place, index: number) {
   const visited = 'visitedAt' in place && !!place.visitedAt;
-  return { visited, glyph: visited ? '✓' : String(index + 1), label: place.name + (visited ? ' · Visited' : '') };
+  return { visited, glyph: visited ? '✓' : String(index + 1), label: place.name + (visited ? ' · ' + t('Visited') : '') };
 }
 
 export function visitLabel(stop: Stop, date: string, actualDeparture?: number) {
   if (!stop.visitedAt) return;
   const [day, time] = stop.visitedAt.split('T');
-  return 'Visited ' + (day === date ? '' : dayLabel(day, true) + ' · ') + time
-    + (actualDeparture !== undefined ? ' · Depart ' + clockLabel(actualDeparture) : '');
+  return t('Visited {when}', { when: (day === date ? '' : dayLabel(day, true) + ' · ') + time })
+    + (actualDeparture !== undefined ? ' · ' + t('Depart {time}', { time: clockLabel(actualDeparture) }) : '');
 }
 
 /** A completed prefix gives us a known departure point. An out-of-order
@@ -66,8 +67,8 @@ export function departureFields(day: Day, date: string) {
 }
 
 export function withDeparture(day: Day, id: string, time: string, dayOffset: number): Day {
-  if (departureStop(day)?.id !== id) throw new Error('The next stop changed. Reopen the day to adjust times.');
-  if (dayOffset !== 0 && dayOffset !== 1) throw new Error('Check the departure date.');
+  if (departureStop(day)?.id !== id) throw new Error(t('The next stop changed. Reopen the day to adjust times.'));
+  if (dayOffset !== 0 && dayOffset !== 1) throw new Error(t('Check the departure date.'));
   const departAt = time ? minuteOfDay(time) + dayOffset * 1440 : undefined;
   return { ...day, stops: day.stops.map(s => s.id === id ? { ...s, departAt } : s) };
 }
@@ -84,8 +85,9 @@ export function departurePreview(day: Day, legs: readonly (RouteLeg | undefined)
     const was = before[i].arrival;
     const changed = was !== v.arrival;
     const arrival = (changed ? clockLabel(was) + ' → ' : '') + clockLabel(v.arrival);
-    const timing = (unknown ? 'Earliest ' : '') + arrival;
-    const booking = v.conflict ? durationLabel(v.conflict) + ' late for ' + v.stop.at : v.stop.at && 'Fixed ' + v.stop.at;
+    const timing = unknown ? t('Earliest {time}', { time: arrival }) : arrival;
+    const booking = v.conflict ? t('{duration} late for {time}', { duration: durationLabel(v.conflict), time: v.stop.at! })
+      : v.stop.at && t('Fixed {time}', { time: v.stop.at });
     return [{ id: v.stop.id, name: v.stop.name, detail: [timing, booking].filter(Boolean).join(' · '),
       late: !!v.conflict, missing: unknown }];
   });
@@ -96,8 +98,9 @@ export function progressCount(day: Day, completed = false) {
   const visited = day.stops.filter(s => s.visitedAt).length;
   const skipped = day.stops.filter(s => s.skipped).length;
   const left = day.stops.length - visited - skipped;
-  const outstanding = completed ? left && left + ' unmarked' : left + ' left';
-  const label = [visited + ' visited', outstanding, skipped && skipped + ' skipped'].filter(Boolean).join(' · ');
+  const outstanding = completed ? left && plural(left, '{n} unmarked', '{n} unmarked') : plural(left, '{n} left', '{n} left');
+  const label = [plural(visited, '{n} visited', '{n} visited'), outstanding,
+    skipped && plural(skipped, '{n} skipped', '{n} skipped')].filter(Boolean).join(' · ');
   return { visited, skipped, left, label };
 }
 
@@ -124,8 +127,8 @@ function proximity(place: Place, fix?: LocationFix) {
   // Be conservative around the edges of a location fix. Never infer a visit.
   const range = meters + fix.accuracy;
   const distance = meters < Math.max(15, fix.accuracy)
-    ? 'Within about ' + distanceLabel(Math.max(20, Math.ceil(range / 10) * 10))
-    : distanceLabel(Math.round(meters / 10) * 10) + ' direct';
+    ? t('Within about {distance}', { distance: distanceLabel(Math.max(20, Math.ceil(range / 10) * 10)) })
+    : t('{distance} direct', { distance: distanceLabel(Math.round(meters / 10) * 10) });
   return { meters, distance, near: range <= 400, close: range <= 120 };
 }
 
@@ -134,12 +137,12 @@ function stopAdvice(visit: Visit, day: Day, minute: number, fix?: LocationFix) {
   const time = stop.at ? minuteOfDay(stop.at) : arrival;
   const until = time - minute;
   const location = proximity(stop, fix);
-  const timeText = (stop.at ? 'Fixed ' : 'Planned ') + clockLabel(time);
-  const countdown = until === 0 ? 'now' : until > 0 && until <= 60 ? 'in ' + durationLabel(until)
-    : stop.at && until < 0 ? durationLabel(-until) + ' ago' : undefined;
+  const timeText = stop.at ? t('Fixed {time}', { time: clockLabel(time) }) : t('Planned {time}', { time: clockLabel(time) });
+  const countdown = until === 0 ? t('now') : until > 0 && until <= 60 ? t('in {duration}', { duration: durationLabel(until) })
+    : stop.at && until < 0 ? t('{duration} ago', { duration: durationLabel(-until) }) : undefined;
   const mode = stop.via || day.mode;
   const timing = [timeText, countdown].filter(Boolean).join(' · ');
-  const route = [MODES[mode], location?.distance].filter(Boolean).join(' · ');
+  const route = [t(MODES[mode]), location?.distance].filter(Boolean).join(' · ');
   return { stop, mode, timing, route, location, until, time, transfer: visit.transfer };
 }
 
@@ -177,8 +180,8 @@ export function progressForDay(day: Day, date: string, legs: readonly (RouteLeg 
     .filter((s, i) => s !== next && !s.stop.at && s.location?.near
       && (!booking || (s.stop.minutes < booking.until && (i < bookingIndex || planned + s.stop.minutes < booking.until))))
     .sort((a, b) => a.location!.meters - b.location!.meters)[0] : undefined;
-  const title = next.location?.close ? 'Almost there' : next.stop.at && next.until < 0 ? 'Check time'
-    : urgent ? 'Coming up' : next.location?.near ? 'Nearby' : 'Up next';
+  const title = next.location?.close ? t('Almost there') : next.stop.at && next.until < 0 ? t('Check time')
+    : urgent ? t('Coming up') : next.location?.near ? t('Nearby') : t('Up next');
   const suggestion = localIdea(now.getHours());
   const room = !booking || (booking.until > 60 && booking.until - planned > suggestion.minutes);
   const idea = fix && !nearby && !urgent && room ? suggestion : undefined;
@@ -194,7 +197,7 @@ export function localIdea(hour: number): { category: PlaceCategory; scene: Scene
   if (hour >= 9 && hour < 18) return { category: 'sights', scene: 'sightseeing', minutes: 30 };
   return { category: 'convenience', scene: 'shopping', minutes: 10 };
 }
-export const ideaLabel = (category: PlaceCategory) => PLACE_TOPICS[category][0] + ' nearby';
+export const ideaLabel = (category: PlaceCategory) => t('{places} nearby', { places: t(PLACE_TOPICS[category][0]) });
 
 export function nearbyPlace(places: Place[], day: Day, fix: LocationFix) {
   return places.flatMap(place => {
@@ -218,9 +221,12 @@ export function etaAdvice(next: StopAdvice, leg: Pick<RouteLeg, 'seconds' | 'tra
   const minutes = Math.ceil(leg.seconds / 60);
   const margin = next.until - minutes;
   const leave = !next.stop.at || next.until < 0 ? undefined : margin < 0
-    ? 'About ' + durationLabel(-margin) + ' late' : margin <= 5 ? 'Leave now' : 'Leave by ' + clockLabel(next.time - minutes);
-  const label = leg.transitEstimate === 'approximate' ? 'approx. transit' : leg.transitEstimate === 'schedule' ? 'scheduled' : 'est.';
-  return [durationLabel(minutes) + ' ' + label, leave].filter(Boolean).join(' · ');
+    ? t('About {duration} late', { duration: durationLabel(-margin) }) : margin <= 5 ? t('Leave now')
+      : t('Leave by {time}', { time: clockLabel(next.time - minutes) });
+  const duration = durationLabel(minutes);
+  const label = leg.transitEstimate === 'approximate' ? t('{duration} approx. transit', { duration })
+    : leg.transitEstimate === 'schedule' ? t('{duration} scheduled', { duration }) : t('{duration} est.', { duration });
+  return [label, leave].filter(Boolean).join(' · ');
 }
 
 interface Result<T> {
@@ -322,8 +328,8 @@ export class PlanMonitor {
     if (!fix || !reliableFix(fix, +now)) {
       this.setTracking(false);
       this.patch({ issue: fix && fix.accuracy > 150
-        ? 'Location is too approximate for nearby stops. Try a more precise fix.'
-        : 'Location unavailable. Check location access or try again.' });
+        ? msg('Location is too approximate for nearby stops. Try a more precise fix.')
+        : msg('Location unavailable. Check location access or try again.') });
       return;
     }
     this.patch({ fix, now });
@@ -367,16 +373,16 @@ export class PlanMonitor {
     const canLocate = !!next && maps.canLocate && (summary.hasPins || !!maps.nearby);
     const canCheck = !!(located && next && maps.route && maps.modes.includes(next.mode) && mapPoint(next.stop, maps.renderer));
     const eta = located && next && canCheck ? fresh(this.state.eta, located, now, etaKey(next)) : undefined;
-    const etaLabel = eta && next && (eta.pending ? 'Checking travel time…'
-      : eta.value ? etaAdvice(next, eta.value) : 'No estimate. Check Maps.');
+    const etaLabel = eta && next && (eta.pending ? t('Checking travel time…')
+      : eta.value ? etaAdvice(next, eta.value) : t('No estimate. Check Maps.'));
     const idea = maps.nearby && summary.idea;
     const results = located && idea && fresh(this.state.places, located, now, idea.category);
     const match = results?.value && located && nearbyPlace(results.value, day, located);
-    const searchLabel = results && !match && (results.pending ? 'Looking nearby…' :
-      results.value ? 'No new places within 750 m.' : 'Nearby search unavailable.');
+    const searchLabel = results && !match && (results.pending ? t('Looking nearby…') :
+      results.value ? t('No new places within 750 m.') : t('Nearby search unavailable.'));
     const anchor = departureStop(day);
     const adjust = anchor && { kind: 'departure' as const, id: anchor.id, date };
-    return { ...summary, adjust, canLocate, canCheck, etaLabel, idea, match, searchLabel, issue, tracking,
+    return { ...summary, adjust, canLocate, canCheck, etaLabel, idea, match, searchLabel, issue: issue && t(issue), tracking,
       locating: tracking && !fix, checking: !!eta?.pending, searching: !!results?.pending,
       credited: maps.provider === 'Geoapify' && !!(eta?.value || results?.value) };
   }

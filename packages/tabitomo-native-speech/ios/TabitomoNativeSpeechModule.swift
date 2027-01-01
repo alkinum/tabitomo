@@ -16,6 +16,7 @@ public final class TabitomoNativeSpeechModule: Module {
   private var audioSessionActive = false
   private var pendingStops: [Promise] = []
   private var recognitionGeneration = 0
+  private var audioObservers: [NSObjectProtocol] = []
 
   public func definition() -> ModuleDefinition {
     Name("TabitomoNativeSpeech")
@@ -176,22 +177,54 @@ public final class TabitomoNativeSpeechModule: Module {
         }
 
         if let error {
-          if self.pendingStops.isEmpty {
-            self.sendEvent(onSpeechError, ["message": error.localizedDescription])
-          }
-          self.completeRecognition(cancel: true, error: error.localizedDescription)
+          self.endEarly(message: error.localizedDescription)
         }
       }
 
       engine.prepare()
       try engine.start()
       isRecording = true
+      observeAudioInterruptions(of: engine)
       sendEvent(onSpeechState, ["state": "recording"])
       promise.resolve(nil)
     } catch {
       completeRecognition(cancel: true)
       promise.reject("ERR_SPEECH_START_FAILED", error.localizedDescription)
     }
+  }
+
+  /// Recognition can stop by itself: a network error, a phone call or a
+  /// disconnected headset. Words already heard are the user's, so keep them.
+  private func endEarly(message: String) {
+    let transcript = latestTranscript
+    let heard = !transcript.isEmpty
+    if pendingStops.isEmpty {
+      if heard {
+        sendEvent(onSpeechResult, ["text": transcript, "isFinal": true])
+      } else {
+        sendEvent(onSpeechError, ["message": message])
+      }
+    }
+    completeRecognition(cancel: true, error: heard ? nil : message, keepTranscript: heard)
+  }
+
+  private func observeAudioInterruptions(of engine: AVAudioEngine) {
+    let generation = recognitionGeneration
+    let interrupted: () -> Void = { [weak self] in
+      guard let self, self.recognitionGeneration == generation, self.isRecording, self.pendingStops.isEmpty else { return }
+      self.endEarly(message: "Voice recording was interrupted. Try again.")
+    }
+    let center = NotificationCenter.default
+    audioObservers = [
+      center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
+        let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+        if type == AVAudioSession.InterruptionType.began.rawValue { interrupted() }
+      },
+      // Also posted for harmless changes, so only act once input has stopped.
+      center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak engine] _ in
+        if engine?.isRunning != true { interrupted() }
+      }
+    ]
   }
 
   private func finishRecognition(_ promise: Promise) {
@@ -215,6 +248,8 @@ public final class TabitomoNativeSpeechModule: Module {
   }
 
   private func endInput() {
+    audioObservers.forEach(NotificationCenter.default.removeObserver)
+    audioObservers = []
     if let engine = audioEngine {
       engine.stop()
       engine.inputNode.removeTap(onBus: 0)
@@ -222,7 +257,10 @@ public final class TabitomoNativeSpeechModule: Module {
       recognitionRequest?.endAudio()
     }
     if audioSessionActive {
-      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+      let session = AVAudioSession.sharedInstance()
+      try? session.setActive(false, options: .notifyOthersOnDeactivation)
+      // A session left in .record mutes read-aloud until the app restarts.
+      try? session.setCategory(.playback, mode: .default)
       audioSessionActive = false
     }
   }

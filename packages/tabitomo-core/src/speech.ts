@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { privateProviderFetch, withProviderTimeout } from './privacy';
 import { activeModel, isLocalProviderEndpoint, type AISettings } from './settings';
 
@@ -67,13 +68,13 @@ export async function transcribeAudioFile(
   abortSignal?: AbortSignal
 ): Promise<string> {
   if (settings.speechRecognition.provider === 'local') {
-    throw new Error('Local ASR must be handled by the platform native layer before calling cloud transcription.');
+    throw new Error(t('Local ASR must be handled by the platform native layer before calling cloud transcription.'));
   }
 
   const { apiKey, endpoint, modelName } = getSpeechConnection(settings);
-  if (!endpoint) throw new Error('Speech API endpoint is not configured');
-  if (!apiKey && !isLocalProviderEndpoint(endpoint)) throw new Error('Speech API key is not configured');
-  if (!modelName) throw new Error('Speech model is not configured');
+  if (!endpoint) throw new Error(t('Speech API endpoint is not configured'));
+  if (!apiKey && !isLocalProviderEndpoint(endpoint)) throw new Error(t('Speech API key is not configured'));
+  if (!modelName) throw new Error(t('Speech model is not configured'));
 
   const formData = new FormData();
   formData.append('model', modelName);
@@ -93,7 +94,7 @@ export async function transcribeAudioFile(
     }
 
     const result = await response.json() as { text?: string };
-    if (typeof result?.text !== 'string') throw new Error('Speech service returned no transcript. Check the model and try again.');
+    if (typeof result?.text !== 'string') throw new Error(t('Speech service returned no transcript. Check the model and try again.'));
     return result.text.trim();
   });
 }

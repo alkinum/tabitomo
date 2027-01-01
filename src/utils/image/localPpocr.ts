@@ -1,3 +1,4 @@
+import { t } from '../../../packages/tabitomo-core/src/i18n';
 import type { OCRTextLocation } from './imageOcr';
 
 interface LocalPpocrWorkerRequest {
@@ -58,11 +59,11 @@ const getWorker = (): Worker => {
   };
 
   worker.onerror = (event) => {
-    resetWorker(source, new Error(event.message || 'Local PP-OCR worker failed'));
+    resetWorker(source, new Error(event.message || t('Local PP-OCR worker failed')));
   };
 
   worker.onmessageerror = () => {
-    resetWorker(source, new Error('Local PP-OCR worker message failed'));
+    resetWorker(source, new Error(t('Local PP-OCR worker message failed')));
   };
 
   return worker;
@@ -74,7 +75,7 @@ async function imageDataFromUrl(url: string, signal?: AbortSignal) {
   img.src = url;
   await img.decode();
   signal?.throwIfAborted();
-  if (!img.naturalWidth || !img.naturalHeight) throw new Error('Unable to open this photo.');
+  if (!img.naturalWidth || !img.naturalHeight) throw new Error(t('Unable to open this photo.'));
   // Downscale large camera originals before allocating a full RGBA bitmap.
   // The overlay also skips these large photos and retains the text result.
   const scale = Math.min(1, Math.sqrt(16_777_216 / (img.naturalWidth * img.naturalHeight)));
@@ -82,7 +83,7 @@ async function imageDataFromUrl(url: string, signal?: AbortSignal) {
   canvas.width = Math.max(1, Math.floor(img.naturalWidth * scale));
   canvas.height = Math.max(1, Math.floor(img.naturalHeight * scale));
   const context = canvas.getContext('2d');
-  if (!context) throw new Error('Failed to create image canvas');
+  if (!context) throw new Error(t('Failed to create image canvas'));
   context.drawImage(img, 0, 0, canvas.width, canvas.height);
   return context.getImageData(0, 0, canvas.width, canvas.height);
 }
@@ -106,7 +107,7 @@ export async function performLocalPpocr(imageBase64: string, signal?: AbortSigna
   try {
     return await new Promise<OCRTextLocation[]>((resolve, reject) => {
       signal?.addEventListener('abort', abort, { once: true });
-      timer = window.setTimeout(() => cancel(new Error('Local OCR timed out. Check the model download and try again.')), 120000);
+      timer = window.setTimeout(() => cancel(new Error(t('Local OCR timed out. Check the model download and try again.'))), 120000);
       const message: LocalPpocrWorkerRequest = { id, imageData };
       current.postMessage(message, [imageData.data.buffer]);
       pendingRequests.set(id, { resolve, reject });

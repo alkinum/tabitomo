@@ -6,6 +6,8 @@ final class History: XCTestCase {
 
   @MainActor func testTravelLog() {
     continueAfterFailure = false
+    // The labels below are English. A new simulator takes the language of the Mac.
+    app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
     app.launch()
     func find(_ label: String) -> XCUIElement {
       let element = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch

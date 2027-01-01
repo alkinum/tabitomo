@@ -3,9 +3,9 @@ import { Image, Pressable, ScrollView, Text, View, useWindowDimensions } from 'r
 import {
   ChevronDown, ChevronRight, ChevronUp, Circle, CircleCheck, Ellipsis, History, Map as MapIcon, Plus, Route,
 } from 'lucide-react-native';
-import {
+import { plural, languageName, t,
   addDays, blankStop, canAdd, clockLabel, coverFor, currentDay, currentRoute, currentTrip, dayLabel, durationLabel, dayDirections,
-  legDetail, MAX_STOPS, MODES, routeSummary, SAMPLES, sampleTrip, stopActions, stopEditor, stopMode, SUPPORTED_LANGUAGES,
+  legDetail, MAX_STOPS, MODES, routeSummary, SAMPLES, sampleTrip, stopActions, stopEditor, stopMode,
   tripDates, progressCount, tripDayIndex, today, watchLocalDay, visitDetail, visitLabel, type StopAction, type Trip, type Visit,
 } from '@tabitomo/core';
 import { Progress } from './Progress';
@@ -16,7 +16,7 @@ import { art, Button, IconButton, MapsLink, modeIcon, PageHeading, useTravel } f
 
 function HistoryButton() {
   const { edit } = useTravel();
-  return <IconButton title="Travel history" symbol="clock.arrow.circlepath" appearance="glass" icon={History}
+  return <IconButton title={t('Travel history')} symbol="clock.arrow.circlepath" appearance="glass" icon={History}
     onPress={() => edit({ kind: 'history' })} />;
 }
 
@@ -27,39 +27,36 @@ function StartPlan() {
   const large = fontScale > 1.35;
   const thumbnail = width < 370 ? 82 : 106;
   return <>
-    <PageHeading title="Trips"><HistoryButton /></PageHeading>
-    <Pressable accessibilityRole="button" accessibilityLabel="New trip" accessibilityHint="Choose a destination and dates"
+    <PageHeading title={t('Trips')}><HistoryButton /></PageHeading>
+    <Pressable accessibilityRole="button" accessibilityLabel={t('New trip')} accessibilityHint={t('Choose a destination and dates')}
       onPress={() => edit({ kind: 'trip', editing: false })}
       style={({ pressed }) => [s.card, s.pad, s.line, pressed && s.pressed]}>
       <View style={s.round}><Plus color="#fff" size={24} /></View>
-      <View style={[s.grow, { gap: 3 }]}>
-        <Text style={s.h3}>New trip</Text><Text style={s.note}>Choose a destination and dates</Text>
-      </View>
+      <Text style={[s.h3, s.grow]}>{t('New trip')}</Text>
       <ChevronRight color={theme.travelMuted} size={16} />
     </Pressable>
     <View style={[s.section, { marginTop: 4 }]}>
-      <Text accessibilityRole="header" dynamicTypeRamp="title2" style={s.h2}>Day trips</Text>
+      <Text accessibilityRole="header" dynamicTypeRamp="title2" style={s.h2}>{t('Day trips')}</Text>
       <View style={wide ? [s.row, { alignItems: 'stretch', gap: 16 }] : s.card}>
-        {SAMPLES.map((item, i) => <Pressable key={item.city} accessibilityRole="button" accessibilityLabel={'Try ' + item.city}
-          accessibilityHint={'Add a day trip with ' + item.places.length + ' stops'}
+        {SAMPLES.map((item, i) => <Pressable key={item.city} accessibilityRole="button" accessibilityLabel={t('Try {city}', { city: t(item.city) })}
+          accessibilityHint={plural(item.places.length, 'Add a day trip with {n} stop', 'Add a day trip with {n} stops')}
           onPress={() => travel.addTrip(sampleTrip(item))}
           style={({ pressed }) => [wide ? [s.card, s.grow] : [s.listRow, !!i && s.divider], large && { flexDirection: 'column', alignItems: 'stretch' }, pressed && s.pressed]}>
           <Image style={wide || large ? { width: '100%', height: wide ? Math.min(250, width * .225) : 160 } :
             { width: thumbnail, height: thumbnail, borderRadius: 12 }} source={art[coverFor(item.city)!]} />
           <View style={[s.compact, !large && s.grow, wide && { padding: 14 }]}>
-            <Text style={wide ? s.h2 : s.h3}>{item.city}</Text>
-            <Text style={s.detail}>{item.theme}</Text>
+            <Text style={wide ? s.h2 : s.h3}>{t(item.city)}</Text>
+            <Text style={s.detail}>{t(item.theme)}</Text>
             {wide ? <View style={[s.rule, { gap: 12, marginTop: 10, paddingVertical: 14 }]}>
               {item.places.map(([name, , , , minutes]) => <View key={name} style={s.line}>
-                <Text style={[s.body, s.grow]}>{name}</Text>
+                <Text style={[s.body, s.grow]}>{t(name)}</Text>
                 <Text style={s.caption}>{durationLabel(minutes)}</Text>
               </View>)}
-            </View> : <Text style={s.caption}>{item.places.length} stops</Text>}
+            </View> : <Text style={s.caption}>{plural(item.places.length, '{n} stop', '{n} stops')}</Text>}
           </View>
           {!large && !wide && <ChevronRight color={theme.travelMuted} size={16} />}
         </Pressable>)}
       </View>
-      <Text style={[s.note, { marginHorizontal: 12 }]}>Choose a day trip to edit the stops and times.</Text>
     </View>
   </>;
 }
@@ -77,14 +74,14 @@ function DayStrip({ trip }: { trip: Trip }) {
   useEffect(() => { reveal(selected); }, [selected]);
   return <ScrollView horizontal ref={strip} showsHorizontalScrollIndicator={false} style={s.wide}
     contentContainerStyle={[s.horizontal, s.inset]}>
-    {trip.days.map((day, i) => <Pressable key={i} accessibilityRole="button" accessibilityLabel={'Day ' + (i + 1)}
+    {trip.days.map((day, i) => <Pressable key={i} accessibilityRole="button" accessibilityLabel={t('Day {n}', { n: i + 1 })}
       onLayout={e => { anchors.current.set(i, e.nativeEvent.layout.x); if (i === selected) reveal(i); }}
       accessibilityState={{ selected: selected === i }}
-      accessibilityValue={{ text: dayLabel(addDays(trip.firstDate, i)) + ', ' + day.stops.length + (day.stops.length === 1 ? ' stop' : ' stops') }}
+      accessibilityValue={{ text: dayLabel(addDays(trip.firstDate, i)) + ', ' + plural(day.stops.length, '{n} stop', '{n} stops') }}
       onPress={() => travel.selectDay(i)}
       style={({ pressed }) => [s.day, selected === i && s.filled, pressed && s.pressed]}>
-      <Text style={[s.h3, selected === i && { color: 'white' }]}>Day {i + 1}</Text>
-      <Text style={[s.caption, selected === i && { color: 'white' }]}>{todayIndex === i ? 'Today' : dayLabel(addDays(trip.firstDate, i))}</Text>
+      <Text style={[s.h3, selected === i && { color: 'white' }]}>{t('Day {n}', { n: i + 1 })}</Text>
+      <Text style={[s.caption, selected === i && { color: 'white' }]}>{todayIndex === i ? t('Today') : dayLabel(addDays(trip.firstDate, i))}</Text>
     </Pressable>)}
   </ScrollView>;
 }
@@ -102,40 +99,39 @@ function RouteCard({ preview, wide }: { preview: boolean; wide: boolean }) {
   const Toggle = expanded ? ChevronUp : ChevronDown;
   const maps = !!travel.maps.renderer;
   const DefaultMode = modeIcon[day.mode];
-  const start = departAt !== undefined ? 'Depart ' + clockLabel(departAt) : day.start;
+  const start = departAt !== undefined ? t('Depart {time}', { time: clockLabel(departAt) }) : day.start;
   return <View style={s.card}>
     {expanded && (showMap && pins && maps ?
       <TripMap places={day.stops} legs={state.legs} onStop={i => edit(stopEditor(day.stops[i]))} /> :
       cover ? <Image style={s.cover} source={art[cover]} /> : null)}
     <View style={{ paddingHorizontal: 16, gap: 8, paddingVertical: 9 }}>
       <View style={[s.line, { flexWrap: 'wrap' }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Route & maps" accessibilityState={{ expanded }}
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Route & maps')} accessibilityState={{ expanded }}
           onPress={() => travel.editDraft({ routeExpanded: !expanded })} style={({ pressed }) => [s.row, { minHeight: 44, flexShrink: 1 }, pressed && s.pressed]}>
-          <Route size={20} color={theme.accentStrong} /><Text style={s.h3}>Route &amp; maps</Text>
+          <Route size={20} color={theme.accentStrong} /><Text style={s.h3}>{t('Route & maps')}</Text>
           <Toggle size={15} color={theme.travelMuted} />
         </Pressable>
-        <Button quiet title={MODES[day.mode]} label={'Day settings, ' + MODES[day.mode]} icon={DefaultMode} onPress={() => edit({ kind: 'day' })} />
+        <Button quiet title={t(MODES[day.mode])} label={t('Day settings') + ', ' + t(MODES[day.mode])} icon={DefaultMode} onPress={() => edit({ kind: 'day' })} />
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Edit start time" accessibilityValue={{ text: start + (end !== undefined ? ' – ' + clockLabel(end) : '') }} onPress={() => edit({ kind: 'day' })}
+      <Pressable accessibilityRole="button" accessibilityLabel={t('Edit start time')} accessibilityValue={{ text: start + (end !== undefined ? ' – ' + clockLabel(end) : '') }} onPress={() => edit({ kind: 'day' })}
         style={({ pressed }) => [{ paddingBottom: 5, minHeight: 44, gap: 5 }, pressed && s.pressed]}>
         <Text style={s.time}>{start}{end !== undefined ? ' – ' + clockLabel(end) : ''}
-          {complete ? '  ·  ' + durationLabel(travelMinutes) + (departAt !== undefined && !trip.completed ? ' travel left' : ' travel') : ''}</Text>
-        <Text style={s.note}>{missing ? 'Excludes travel time for ' + missing + (missing === 1 ? ' leg' : ' legs') : 'Local time'}</Text>
-        {conflicts > 0 && <Text style={[s.note, s.danger]}>{conflicts} fixed {conflicts === 1 ? 'stop needs' : 'stops need'} more time.</Text>}
+          {complete ? '  ·  ' + t(departAt !== undefined && !trip.completed ? '{duration} travel left' : '{duration} travel', { duration: durationLabel(travelMinutes) }) : ''}</Text>
+        <Text style={s.note}>{missing ? plural(missing, 'Excludes travel time for {n} leg', 'Excludes travel time for {n} legs') : t('Local time')}</Text>
+        {conflicts > 0 && <Text style={[s.note, s.danger]}>{plural(conflicts, '{n} fixed stop needs more time.', '{n} fixed stops need more time.')}</Text>}
       </Pressable>
       {expanded && <>
         {maps && pins > 0 && <View style={s.row}>
-          <Button grow icon={MapIcon} title={showMap ? 'Hide map' : 'Show map'} onPress={() => setShowMap(!showMap)} />
-          {pins > 1 && !!travel.maps.modes.length && <Button grow primary disabled={!!state.job} title="Check route" onPress={() => {
+          <Button grow icon={MapIcon} title={showMap ? t('Hide map') : t('Show map')} onPress={() => setShowMap(!showMap)} />
+          {pins > 1 && !!travel.maps.modes.length && <Button grow primary disabled={!!state.job} title={t('Check route')} onPress={() => {
             setShowMap(true); void travel.routeDay();
           }} />}
         </View>}
         {visits.length > 0 && <MapsLink destination={trip.destination} places={places} mode={mode} fromHere={fromHere}
           title={title} />}
-        {mixed && <Text style={s.note}>For mixed transport, open each leg separately.</Text>}
-        {pins >= 3 && pins === visits.length && <Button quiet title="Group nearby stops" onPress={() => edit({ kind: 'draft', nearby: true })} />}
-        {!pins && maps && <Text style={s.note}>Use Find pin when adding stops to see them on the map.</Text>}
-        {visits.length > 1 && <Text style={s.note}>Tap a leg to compare travel options or enter your own duration.</Text>}
+        {mixed && <Text style={s.note}>{t('For mixed transport, open each leg separately.')}</Text>}
+        {pins >= 3 && pins === visits.length && <Button quiet title={t('Group nearby stops')} onPress={() => edit({ kind: 'draft', nearby: true })} />}
+        {!pins && maps && <Text style={s.note}>{t('Use Find pin when adding stops to see them on the map.')}</Text>}
       </>}
     </View>
   </View>;
@@ -149,7 +145,7 @@ const symbols: Record<StopAction, string> = {
 function StopMenu({ visit: { stop }, index }: { visit: Visit; index: number }) {
   const { s, state, travel, edit, go, choose } = useTravel();
   const actions = stopActions(index, currentRoute(state.journal)!.stops);
-  const title = 'More for ' + stop.name;
+  const title = t('More for {place}', { place: stop.name });
   const act = (id: string) => {
     switch (id) {
       case 'up': case 'down': travel.moveStop(index, id === 'up' ? -1 : 1); break;
@@ -182,16 +178,16 @@ function StopRow({ visit, index }: { visit: Visit; index: number }) {
   const reviewVisit = !!stop.visitNote || (!visited && (trip.completed || date < today()));
   const Icon = modeIcon[mode];
   return <View>
-    {index > 0 && <Pressable accessibilityRole="button" accessibilityLabel={'Travel options to ' + stop.name}
-      accessibilityValue={{ text: MODES[mode] + ', ' + legDetail(visit) }}
+    {index > 0 && <Pressable accessibilityRole="button" accessibilityLabel={t('Travel options to {place}', { place: stop.name })}
+      accessibilityValue={{ text: t(MODES[mode]) + ', ' + legDetail(visit) }}
       style={({ pressed }) => [s.leg, s.divider, { marginLeft: large ? 50 : 113, borderBottomWidth: s.divider.borderTopWidth }, pressed && s.pressed]}
       onPress={() => edit({ kind: 'leg', index: index - 1 })}>
-      <Icon size={17} color={theme.accentStrong} /><Text style={[s.note, s.grow]}><Text style={s.accent}>{MODES[mode]}</Text>  {legDetail(visit)}</Text>
+      <Icon size={17} color={theme.accentStrong} /><Text style={[s.note, s.grow]}><Text style={s.accent}>{t(MODES[mode])}</Text>  {legDetail(visit)}</Text>
       <ChevronRight color={theme.travelMuted} size={15} />
     </Pressable>}
     <View style={s.stop}>
       <Pressable accessibilityRole="button" accessibilityState={{ selected: !!visited }}
-        accessibilityLabel={(stop.visitNote ? 'Edit visit, ' : visited ? 'Mark not visited, ' : 'Mark visited, ') + stop.name}
+        accessibilityLabel={t(stop.visitNote ? 'Edit visit, {place}' : visited ? 'Mark not visited, {place}' : 'Mark visited, {place}', { place: stop.name })}
         onPress={() => {
           selectionFeedback();
           if (reviewVisit) edit({ kind: 'visit', id: stop.id, tripId: state.journal.selected! });
@@ -200,7 +196,7 @@ function StopRow({ visit, index }: { visit: Visit; index: number }) {
         style={({ pressed }) => [s.icon, { marginTop: -11 }, pressed && s.pressed]}>
         {visited ? <CircleCheck size={23} color={theme.accentStrong} /> : <Circle size={23} color={theme.travelMuted} />}
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={'Edit ' + stop.name}
+      <Pressable accessibilityRole="button" accessibilityLabel={t('Edit {place}', { place: stop.name })}
         accessibilityValue={{ text: [clockLabel(visit.arrival), visited ?? visitDetail(visit), stop.address, stop.note].filter(Boolean).join(', ') }}
         onPress={() => edit(stopEditor(stop))}
         style={({ pressed }) => [s.grow, { flexDirection: large ? 'column' : 'row', gap: large ? 4 : 10, minHeight: 44 }, pressed && s.pressed]}>
@@ -234,15 +230,15 @@ export function Plan({ preview, covered }: { preview: boolean; covered: boolean 
   const add = () => edit({ kind: 'stop' as const, stop: blankStop() });
   return <>
     <View>
-      <PageHeading title={trip.destination} label="Your trips" onTitle={() => edit({ kind: 'trips' })}>
+      <PageHeading title={trip.destination} label={t('Your trips')} onTitle={() => edit({ kind: 'trips' })}>
         <HistoryButton />
-        <IconButton title="Add stop" symbol="plus" appearance="primary" icon={Plus} disabled={!canAdd(state)} onPress={add} />
+        <IconButton title={t('Add stop')} symbol="plus" appearance="primary" icon={Plus} disabled={!canAdd(state)} onPress={add} />
       </PageHeading>
-      <Pressable accessibilityRole="button" accessibilityLabel="Edit trip"
-        accessibilityValue={{ text: tripDates(trip) + ', ' + SUPPORTED_LANGUAGES[trip.language] }}
+      <Pressable accessibilityRole="button" accessibilityLabel={t('Edit trip')}
+        accessibilityValue={{ text: tripDates(trip) + ', ' + languageName(trip.language) }}
         onPress={() => edit({ kind: 'trip', editing: true })}
         style={({ pressed }) => [s.row, { minHeight: 44 }, pressed && s.pressed]}>
-        <Text style={s.detail}>{tripDates(trip)} · {SUPPORTED_LANGUAGES[trip.language]}{trip.completed && ' · Completed'}</Text>
+        <Text style={s.detail}>{tripDates(trip)} · {languageName(trip.language)}{trip.completed && ' · ' + t('Completed')}</Text>
         <ChevronRight color={theme.travelMuted} size={14} />
       </Pressable>
       {trip.days.length > 1 && <DayStrip trip={trip} />}
@@ -252,32 +248,32 @@ export function Plan({ preview, covered }: { preview: boolean; covered: boolean 
         <RouteCard key={trip.id + state.journal.day} preview={preview} wide={wide} />
       </View>
       <View style={[{ gap: 6 }, wide && { flex: 3 }]}>
-        <View style={[s.line, { flexWrap: 'wrap' }]}><Text accessibilityRole="header" style={s.h2}>Itinerary</Text>
+        <View style={[s.line, { flexWrap: 'wrap' }]}><Text accessibilityRole="header" style={s.h2}>{t('Itinerary')}</Text>
           <View style={s.wrap}>
-            {todayIndex >= 0 && todayIndex !== state.journal.day && <Button quiet title="Today" onPress={() => travel.selectDay(todayIndex)} />}
-            {(canAdd(state) || visits.length > 1) && <Button quiet title="Plan with AI" onPress={() => edit({ kind: 'draft' })} />}
+            {todayIndex >= 0 && todayIndex !== state.journal.day && <Button quiet title={t('Today')} onPress={() => travel.selectDay(todayIndex)} />}
+            {(canAdd(state) || visits.length > 1) && <Button quiet title={t('Plan with AI')} onPress={() => edit({ kind: 'draft' })} />}
           </View>
         </View>
         <View style={s.card}>
           {trip.completed && <View style={[s.pad, s.compact]}>
-            <Text style={s.note}>Completed · {progressCount(raw, true).label}</Text>
+            <Text style={s.note}>{t('Completed')} · {progressCount(raw, true).label}</Text>
             {!!trip.memory && <Text style={s.body}>{trip.memory}</Text>}
           </View>}
           {!!raw.stops.length && !trip.completed && <Progress key={trip.id + ':' + date} date={date} covered={covered} />}
-          {!raw.stops.length && <View style={s.empty}><Text style={s.h3}>No stops yet</Text>
-            <Text style={[s.detail, { textAlign: 'center' }]}>Add a place, then set how long you’ll stay.</Text></View>}
+          {!raw.stops.length && <View style={s.empty}><Text style={s.h3}>{t('No stops yet')}</Text>
+            <Text style={[s.detail, { textAlign: 'center' }]}>{t('Add a place, then set how long you’ll stay.')}</Text></View>}
           {visits.map((visit, index) => <StopRow key={visit.stop.id} visit={visit} index={index} />)}
           {skipped.map(stop => <View key={stop.id} style={[s.listRow, s.divider]}>
             <View style={s.grow}>
-              <Text style={s.note}>Skipped{stop.at ? ' · ' + stop.at : ''}</Text>
+              <Text style={s.note}>{t('Skipped')}{stop.at ? ' · ' + stop.at : ''}</Text>
               <Text style={[s.h3, { color: theme.travelMuted }]}>{stop.name}</Text>
             </View>
-            <Button quiet title="Restore" label={'Restore ' + stop.name} onPress={() => travel.markStop(stop.id, 'pending')} />
+            <Button quiet title={t('Restore')} label={t('Restore {place}', { place: stop.name })} onPress={() => travel.markStop(stop.id, 'pending')} />
           </View>)}
-          {canAdd(state) ? <Pressable accessibilityRole="button" accessibilityLabel={raw.stops.length ? 'Add another stop' : 'Add first stop'}
+          {canAdd(state) ? <Pressable accessibilityRole="button" accessibilityLabel={raw.stops.length ? t('Add another stop') : t('Add first stop')}
             style={({ pressed }) => [s.listRow, s.divider, { justifyContent: 'flex-start' }, pressed && s.pressed]} onPress={add}>
-            <Plus color={theme.accentStrong} size={19} /><Text style={[s.body, s.accent]}>Add stop</Text>
-          </Pressable> : <Text style={[s.note, s.pad]}>This day has the maximum of {MAX_STOPS} stops.</Text>}
+            <Plus color={theme.accentStrong} size={19} /><Text style={[s.body, s.accent]}>{t('Add stop')}</Text>
+          </Pressable> : <Text style={[s.note, s.pad]}>{t('This day has the maximum of {n} stops.', { n: MAX_STOPS })}</Text>}
         </View>
       </View>
     </View>

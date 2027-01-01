@@ -1,3 +1,4 @@
+import { t } from '../../../packages/tabitomo-core/src/i18n';
 import { privateProviderFetch } from '../../../packages/tabitomo-core/src/privacy';
 import { isLocalProviderEndpoint } from '../config/settings';
 import { createAnthropic } from '@ai-sdk/anthropic';
@@ -18,15 +19,15 @@ export function createGeneralAIModel(
   const modelName = settings.modelName.trim();
 
   if (!apiKey && !isLocalProviderEndpoint(endpoint)) {
-    throw new Error('API key is not configured');
+    throw new Error(t('API key is not configured'));
   }
 
   if (!endpoint) {
-    throw new Error('API endpoint is not configured');
+    throw new Error(t('API endpoint is not configured'));
   }
 
   if (!modelName) {
-    throw new Error('Model name is not configured');
+    throw new Error(t('Model name is not configured'));
   }
 
   switch (apiFormat) {

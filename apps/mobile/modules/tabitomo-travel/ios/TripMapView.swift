@@ -1,13 +1,13 @@
 import ExpoModulesCore
 import MapKit
 
-private struct RoutePoint: Decodable {
+private struct RoutePoint: Decodable, Equatable {
   let latitude: Double
   let longitude: Double
   var coordinate: CLLocationCoordinate2D { .init(latitude: latitude, longitude: longitude) }
 }
 private struct TripOverlay: Decodable {
-  struct Pin: Decodable {
+  struct Pin: Decodable, Equatable {
     let index: Int
     let name: String
     let visited: Bool?
@@ -31,6 +31,9 @@ final class TripMapView: ExpoView, MKMapViewDelegate {
   private var picking = false
   private let map = MKMapView()
   private var last = ""
+  private var pins: [TripOverlay.Pin] = []
+  /// What the map showed after it was last fitted to the day.
+  private var fitted: MKMapRect?
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -46,7 +49,13 @@ final class TripMapView: ExpoView, MKMapViewDelegate {
   func render(_ value: String) {
     guard value != last, let data = try? JSONDecoder().decode(TripOverlay.self, from: Data(value.utf8)) else { return }
     last = value
-    map.removeAnnotations(map.annotations)
+    // Route lines arrive one leg at a time. Keep the pins, and keep the part of
+    // the map the person moved to, unless the places themselves changed.
+    let samePlaces = data.pins.map(\.coordinate) == pins.map(\.coordinate)
+    let samePins = data.pins == pins
+    let moved = fitted.map { !isClose($0, map.visibleMapRect) } ?? false
+    pins = data.pins
+    if !samePins { map.removeAnnotations(map.annotations) }
     map.removeOverlays(map.overlays)
     picking = false
     if data.overview == true {
@@ -76,7 +85,7 @@ final class TripMapView: ExpoView, MKMapViewDelegate {
       annotation.index = pin.index
       annotation.visited = pin.visited ?? false
       annotation.spokenLabel = pin.label
-      map.addAnnotation(annotation)
+      if !samePins { map.addAnnotation(annotation) }
       let p = MKMapPoint(annotation.coordinate)
       rect = rect.union(MKMapRect(x: p.x, y: p.y, width: 1, height: 1))
     }
@@ -87,7 +96,7 @@ final class TripMapView: ExpoView, MKMapViewDelegate {
       map.addOverlay(overlay)
       rect = rect.union(overlay.boundingMapRect)
     }
-    guard !rect.isNull else { return }
+    guard !rect.isNull, !(samePlaces && moved) else { return }
     let extent = rect
     DispatchQueue.main.async { [weak self] in
       guard let self, value == self.last else { return }
@@ -97,7 +106,13 @@ final class TripMapView: ExpoView, MKMapViewDelegate {
       } else {
         self.map.setVisibleMapRect(extent, edgePadding: UIEdgeInsets(top: 64, left: 56, bottom: 44, right: 56), animated: false)
       }
+      self.fitted = self.map.visibleMapRect
     }
+  }
+
+  private func isClose(_ a: MKMapRect, _ b: MKMapRect) -> Bool {
+    let tolerance = max(a.width, a.height) * 0.02
+    return abs(a.midX - b.midX) < tolerance && abs(a.midY - b.midY) < tolerance && abs(a.width - b.width) < tolerance
   }
 
   private func reportCenter() {
@@ -136,6 +151,8 @@ final class TripMapView: ExpoView, MKMapViewDelegate {
   func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
     guard let pin = view.annotation as? StopPin else { return }
     onStop(["index": pin.index])
+    // A pin that stays selected does not report a second tap.
+    mapView.deselectAnnotation(pin, animated: false)
   }
 
   func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {

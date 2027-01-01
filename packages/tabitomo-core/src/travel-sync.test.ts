@@ -328,6 +328,17 @@ test('cloud deletion refuses to erase a copy modified between fetch and save', a
   assert.equal(await a.sync.sync(), false);
 });
 
+test('cloud deletion reports a preference that cannot be saved instead of rejecting', async () => {
+  const { a, cloud } = await pair();
+  const saved = cloud.record;
+  a.breakKeychain(true);
+  assert.equal(await a.sync.deleteCloud(), false);
+  assert.notEqual(a.sync.snapshot().state, 'deleting');
+  assert.equal(cloud.record, saved);
+  a.breakKeychain(false);
+  assert.ok(await a.sync.deleteCloud());
+});
+
 test('signed-out consent never arms sync, and account changes before and during I/O fail closed', async () => {
   const { a, b, cloud } = await pair();
   const c = device(cloud);

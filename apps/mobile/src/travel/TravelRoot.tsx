@@ -4,7 +4,7 @@ import {
 import { Keyboard, Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import { CalendarDays, Check, ChevronDown, ChevronLeft, Cloud, Compass, Languages, MessagesSquare, Settings, X } from 'lucide-react-native';
 import * as Speech from 'expo-speech';
-import {
+import { t,
   editorAction, translationControl, sampleTrip, SAMPLES, travelTitle, TRAVEL_PAGES, TravelSession,
   type AISettings, type AppTheme, type TranslationService, type TravelEditor, type TravelPage,
 } from '@tabitomo/core';
@@ -161,11 +161,11 @@ export function TravelRoot({ theme, page, onPage, settings, task, onConnect, onS
     {pages.map(key => {
       const Icon = icons[key];
       const selected = key === page;
-      return <Pressable accessibilityRole="tab" accessibilityLabel={TRAVEL_PAGES[key]} key={key}
+      return <Pressable accessibilityRole="tab" accessibilityLabel={t(TRAVEL_PAGES[key])} key={key}
         accessibilityState={{ selected, disabled: locked }} disabled={locked} onPress={() => go(key)}
         style={({ pressed }) => [s.tab, selected && s.active, pressed && s.pressed]}>
         <Icon size={21} color={selected ? theme.accentStrong : theme.travelMuted} />
-        <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[s.tabText, selected && s.accent]}>{TRAVEL_PAGES[key]}</Text>
+        <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[s.tabText, selected && s.accent]}>{t(TRAVEL_PAGES[key])}</Text>
       </Pressable>;
     })}
   </View></SystemTabs>;
@@ -179,7 +179,7 @@ export function TravelRoot({ theme, page, onPage, settings, task, onConnect, onS
             <Text style={s.modelText} numberOfLines={1} maxFontSizeMultiplier={1.6}>{control.title}</Text>
             {control.target !== 'setup' && <ChevronDown size={15} color={theme.travelMuted} />}
           </Pressable>
-          <IconButton title="Settings" icon={Settings} symbol="gearshape" appearance="glass" disabled={locked} onPress={configure} />
+          <IconButton title={t('Settings')} icon={Settings} symbol="gearshape" appearance="glass" disabled={locked} onPress={configure} />
         </View>
         {children}
       </> : <>
@@ -189,7 +189,7 @@ export function TravelRoot({ theme, page, onPage, settings, task, onConnect, onS
           onScroll={event => { offsets.current[page] = Math.max(0, event.nativeEvent.contentOffset.y); }}
           scrollEventThrottle={32} contentContainerStyle={[s.page, !keyboard && !tablet && floatingTabs(page) && { paddingBottom: 102 }]} keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'} showsVerticalScrollIndicator={false}>
-          {!state.ready ? <Text style={s.note}>Opening your trips…</Text> :
+          {!state.ready ? <Text style={s.note}>{t('Opening your trips…')}</Text> :
             page === 'guide' ? <Guide /> : page === 'phrases' ? <Phrases /> : <Plan covered={covered || !!editor || !!picker} preview={smoke === 'travel-map' || smoke === 'travel-live'} />}
         </ScrollView>
       </>}
@@ -197,14 +197,14 @@ export function TravelRoot({ theme, page, onPage, settings, task, onConnect, onS
     </View>
     <Sheet visible={!!(editor || picker)} panelStyle={sheetStyle} onClose={close}>
       <View style={s.sheetHead}>
-        {cloudOpen || (picker && editor) ? <IconButton title="Back" icon={ChevronLeft} symbol="chevron.left" appearance="glass" onPress={back} />
-          : from ? <IconButton title="Back" icon={ChevronLeft} symbol="chevron.left" appearance="glass" onPress={() => edit({ kind: 'history', view: from })} />
-          : <IconButton title="Close" icon={X} symbol="xmark" appearance="glass" onPress={close} />}
-        <Text accessibilityRole="header" style={[s.h3, s.grow, { textAlign: 'center' }]}>{cloudOpen ? 'iCloud for travel' : picker?.title || (choosingPin ? 'Choose a pin' : editor && travelTitle(editor))}</Text>
+        {cloudOpen || (picker && editor) ? <IconButton title={t('Back')} icon={ChevronLeft} symbol="chevron.left" appearance="glass" onPress={back} />
+          : from ? <IconButton title={t('Back')} icon={ChevronLeft} symbol="chevron.left" appearance="glass" onPress={() => edit({ kind: 'history', view: from })} />
+          : <IconButton title={t('Close')} icon={X} symbol="xmark" appearance="glass" onPress={close} />}
+        <Text accessibilityRole="header" style={[s.h3, s.grow, { textAlign: 'center' }]}>{cloudOpen ? t('iCloud for travel') : picker?.title || (choosingPin ? t('Choose a pin') : editor && travelTitle(editor))}</Text>
         {action ? <IconButton title={action} icon={Check} symbol="checkmark" appearance="primary"
           disabled={editor.kind === 'footprint' && !!state.job} onPress={() => submit.current?.()} /> :
-          cloudOpen || (picker && editor) ? <IconButton title="Close" icon={X} symbol="xmark" appearance="glass" onPress={close} /> :
-          inHistory ? <IconButton title="Travel sync settings" icon={Cloud} symbol="icloud" appearance="glass"
+          cloudOpen || (picker && editor) ? <IconButton title={t('Close')} icon={X} symbol="xmark" appearance="glass" onPress={close} /> :
+          inHistory ? <IconButton title={t('Travel sync settings')} icon={Cloud} symbol="icloud" appearance="glass"
             onPress={() => { Keyboard.dismiss(); setShowCloud(true); }} /> : <View style={s.icon} />}
       </View>
       {picker && <OptionsList options={picker} back={back} />}

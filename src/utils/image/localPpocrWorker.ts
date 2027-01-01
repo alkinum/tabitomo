@@ -1,3 +1,4 @@
+import { msg } from '../../../packages/tabitomo-core/src/i18n';
 import './localPpocrWorkerDom';
 import { PaddleOCR, type OcrResultItem } from '@paddleocr/paddleocr-js';
 import type { OCRTextLocation } from './imageOcr';
@@ -28,7 +29,7 @@ const modelFetch: typeof fetch = async input => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   const name = url.pathname.split('/').pop() as keyof typeof archives;
   if (url.origin !== 'https://paddle-model-ecology.bj.bcebos.com' || !Object.prototype.hasOwnProperty.call(archives, name)) {
-    throw new Error('Unknown local OCR model.');
+    throw new Error(msg('Unknown local OCR model.'));
   }
   const cache = await globalThis.caches?.open('tabitomo.ppocr.v6').catch(() => undefined);
   const cached = await cache?.match(url).catch(() => undefined);
@@ -45,7 +46,7 @@ const modelFetch: typeof fetch = async input => {
   }
   const response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' });
   const model = response.ok && await verified(response);
-  if (!model) throw new Error('Local OCR model verification failed. Try again after checking for updates.');
+  if (!model) throw new Error(msg('Local OCR model verification failed. Try again after checking for updates.'));
   await cache?.put(url, model.clone()).catch(() => {});
   return model;
 };

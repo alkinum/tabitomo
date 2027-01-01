@@ -2,8 +2,10 @@ import { SystemButton, SystemSegments } from './src/travel/controls';
 import { TravelRoot } from './src/travel/TravelRoot';
 import { mobileTravelSync } from './src/travel/cloud';
 import { GuideQuestionLink } from './src/travel/ui';
-import { speechWav, SERVICE_DISCLOSURE, ASR_SERVER_MODELS, MODEL_MODES, deviceTextStatus, isLocalProviderEndpoint, searchCredential, DEEPSEEK_ENDPOINT, type TravelPage, type ModelMode } from '@tabitomo/core';
+import { deviceOCREngines, errorText, labels, languageInText, localSpeechEngine, languageName, languageOptions, localeTag, plural, sentences, speechLocale, t, speechWav, SERVICE_DISCLOSURE, ASR_SERVER_MODELS, MODEL_MODES, deviceTextStatus, isLocalProviderEndpoint, searchCredential, DEEPSEEK_ENDPOINT, type TravelPage, type ModelMode } from '@tabitomo/core';
 import { PrivacyControls } from './src/PrivacyControls';
+import { AppLanguage } from './src/AppLanguage';
+import { useLocale } from './src/locale';
 import { getTranslationConnection, updateTranslationConnection, hasTranslationOverride } from '@tabitomo/core';
 import { SETTINGS_SECTIONS, type SettingsSectionId } from '@tabitomo/core';
 import { displayTheme, type AppTheme } from '@tabitomo/core';
@@ -14,7 +16,7 @@ import { AIConnection } from './src/AIConnection';
 import { createControlStyles } from './src/controlStyles';
 import { NativeMaterial, NativePreferencesProvider, useNativePreferences, selectionFeedback, actionFeedback } from './src/NativeChrome';
 import SegmentedControl from '@react-native-segmented-control/segmented-control';
-import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -48,7 +50,7 @@ import * as Clipboard from 'expo-clipboard';
 import { Camera as ExpoCamera, CameraView, type BarcodeScanningResult } from 'expo-camera';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Device from 'expo-device';
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import { requestRecordingPermissionsAsync } from 'expo-audio';
 import { useVoiceInput } from './src/useVoiceInput';
 import * as ImageManipulator from 'expo-image-manipulator';
@@ -91,7 +93,9 @@ import {
   isNativeSpeechAvailableAsync,
   requestNativeSpeechAuthorizationAsync,
 } from '@tabitomo/native-speech';
-import { isNativeVisionAvailableAsync, recognizeTextInImageAsync } from '@tabitomo/native-vision';
+import { canVisionReadLanguageAsync, isNativeVisionAvailableAsync, recognizeTextInImageAsync } from '@tabitomo/native-vision';
+import { readPhotoOnDevice } from './src/deviceOcr';
+import { runModelBenchmark } from './src/modelBenchmark';
 import {
   isNativeLocalModelsModuleAvailable,
   recognizeTextWithNativePPOCRAsync,
@@ -106,7 +110,6 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_SOURCE_LANGUAGE,
   DEFAULT_TARGET_LANGUAGE,
-  LANGUAGE_OPTIONS,
   SUPPORTED_LANGUAGES,
   type AISettings,
   type ImageOCRSettings,
@@ -118,7 +121,6 @@ import {
   type ModelPackRuntimeEnvironment,
   type LanguageCode,
   type LocalAsrEngine,
-  type LocalVadMode,
   type OCRTextLocation,
   type SenseVoiceLanguage,
   type SpeechRecognitionProvider,
@@ -170,7 +172,6 @@ import {
   getModelPackRootUri,
   getOfflineModelDefinition,
   installOfflineModel,
-  offlineFileNames,
   installModelPackFromBytes,
   installModelPackFromManifestUrl,
   listModelPackInstallArtifactUris,
@@ -228,6 +229,7 @@ const SMOKE_SCENES = [
   'image-provider-smoke',
   'speech-provider-smoke',
   'local-model-runtime-smoke',
+  'local-model-benchmark',
   'setup-choice',
   'setup-manual',
   'setup-keyboard',
@@ -313,12 +315,12 @@ interface ImageSize {
 }
 
 interface PreparedImageData {
-  dataUri: string;
   uri: string;
   size: ImageSize;
 }
 
 const isBusy = (state: BusyState): boolean => state !== 'idle';
+const photoResultKey = (mode: ImageMode, source: LanguageCode, target: LanguageCode) => `${mode}:${source}:${target}`;
 
 const SMOKE_SCENE_FILE_NAME = 'tabitomo-smoke-scene.json';
 const SMOKE_SCENE_ACK_FILE_NAME = 'tabitomo-smoke-scene-ack.json';
@@ -408,6 +410,11 @@ const getModelPackRuntimeEnvironment = (): ModelPackRuntimeEnvironment => ({
 
 const getSelectedLocalASRModelId = (settings: AISettings): 'whisper-base' | 'sensevoice-small' => (
   settings.speechRecognition.localEngine === 'sensevoice' ? 'sensevoice-small' : 'whisper-base'
+);
+
+/** The selected model, or Whisper for a language SenseVoice does not know. */
+const localASRModelId = (settings: AISettings, source: LanguageCode): 'whisper-base' | 'sensevoice-small' => (
+  localSpeechEngine(settings.speechRecognition, source) === 'sensevoice' ? 'sensevoice-small' : 'whisper-base'
 );
 
 const isNativeLocalModelId = (value: string): value is NativeLocalModelId => (
@@ -896,117 +903,90 @@ const isAbortError = (error: unknown): boolean => (
   && (error.name === 'AbortError' || /abort/i.test(error.message))
 );
 
-const languageLabel = (code: LanguageCode): string => `${SUPPORTED_LANGUAGES[code]} (${code})`;
-
-const NATIVE_SPEECH_LOCALES: Partial<Record<LanguageCode, string>> = {
-  ar: 'ar-SA',
-  bn: 'bn-IN',
-  cs: 'cs-CZ',
-  de: 'de-DE',
-  en: 'en-US',
-  es: 'es-ES',
-  fa: 'fa-IR',
-  fr: 'fr-FR',
-  gu: 'gu-IN',
-  he: 'he-IL',
-  hi: 'hi-IN',
-  id: 'id-ID',
-  it: 'it-IT',
-  ja: 'ja-JP',
-  ko: 'ko-KR',
-  ms: 'ms-MY',
-  nl: 'nl-NL',
-  pl: 'pl-PL',
-  pt: 'pt-PT',
-  ru: 'ru-RU',
-  ta: 'ta-IN',
-  te: 'te-IN',
-  th: 'th-TH',
-  tr: 'tr-TR',
-  uk: 'uk-UA',
-  ur: 'ur-PK',
-  vi: 'vi-VN',
-  yue: 'yue-Hant-HK',
-  zh: 'zh-CN',
-  'zh-Hant': 'zh-TW',
-};
-
-const nativeSpeechLocale = (code: LanguageCode): string => NATIVE_SPEECH_LOCALES[code] || code;
-
-const NATIVE_VISION_OCR_LANGUAGES: Partial<Record<LanguageCode, string[]>> = {
-  ar: ['ar'],
-  de: ['de-DE'],
-  en: ['en-US'],
-  es: ['es-ES'],
-  fr: ['fr-FR'],
-  it: ['it-IT'],
-  ja: ['ja-JP'],
-  ko: ['ko-KR'],
-  pt: ['pt-BR', 'pt-PT'],
-  ru: ['ru-RU'],
-  uk: ['uk-UA'],
-  vi: ['vi-VN'],
-  zh: ['zh-Hans'],
-  'zh-Hant': ['zh-Hant'],
-};
-
-const nativeVisionOCRLanguages = (code: LanguageCode): string[] => NATIVE_VISION_OCR_LANGUAGES[code] || [];
-
 const textModeTitle = (mode: TextMode): string => {
-  if (mode === 'explanation') return 'Explanation';
-  if (mode === 'qa') return 'Answer';
-  return 'Translation';
+  if (mode === 'explanation') return t('Explanation');
+  if (mode === 'qa') return t('Answer');
+  return t('Translation');
 };
 
 const textModeActionLabel = (mode: TextMode): string => {
-  if (mode === 'explanation') return 'Explain';
-  if (mode === 'qa') return 'Answer';
-  return 'Translate';
+  if (mode === 'explanation') return t('Explain');
+  if (mode === 'qa') return t('Answer');
+  return t('Translate');
 };
 
 const textModePlaceholder = (mode: TextMode): string => {
-  if (mode === 'explanation') return 'A word or phrase';
-  if (mode === 'qa') return 'Ask a question';
-  return 'Enter text';
+  if (mode === 'explanation') return t('A word or phrase');
+  if (mode === 'qa') return t('Ask a question');
+  return t('Enter text');
 };
 
 const textModeEmptyText = (mode: TextMode): string => {
-  if (mode === 'explanation') return 'Your explanation will appear here.';
-  if (mode === 'qa') return 'Your answer will appear here.';
-  return 'Your translated text will appear here.';
+  if (mode === 'explanation') return t('Your explanation will appear here.');
+  if (mode === 'qa') return t('Your answer will appear here.');
+  return t('Your translated text will appear here.');
 };
 
 const textModeBusyText = (mode: TextMode): string => {
-  if (mode === 'explanation') return 'Explaining...';
-  if (mode === 'qa') return 'Answering...';
-  return 'Translating...';
+  if (mode === 'explanation') return t('Explaining...');
+  if (mode === 'qa') return t('Answering...');
+  return t('Translating...');
 };
 
-const buildImageDataUri = async (asset: ImagePicker.ImagePickerAsset): Promise<PreparedImageData> => {
+/** A smaller upright copy for display, OCR and upload. */
+const preparePhoto = async (asset: ImagePicker.ImagePickerAsset): Promise<PreparedImageData> => {
   const longestSide = Math.max(asset.width || 0, asset.height || 0);
   const resize = longestSide > 1920
     ? [{ resize: asset.width >= asset.height ? { width: 1920 } : { height: 1920 } }]
     : [];
-
+  const web = Platform.OS === 'web';
   const manipulated = await ImageManipulator.manipulateAsync(asset.uri, resize, {
-    base64: true,
+    base64: web,
     compress: 0.85,
     format: ImageManipulator.SaveFormat.JPEG,
-  });
-
-  if (!manipulated.base64) {
-    throw new Error('Could not prepare image data.');
-  }
-
+  }).finally(() => deletePhoto(asset.uri));
   return {
-    dataUri: `data:image/jpeg;base64,${manipulated.base64}`,
-    uri: manipulated.uri,
+    uri: web ? `data:image/jpeg;base64,${manipulated.base64}` : manipulated.uri,
     size: {
       width: manipulated.width,
       height: manipulated.height,
     },
   };
 };
+
+/** Pickers and the image editor leave copies in the cache. Keep none of them. */
+function deletePhoto(uri: string | null) {
+  if (Platform.OS === 'web' || !uri?.startsWith(Paths.cache.uri)) return;
+  try { new File(uri).delete(); } catch { /* iOS can already have cleared the cache. */ }
+}
+
+/** Only an upload needs the photo as text. On-device OCR reads the file. */
+const photoDataUri = async (uri: string): Promise<string> => (
+  uri.startsWith('data:') ? uri : `data:image/jpeg;base64,${await new File(uri).base64()}`
+);
+
+/** Show a streamed answer about twelve times a second. Each update formats the
+ * whole answer again, and a fast model sends many more pieces than that. */
+async function showStream(stream: AsyncIterable<string>, signal: AbortSignal, show: (text: string) => void): Promise<string> {
+  let text = '';
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    for await (const chunk of stream) {
+      if (signal.aborted) return text;
+      text += chunk;
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        if (!signal.aborted) show(text);
+      }, 80);
+    }
+    if (!signal.aborted) show(text);
+    return text;
+  } finally { clearTimeout(timer); }
+}
+
+/** Closed sheets stay mounted for their closing animation. Do not run them for
+ * every letter typed on the main screen. */
+const whileHidden = (previous: { visible: boolean }, next: { visible: boolean }) => !previous.visible && !next.visible;
 
 type AppStyles = ReturnType<typeof createStyles>;
 
@@ -1029,6 +1009,7 @@ export default function App() {
 }
 
 function AppContent() {
+  const locale = useLocale();
   const colorScheme = useColorScheme();
   const { width: viewportWidth, fontScale } = useWindowDimensions();
   const { increaseContrast } = useNativePreferences();
@@ -1061,7 +1042,6 @@ function AppContent() {
   const [isFuriganaLoading, setIsFuriganaLoading] = useState(false);
   const [imageMode, setImageMode] = useState<ImageMode>('vlm');
   const [imageUri, setImageUri] = useState<string | null>(null);
-  const [imageBase64, setImageBase64] = useState<string | null>(null);
   const [imageSize, setImageSize] = useState<ImageSize | null>(null);
   const [overlayItems, setOverlayItems] = useState<OverlayItem[]>([]);
   const [busyState, setBusyState] = useState<BusyState>('idle');
@@ -1113,11 +1093,19 @@ function AppContent() {
     setNotice(null);
   };
 
-  useEffect(() => {
+  const stopSpeaking = useEffectEvent(() => {
+    if (!isSpeaking) return;
     void Speech.stop();
     setIsSpeaking(false);
-    return () => { void Speech.stop(); };
-  }, [targetText, targetLang]);
+  });
+  useEffect(() => { stopSpeaking(); }, [targetText, targetLang]);
+  useEffect(() => () => { void Speech.stop(); }, []);
+  // Finished results of the current photo, by mode and languages.
+  const photoResults = useRef(new Map<string, {
+    source: string; target: string; items: OverlayItem[]; notice: string | null; format: ResultFormat;
+  }>());
+  useEffect(() => () => deletePhoto(imageUri), [imageUri]);
+  useEffect(() => { photoResults.current.clear(); }, [imageUri, settings]);
 
   useEffect(() => {
     if (smokeScene !== 'main-keyboard' && smokeScene !== 'main-keyboard-dismiss') return;
@@ -1184,7 +1172,6 @@ function AppContent() {
     setFuriganaTokens(null);
     setIsFuriganaLoading(false);
     imageLanguageContextRef.current = false;
-    setImageBase64(null);
     setImageUri(null);
     setImageSize(null);
     setOverlayItems([]);
@@ -1342,7 +1329,6 @@ function AppContent() {
       setSourceText('カフェ');
       setTargetText('Running native image provider smoke...');
       setImageUri(SMOKE_IMAGE_URI);
-      setImageBase64(SMOKE_IMAGE_URI);
       setImageSize({ width: 400, height: 300 });
       setNotice('Smoke: running VLM, OCR, and OCR-line translation against a local mock provider.');
       return;
@@ -1426,7 +1412,6 @@ function AppContent() {
       setSourceText('カフェ\n入口');
       setTargetText('Cafe\nEntrance');
       setImageUri(SMOKE_IMAGE_URI);
-      setImageBase64(SMOKE_IMAGE_URI);
       setImageSize({ width: 400, height: 300 });
       setOverlayItems([
         {
@@ -1454,7 +1439,6 @@ function AppContent() {
       setSourceText('カフェ\n入口');
       setTargetText('Cafe\nEntrance');
       setImageUri(SMOKE_IMAGE_URI);
-      setImageBase64(SMOKE_IMAGE_URI);
       setImageSize({ width: 400, height: 300 });
       setOverlayItems([
         {
@@ -1541,7 +1525,7 @@ function AppContent() {
         }
       })
       .catch(() => {
-        if (isMounted) setNotice('Could not read device settings. Your saved copy has been kept.');
+        if (isMounted) setNotice(t('Could not read device settings. Your saved copy has been kept.'));
       })
       .finally(() => {
         if (isMounted) {
@@ -1573,8 +1557,12 @@ function AppContent() {
     // Start after local startup or closing an editor. A slow iCloud fetch
     // must not gate the trip journal, first setup, or a local save.
     void refresh();
-    // Also recover from an offline save while the app stays in the foreground.
-    const timer = setInterval(() => { void refresh(); }, 30_000);
+    // Retry a failed upload soon. Once synced, look for changes from other
+    // devices every five minutes: each pass wakes the radio for ten iCloud calls.
+    const timer = setInterval(() => {
+      const { state, lastSyncedAt = 0 } = getMobileSettingsSyncStatus();
+      if (state !== 'synced' || Date.now() - lastSyncedAt > 300_000) void refresh();
+    }, 30_000);
     return () => { disposed = true; clearInterval(timer); subscription.remove(); };
   }, [isReady, showSettings, showWelcomeWizard, smokeScene]);
 
@@ -1955,7 +1943,6 @@ function AppContent() {
           setResultFormat('markdown');
           setImageMode('ocr');
           setImageUri(SMOKE_IMAGE_URI);
-          setImageBase64(SMOKE_IMAGE_URI);
           setImageSize({ width: 400, height: 300 });
           setOverlayItems([]);
           setTargetText('Running native image provider smoke...');
@@ -2189,8 +2176,11 @@ function AppContent() {
 
         let installed = await loadInstalledModelPacks();
         const installAndValidate = async (modelId: OfflineModelId, sourceUris?: string[]) => {
+          // The smoke script can supply the files, so a slow connection does not fail the check.
+          const supplied = new Directory(Paths.document, 'tabitomo-smoke-models', modelId);
           const result = await installOfflineModel({
-            modelId, sourceUris,
+            modelId,
+            sourceUris: sourceUris ?? (supplied.exists ? supplied.list().map((entry) => entry.uri) : undefined),
             existingInstalled: installed,
             onStatus: (status) => {
               if (!isCancelled) setNotice(`Smoke ${modelId}: ${status}`);
@@ -2245,6 +2235,10 @@ function AppContent() {
         const ocr = await recognizeTextWithNativePPOCRAsync(imageFile.uri, 'ppocr-v6-small', ocrPack.rootUri);
         if (ocr.items.length === 0) {
           throw new Error('PP-OCR completed but detected no text in the deterministic CAFE fixture.');
+        }
+        // A flipped or mirrored image still produces boxes, but not the right letters.
+        if (!/caf[eé]/i.test(ocr.items.map((item) => item.text).join(' '))) {
+          throw new Error('PP-OCR detected text but did not read the deterministic CAFE fixture.');
         }
 
         const result = {
@@ -2315,6 +2309,21 @@ function AppContent() {
     return () => {
       isCancelled = true;
     };
+  }, [smokeScene]);
+
+  useEffect(() => {
+    if (smokeScene !== 'local-model-benchmark') return;
+    setBusyState('transcribing');
+    runModelBenchmark(getReadyInstalledModelPackById, setNotice)
+      .catch((error: unknown) => ({
+        passed: false, status: 'failed',
+        error: (error instanceof Error ? error.message : 'Benchmark failed.').replace(/file:\/\/[^\s"')]+/g, '[local-file-uri]'),
+      }))
+      .then((result) => {
+        writeLocalModelRuntimeSmokeResult(result);
+        setNotice(`Benchmark ${result.status}`);
+        setBusyState('idle');
+      });
   }, [smokeScene]);
 
   useEffect(() => {
@@ -2440,24 +2449,25 @@ function AppContent() {
   const textConfigGuidance = useMemo<ConfigGuidance | null>(() => {
     if (textMode === 'translation' && !isTextTranslationConfigured(settings)) {
       return {
-        title: 'Translation setup needed',
-        message: 'Choose a provider in Settings to start translating.',
-        actionLabel: 'Open Settings',
+        title: t('Translation setup needed'),
+        message: t('Choose a provider in Settings to start translating.'),
+        actionLabel: t('Open Settings'),
         target: settings.provider === 'custom' ? 'translation' : 'general',
       };
     }
 
     if (textMode !== 'translation' && !hasGeneralAISettings(settings)) {
       return {
-        title: `${textModeTitle(textMode)} setup needed`,
-        message: 'Add General AI in Settings to use explanations, Q&A, and furigana.',
-        actionLabel: 'Open Settings',
+        title: textMode === 'qa' ? t('Answer setup needed') : t('Explanation setup needed'),
+        message: t('Add General AI in Settings to use explanations, Q&A, and furigana.'),
+        actionLabel: t('Open Settings'),
         target: 'general',
       };
     }
 
     return null;
-  }, [settings, textMode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- t() reads the locale
+  }, [locale, settings, textMode]);
 
   const activeConfigGuidance = configGuidanceOverride ?? textConfigGuidance;
 
@@ -2478,7 +2488,7 @@ function AppContent() {
     setSettingsInitialJumpId(null);
     setConfigGuidanceOverride(null);
     setShowWelcomeWizard(false);
-    setNotice('Settings saved securely on this device.');
+    setNotice(t('Settings saved securely on this device.'));
   };
 
   const handleWelcomeComplete = async (nextSettings: AISettings) => {
@@ -2487,7 +2497,7 @@ function AppContent() {
     setHasSavedProfile(true);
     setSettings(persisted);
     setShowWelcomeWizard(false);
-    setNotice('Setup saved securely on this device.');
+    setNotice(t('Setup saved securely on this device.'));
   };
 
   const handleWelcomeSkip = () => {
@@ -2528,7 +2538,6 @@ function AppContent() {
 
     if (nextMode !== 'translation') {
       setImageUri(null);
-      setImageBase64(null);
       setImageSize(null);
       setOverlayItems([]);
     }
@@ -2609,7 +2618,7 @@ function AppContent() {
       if (options.silent) {
         return;
       }
-      showError('Source and target languages must be different.');
+      showError(t('Source and target languages must be different.'));
       return;
     }
 
@@ -2617,7 +2626,7 @@ function AppContent() {
       if (options.silent) {
         return;
       }
-      showError('Configure General AI or Translation settings first.');
+      showError(t('Configure General AI or Translation settings first.'));
       openSettingsAt(settings.provider === 'custom' ? 'translation' : 'general');
       return;
     }
@@ -2626,7 +2635,7 @@ function AppContent() {
       if (options.silent) {
         return;
       }
-      showError(`Configure General AI settings first to use ${textModeTitle(mode).toLowerCase()} mode.`);
+      showError(t('Add General AI in Settings to use explanations, Q&A, and furigana.'));
       openSettingsAt('general');
       return;
     }
@@ -2678,21 +2687,13 @@ function AppContent() {
       const stream = mode === 'explanation'
         ? explainTextStream(trimmedText, sourceLang, targetLang, settings, abortController.signal)
         : answerQuestionStream(trimmedText, sourceLang, targetLang, settings, abortController.signal);
-      let streamedText = '';
-
-      for await (const chunk of stream) {
-        if (abortController.signal.aborted) {
-          break;
-        }
-        streamedText += chunk;
-        setTargetText(streamedText);
-      }
+      await showStream(stream, abortController.signal, setTargetText);
     } catch (error) {
       if (abortController.signal.aborted || isAbortError(error)) {
         return;
       }
       setTargetText('');
-      const message = error instanceof Error ? error.message : `${textModeTitle(mode)} failed.`;
+      const message = errorText(error, 'The request failed. Try again.');
       if (options.silent) {
         setWorkspaceError(message);
         setNotice(message);
@@ -2723,10 +2724,10 @@ function AppContent() {
   };
 
   const voice = useVoiceInput({
-    settings, locale: nativeSpeechLocale(sourceLang), modelId: getSelectedLocalASRModelId(settings),
+    settings, sourceLang, locale: speechLocale(sourceLang), modelId: localASRModelId(settings, sourceLang),
     getPack: async id => getReadyInstalledModelPackById(await loadInstalledModelPacks(), id),
     onSetup: () => {
-      showError('Choose a speech server and model. Remote services also need an API key.');
+      showError(t('Choose a speech server and model. Remote services also need an API key.'));
       openSettingsAt('speech');
     },
     onStart: () => { Keyboard.dismiss(); holdCurrentDraft(); },
@@ -2734,7 +2735,7 @@ function AppContent() {
     onFinal: text => {
       setVoicePreview(null);
       setSourceText(text);
-      setNotice('Speech transcribed.');
+      setNotice(t('Speech transcribed.'));
       void handleRunTextMode(text);
     },
     onError: showError, notify: setNotice,
@@ -2774,7 +2775,7 @@ function AppContent() {
       || showSettings
       || showWelcomeWizard
       || languagePickerTarget
-      || imageBase64
+      || imageUri
       || busyState !== 'idle'
       || isVoiceRecording
     ) {
@@ -2827,7 +2828,7 @@ function AppContent() {
     };
   }, [
     busyState,
-    imageBase64,
+    imageUri,
     languagePickerTarget,
     isVoiceRecording,
     settings,
@@ -2846,8 +2847,11 @@ function AppContent() {
     setSourceLang(targetLang);
     setTargetLang(sourceLang);
     if (!imageUri) {
-      setSourceText(targetText);
-      setTargetText(sourceText);
+      // Without a result, swapping would erase what the user typed.
+      if (targetText.trim()) {
+        setSourceText(targetText);
+        setTargetText(sourceText);
+      }
     } else {
       setTargetText('');
       setOverlayItems([]);
@@ -2866,11 +2870,11 @@ function AppContent() {
     }
     setIsSpeaking(true);
     Speech.speak(text, {
-      language: targetText ? targetLang : sourceLang,
+      language: speechLocale(targetText ? targetLang : sourceLang),
       rate: 0.95,
       onDone: () => setIsSpeaking(false),
       onStopped: () => setIsSpeaking(false),
-      onError: () => { setIsSpeaking(false); showError('Could not play audio. Try again.'); },
+      onError: () => { setIsSpeaking(false); showError(t('Could not play audio. Try again.')); },
     });
   };
 
@@ -2881,7 +2885,7 @@ function AppContent() {
     try {
       await Clipboard.setStringAsync(targetText);
     } catch {
-      showError('Could not copy the result. Try again.');
+      showError(t('Could not copy the result. Try again.'));
       return;
     }
     if (resultCopyResetTimerRef.current) {
@@ -2892,7 +2896,7 @@ function AppContent() {
       setResultCopied(false);
       resultCopyResetTimerRef.current = null;
     }, 2000);
-    setNotice(`${textModeTitle(textMode)} copied.`);
+    setNotice(t('Result copied.'));
   };
 
   const resetImageWorkspace = () => {
@@ -2913,13 +2917,31 @@ function AppContent() {
   };
 
   const handlePickImage = async (source: 'camera' | 'library') => {
-    cancelWorkspaceRequest();
+    // Closing the picker must not send a finished question again.
+    const settled = Boolean(targetText || workspaceError);
+    const previousError = workspaceError;
+    if (settled) holdCurrentDraft();
+    else cancelWorkspaceRequest();
     const pickerController = new AbortController();
     imageActionAbortRef.current = pickerController;
 
     try {
       setBusyState('image');
       setNotice(null);
+
+      // iOS does not ask by itself when the picker opens the camera.
+      if (source === 'camera' && Platform.OS !== 'web') {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (pickerController.signal.aborted) return;
+        if (!permission.granted) {
+          setWorkspaceError(previousError);
+          Alert.alert(t('Camera access'), t('Allow camera access in Settings to take a photo.'), [
+            { text: t('Cancel'), style: 'cancel' },
+            { text: t('Open device settings'), onPress: () => { void Linking.openSettings().catch(() => {}); } },
+          ]);
+          return;
+        }
+      }
 
       const result = source === 'camera'
         ? await ImagePicker.launchCameraAsync({
@@ -2929,26 +2951,33 @@ function AppContent() {
           })
         : await ImagePicker.launchImageLibraryAsync({
             mediaTypes: ['images'],
-            quality: 0.9,
+            // Any other value makes the picker encode the full photo once more.
+            quality: 1,
             base64: false,
           });
 
       if (pickerController.signal.aborted) return;
       if (result.canceled || !result.assets[0]) {
-        setBusyState('idle');
+        setWorkspaceError(previousError);
         return;
       }
 
-      const prepared = await buildImageDataUri(result.assets[0]);
-      if (pickerController.signal.aborted) return;
+      const prepared = await preparePhoto(result.assets[0]);
+      if (pickerController.signal.aborted) {
+        deletePhoto(prepared.uri);
+        return;
+      }
       resetImageWorkspace();
       const languageContext = enterImageLanguageContext();
       setImageUri(prepared.uri);
-      setImageBase64(prepared.dataUri);
       setImageSize(prepared.size);
-      await handleProcessImage(prepared.dataUri, prepared.uri, languageContext);
+      await handleProcessImage(prepared.uri, languageContext);
     } catch (error) {
-      if (!pickerController.signal.aborted) showError(error instanceof Error ? error.message : 'Image translation failed.');
+      if (!pickerController.signal.aborted) {
+        // Keep the message. An automatic retry of the draft would clear it.
+        holdCurrentDraft();
+        showError(errorText(error, t('Image translation failed.')));
+      }
     } finally {
       if (imageActionAbortRef.current === pickerController) {
         imageActionAbortRef.current = null;
@@ -2961,19 +2990,17 @@ function AppContent() {
     resetImageWorkspace();
     setImageMode('ocr');
     setImageUri(prepared.uri);
-    setImageBase64(prepared.dataUri);
     setImageSize(prepared.size);
     setResultFormat('plain');
     setNotice('Device QA image ready for Vision OCR or OCR overlay.');
   };
 
   const handleProcessImage = async (
-    dataUri = imageBase64,
-    nativeImageUri = imageUri,
+    photoUri = imageUri,
     languageContext?: { source: LanguageCode; target: LanguageCode },
     mode: ImageMode = imageMode
   ) => {
-    if (!dataUri) {
+    if (!photoUri) {
       return;
     }
 
@@ -2985,7 +3012,7 @@ function AppContent() {
     const processTargetLang = languageContext?.target ?? targetLang;
 
     if (processSourceLang === processTargetLang) {
-      showError('Source and target languages must be different.');
+      showError(t('Source and target languages must be different.'));
       return;
     }
 
@@ -3004,9 +3031,9 @@ function AppContent() {
       const setupIssue = imageSetupIssue(settings, mode, Platform.OS === 'ios');
       if (setupIssue) {
         setConfigGuidanceOverride({
-          title: mode === 'ocr' ? 'OCR setup needed' : 'Vision translation setup needed',
+          title: mode === 'ocr' ? t('OCR setup needed') : t('Vision translation setup needed'),
           message: setupIssue,
-          actionLabel: 'Open Settings',
+          actionLabel: t('Open Settings'),
           target: 'image',
         });
         return;
@@ -3019,73 +3046,62 @@ function AppContent() {
 
       if (mode === 'vlm' && !vlmUsesLocalOCR) {
         setResultFormat('markdown');
-        let streamedText = '';
-        for await (const chunk of streamTranslateImageWithVLM(dataUri, processSourceLang, processTargetLang, settings, signal)) {
-          if (signal.aborted) return;
-          streamedText += chunk;
-          setTargetText(streamedText);
+        const answer = await showStream(
+          streamTranslateImageWithVLM(await photoDataUri(photoUri), processSourceLang, processTargetLang, settings, signal),
+          signal, setTargetText,
+        );
+        if (!signal.aborted) {
+          photoResults.current.set(photoResultKey(mode, processSourceLang, processTargetLang), { source: '', target: answer, items: [], notice: null, format: 'markdown' });
         }
         return;
       }
 
       let ocrTexts: OCRTextLocation[];
+      let readBy: string | null = null;
       if (settings.imageOCR.provider === 'local-ppocr' && !settings.imageOCR.useGeneralAI) {
         if (Platform.OS !== 'ios') {
-          throw new Error('Local PP-OCR currently requires the native iOS build. Use cloud OCR on this platform.');
+          throw new Error(t('Local PP-OCR currently requires the native iOS build. Use cloud OCR on this platform.'));
         }
-        if (!nativeImageUri) {
-          throw new Error('A local image file is required for native OCR.');
-        }
-
-        const installed = await loadInstalledModelPacks();
-        const pack = getReadyInstalledModelPackById(installed, 'ppocr-v6-small');
-        if (pack) {
-          try {
-            const result = await recognizeTextWithNativePPOCRAsync(nativeImageUri, 'ppocr-v6-small', pack.rootUri);
-            if (signal.aborted) return;
-            ocrTexts = result.items;
-            setNotice(`Text recognized with ${pack.label || 'PP-OCR v6 Small'}.`);
-          } catch {
-            if (signal.aborted) return;
-            setNotice('PP-OCR could not process this image. Apple Vision was used instead.');
-            ocrTexts = await recognizeTextInImageAsync(
-              nativeImageUri,
-              nativeVisionOCRLanguages(processSourceLang)
-            );
-          }
-        } else {
-          setNotice('PP-OCR is not ready. Apple Vision was used instead.');
-          ocrTexts = await recognizeTextInImageAsync(
-            nativeImageUri,
-            nativeVisionOCRLanguages(processSourceLang)
-          );
-        }
+        const result = await readPhotoOnDevice(photoUri, processSourceLang, async () => (
+          getReadyInstalledModelPackById(await loadInstalledModelPacks(), 'ppocr-v6-small')
+        ));
+        if (signal.aborted) return;
+        ocrTexts = result.lines;
+        readBy = result.notice;
+        setNotice(readBy);
       } else {
-        ocrTexts = await performOCR(dataUri, settings, signal);
+        ocrTexts = await performOCR(await photoDataUri(photoUri), settings, signal);
       }
 
       if (signal.aborted) return;
       if (!ocrTexts.length) {
-        setNotice('No readable text found.');
+        setNotice(t('No readable text found.'));
         return;
       }
 
-      const translations = await translateOCRLines(ocrTexts, processSourceLang, processTargetLang, settings, signal);
-      const translatedItems = ocrTexts.map((item, index) => ({
-        id: String(index), source: item.text, translation: translations[index],
-        location: item.location, rotate_rect: item.rotate_rect,
-      }));
-
-      if (signal.aborted) return;
-      setOverlayItems(vlmUsesLocalOCR ? [] : translatedItems);
-      setSourceText(ocrTexts.map((item) => item.text).join('\n'));
+      const showTranslations = (translations: readonly (string | undefined)[]) => {
+        if (signal.aborted) return null;
+        const items = ocrTexts.flatMap((item, index) => translations[index] === undefined ? [] : [{
+          id: String(index), source: item.text, translation: translations[index],
+          location: item.location, rotate_rect: item.rotate_rect,
+        }]);
+        const shown = { items: vlmUsesLocalOCR ? [] : items, target: items.map((item) => item.translation).join('\n') };
+        setOverlayItems(shown.items);
+        setTargetText(shown.target);
+        return shown;
+      };
+      const source = ocrTexts.map((item) => item.text).join('\n');
+      setSourceText(source);
       setResultFormat('plain');
       setFuriganaTokens(null);
-      setTargetText(translatedItems.map((item) => item.translation).join('\n'));
+      // A long menu takes several requests. Show each part when it arrives.
+      const shown = showTranslations(await translateOCRLines(ocrTexts, processSourceLang, processTargetLang, settings, signal, showTranslations));
+      if (shown) photoResults.current.set(photoResultKey(mode, processSourceLang, processTargetLang), { ...shown, source, notice: readBy, format: 'plain' });
     } catch (error) {
       if (!signal.aborted && !isAbortError(error)) {
         setTargetText('');
-        showError(error instanceof Error ? error.message : 'Image translation failed.');
+        setOverlayItems([]);
+        showError(errorText(error, t('Image translation failed.')));
       }
     } finally {
       if (imageActionAbortRef.current === controller) {
@@ -3097,7 +3113,20 @@ function AppContent() {
 
   const handleSelectImageMode = (mode: ImageMode) => {
     setImageMode(mode);
-    if (imageBase64) void handleProcessImage(imageBase64, imageUri, undefined, mode);
+    if (!imageUri) return;
+    // Going back to a finished result must not read and pay for the photo again.
+    const saved = photoResults.current.get(photoResultKey(mode, sourceLang, targetLang));
+    if (!saved) {
+      void handleProcessImage(imageUri, undefined, mode);
+      return;
+    }
+    cancelWorkspaceRequest();
+    setSourceText(saved.source);
+    setTargetText(saved.target);
+    setOverlayItems(saved.items);
+    setResultFormat(saved.format);
+    setFuriganaTokens(null);
+    setNotice(saved.notice);
   };
 
 
@@ -3106,7 +3135,6 @@ function AppContent() {
     setSourceText('');
     setTargetText('');
     setImageUri(null);
-    setImageBase64(null);
     setImageSize(null);
     setOverlayItems([]);
     setResultFormat('plain');
@@ -3135,7 +3163,7 @@ function AppContent() {
           <StatusBar style={theme.statusBarStyle} />
           <View style={styles.loading}>
             <ActivityIndicator size="large" color={theme.accent} />
-            <Text style={styles.loadingText}>Loading tabitomo...</Text>
+            <Text style={styles.loadingText}>{t('Loading tabitomo...')}</Text>
           </View>
         </View>
       </AppThemeContext.Provider>
@@ -3149,7 +3177,7 @@ function AppContent() {
       <View style={[styles.sourceToolbarGroup, isCompactViewport && styles.sourceToolbarGroupCompact]}>
         <IconButton
           icon={isVoiceRecording ? MicOff : Mic}
-          label={isVoiceRecording ? 'Stop' : 'Speak'}
+          label={isVoiceRecording ? t('Stop') : t('Speak')}
           onPress={isVoiceRecording ? voice.stop : voice.start}
           disabled={!!imageUri || busyState === 'translating' || busyState === 'image' || busyState === 'transcribing'}
           emphasized={isVoiceRecording}
@@ -3159,7 +3187,7 @@ function AppContent() {
         />
         <IconButton
           icon={Camera}
-          label="Camera"
+          label={t('Camera')}
           onPress={() => handlePickImage('camera')}
           disabled={isBusy(busyState)}
           compact
@@ -3168,7 +3196,7 @@ function AppContent() {
         />
         <IconButton
           icon={ImageIcon}
-          label="Album"
+          label={t('Album')}
           onPress={() => handlePickImage('library')}
           disabled={isBusy(busyState)}
           compact
@@ -3179,10 +3207,10 @@ function AppContent() {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={textModeActionLabel(textMode)}
-        onPress={() => { actionFeedback(); Keyboard.dismiss(); if (imageBase64) void handleProcessImage(); else void handleRunTextMode(); }}
-        disabled={(!imageBase64 && !canRunTextMode) || isBusy(busyState)}
-        accessibilityState={{ disabled: (!imageBase64 && !canRunTextMode) || isBusy(busyState), busy: isBusy(busyState) }}
-        style={({ pressed }) => [styles.translateButton, usesLargeText && styles.translateButtonLargeText, ((!imageBase64 && !canRunTextMode) || isBusy(busyState)) && styles.translateButtonDisabled, pressed && styles.buttonPressed]}
+        onPress={() => { actionFeedback(); Keyboard.dismiss(); if (imageUri) void handleProcessImage(); else void handleRunTextMode(); }}
+        disabled={(!imageUri && !canRunTextMode) || isBusy(busyState)}
+        accessibilityState={{ disabled: (!imageUri && !canRunTextMode) || isBusy(busyState), busy: isBusy(busyState) }}
+        style={({ pressed }) => [styles.translateButton, usesLargeText && styles.translateButtonLargeText, ((!imageUri && !canRunTextMode) || isBusy(busyState)) && styles.translateButtonDisabled, pressed && styles.buttonPressed]}
       >
         <Text style={styles.translateButtonText}>{textModeActionLabel(textMode)}</Text>
       </Pressable>
@@ -3194,7 +3222,7 @@ function AppContent() {
     <View style={[styles.languageBar, usesLargeText && styles.languageBarLargeText, usesTargetOnlyLanguageBar && styles.languageBarTargetOnly]}>
       {usesTargetOnlyLanguageBar ? (
         <View style={[styles.targetLanguageOnly, usesLargeText && styles.targetLanguageOnlyLargeText]}>
-          <Text numberOfLines={usesLargeText ? undefined : 1} style={styles.languageBarLabel}>Target Language</Text>
+          <Text numberOfLines={usesLargeText ? undefined : 1} style={styles.languageBarLabel}>{t('Target Language')}</Text>
           <View style={[styles.targetLanguageButtonRow, usesLargeText && styles.targetLanguageButtonRowLargeText]}>
             <LanguageButton disabled={isVoiceRecording || busyState === 'transcribing'} code={targetLang} align="right" onPress={() => setLanguagePickerTarget('target')} />
           </View>
@@ -3202,7 +3230,7 @@ function AppContent() {
       ) : (
         <>
           <LanguageButton disabled={isVoiceRecording || busyState === 'transcribing'} code={sourceLang} onPress={() => setLanguagePickerTarget('source')} />
-          <IconButton icon={ArrowLeftRight} label="Swap" onPress={handleSwapLanguages} disabled={isVoiceRecording || busyState === 'transcribing'} compact quiet />
+          <IconButton icon={ArrowLeftRight} label={t('Swap')} onPress={handleSwapLanguages} disabled={isVoiceRecording || busyState === 'transcribing'} compact quiet />
           <LanguageButton disabled={isVoiceRecording || busyState === 'transcribing'} code={targetLang} onPress={() => setLanguagePickerTarget('target')} />
         </>
       )}
@@ -3242,12 +3270,12 @@ function AppContent() {
                     <View style={[styles.panel, isCompactViewport && styles.panelCompact, splitTranslation && styles.tabletPanel, sourceInputFocused && styles.panelFocused]}>
                       <View style={[styles.panelHeader, usesLargeText && styles.panelHeaderLargeText]}>
                         <View style={styles.panelTitleRow}>
-                          <Text style={styles.panelTitle}>{imageUri ? 'Photo' : textMode === 'qa' ? 'Your question' : 'Source'}</Text>
+                          <Text style={styles.panelTitle}>{imageUri ? t('Photo') : textMode === 'qa' ? t('Your question') : t('Source')}</Text>
                         </View>
                         {!imageUri && textMode === 'qa' && <GuideQuestionLink question={sourceText}
                           disabled={isVoiceRecording || busyState === 'transcribing'} notify={setNotice} />}
-                        {(!!sourceText || !!imageUri) && <Pressable accessibilityRole="button" accessibilityLabel="Clear" disabled={isVoiceRecording || busyState === 'transcribing'} onPress={handleClear} style={({ pressed }) => [styles.clearButton, (isVoiceRecording || busyState === 'transcribing') && styles.disabled, pressed && styles.buttonPressed]}>
-                          <Text style={styles.clearButtonText}>Clear</Text>
+                        {(!!sourceText || !!imageUri) && <Pressable accessibilityRole="button" accessibilityLabel={t('Clear')} disabled={isVoiceRecording || busyState === 'transcribing'} onPress={handleClear} style={({ pressed }) => [styles.clearButton, (isVoiceRecording || busyState === 'transcribing') && styles.disabled, pressed && styles.buttonPressed]}>
+                          <Text style={styles.clearButtonText}>{t('Clear')}</Text>
                         </Pressable>}
                       </View>
                       {!imageUri && <View
@@ -3260,7 +3288,7 @@ function AppContent() {
                       >
                         <TextInput
                           ref={sourceInputRef}
-                          accessibilityLabel="Source text"
+                          accessibilityLabel={t('Source text')}
                           value={voicePreview ?? sourceText}
                           onChangeText={handleEditSource}
                           editable={!isVoiceRecording && busyState !== 'transcribing'}
@@ -3287,8 +3315,8 @@ function AppContent() {
                         />
                         <View style={styles.imageToolbar}>
                           <View style={styles.imageModeBar}>
-                            <SegmentButton label="Vision translation" active={imageMode === 'vlm'} onPress={() => handleSelectImageMode('vlm')} />
-                            <SegmentButton label={supportsOCROverlay(settings.imageOCR) ? 'OCR overlay' : 'OCR text'} active={imageMode === 'ocr'} onPress={() => handleSelectImageMode('ocr')} />
+                            <SegmentButton label={t('Vision translation')} active={imageMode === 'vlm'} onPress={() => handleSelectImageMode('vlm')} />
+                            <SegmentButton label={supportsOCROverlay(settings.imageOCR) ? t('OCR overlay') : t('OCR text')} active={imageMode === 'ocr'} onPress={() => handleSelectImageMode('ocr')} />
                           </View>
                         </View>
                       </>
@@ -3301,7 +3329,7 @@ function AppContent() {
                       <View style={styles.panelTitleRow}>
                         <Text style={styles.panelTitle}>{textModeTitle(textMode)}</Text>
                       </View>
-                      <Text style={styles.panelMeta}>{SUPPORTED_LANGUAGES[targetLang]}</Text>
+                      <Text style={styles.panelMeta}>{languageName(targetLang)}</Text>
                     </View>
                     {workspaceError && <Text accessibilityRole="alert" style={styles.configStatus}>{workspaceError}</Text>}
                     {targetText ? (
@@ -3313,7 +3341,7 @@ function AppContent() {
                     ) : busyState === 'translating' || busyState === 'image' ? (
                       <View accessibilityLiveRegion="polite" style={styles.resultEmpty}>
                         <ActivityIndicator size="large" color={theme.accent} />
-                        <Text style={styles.resultEmptyTitle}>{busyState === 'image' ? 'Reading your photo…' : textModeBusyText(textMode)}</Text>
+                        <Text style={styles.resultEmptyTitle}>{busyState === 'image' ? t('Reading your photo…') : textModeBusyText(textMode)}</Text>
                       </View>
                     ) : activeConfigGuidance ? (
                       <ConfigGuidanceCard
@@ -3325,14 +3353,14 @@ function AppContent() {
                         <Text accessibilityElementsHidden style={styles.resultEmptyMark}>—</Text>
                       </View>
                     )}
-                    {isFuriganaLoading && <Text style={styles.furiganaStatus}>Adding furigana...</Text>}
-                    {!!targetText && (busyState === 'translating' || busyState === 'image') && <View accessibilityLiveRegion="polite" style={styles.resultProgress}><ActivityIndicator size="small" color={theme.accentStrong} /><Text style={styles.settingsHelp}>Generating…</Text></View>}
+                    {isFuriganaLoading && <Text style={styles.furiganaStatus}>{t('Adding furigana...')}</Text>}
+                    {!!targetText && (busyState === 'translating' || busyState === 'image') && <View accessibilityLiveRegion="polite" style={styles.resultProgress}><ActivityIndicator size="small" color={theme.accentStrong} /><Text style={styles.settingsHelp}>{t('Generating…')}</Text></View>}
                     {!!targetText && (
                       <View style={styles.resultActions}>
-                        <IconButton icon={isSpeaking ? MicOff : Volume2} label={isSpeaking ? 'Stop audio' : 'Listen'} onPress={handleSpeak} compact disabled={busyState === 'translating' || busyState === 'image'} />
+                        <IconButton icon={isSpeaking ? MicOff : Volume2} label={isSpeaking ? t('Stop audio') : t('Listen')} onPress={handleSpeak} compact disabled={busyState === 'translating' || busyState === 'image'} />
                         <IconButton
                           icon={resultCopied ? Check : Copy}
-                          label={resultCopied ? 'Copied' : 'Copy'}
+                          label={resultCopied ? t('Copied') : t('Copy')}
                           onPress={handleCopy}
                           compact
                         />
@@ -3353,7 +3381,7 @@ function AppContent() {
               <View pointerEvents="none" accessibilityLiveRegion="polite" style={styles.busyOverlay}>
                 <ActivityIndicator color={theme.inverseText} />
                 <Text style={styles.busyText}>
-                  {busyState === 'recording' ? 'Recording...' : 'Transcribing...'}
+                  {busyState === 'recording' ? t('Recording...') : t('Transcribing...')}
                 </Text>
               </View>
             )}
@@ -3379,11 +3407,12 @@ function AppContent() {
           onSave={handleSaveSettings}
           onSettingsDeleted={() => {
             cancelWorkspaceRequest();
+            leaveImageLanguageContext();
             translationCacheRef.current.clear();
             setSettings(normalizeSettings(DEFAULT_SETTINGS));
             setHasSavedProfile(false);
             setSourceText(''); setTargetText(''); setFuriganaTokens(null);
-            setImageUri(null); setImageBase64(null); setImageSize(null); setOverlayItems([]);
+            setImageUri(null); setImageSize(null); setOverlayItems([]);
             setShowSettings(false);
           }}
           smokeVariant={smokeScene === 'settings-qr'
@@ -3415,24 +3444,24 @@ function AppContent() {
                 : undefined}
         />
 
-        <QRScannerSheet
-          visible={showSmokeQrScanner}
+        {showSmokeQrScanner && <QRScannerSheet
+          visible
           onClose={() => setShowSmokeQrScanner(false)}
           onScanned={(payload) => {
             setShowSmokeQrScanner(false);
             setNotice(`Smoke QR scanned: ${payload.slice(0, 24)}`);
           }}
-        />
+        />}
 
-        <DeviceQASheet
-          visible={showDeviceQA}
+        {showDeviceQA && <DeviceQASheet
+          visible
           settings={settings}
           sourceLang={sourceLang}
           targetLang={targetLang}
           currentImageUri={imageUri}
           onClose={() => setShowDeviceQA(false)}
           onImagePrepared={handleDeviceQAImagePrepared}
-        />
+        />}
         <ImageLightbox
           visible={showImageLightbox}
           uri={imageUri}
@@ -3522,7 +3551,7 @@ function ConfigGuidanceCard({
 function LanguageButton({ code, onPress, disabled = false, align = 'center' }: { code: LanguageCode; onPress: () => void; disabled?: boolean; align?: 'center' | 'right' }) {
   const { styles, theme } = useAppTheme();
   const { fontScale } = useWindowDimensions();
-  const label = `${SUPPORTED_LANGUAGES[code]} language`;
+  const label = t('{language} language', { language: languageName(code) });
   return (
     <Pressable
       accessibilityRole="button"
@@ -3532,7 +3561,7 @@ function LanguageButton({ code, onPress, disabled = false, align = 'center' }: {
       style={({ pressed }) => [styles.languageButton, disabled && styles.disabled, align === 'right' && styles.languageButtonRight, pressed && styles.buttonPressed]}
       onPress={() => { selectionFeedback(); onPress(); }}
     >
-      <Text numberOfLines={fontScale > 1.3 ? undefined : 1} style={styles.languageName}>{SUPPORTED_LANGUAGES[code]}</Text>
+      <Text numberOfLines={fontScale > 1.3 ? undefined : 1} style={styles.languageName}>{languageName(code)}</Text>
       <ChevronDown size={13} color={theme.subtleText} strokeWidth={1.8} />
     </Pressable>
   );
@@ -3543,7 +3572,7 @@ function SegmentButton({ label, active, onPress }: { label: string; active: bool
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${label} image mode`}
+      accessibilityLabel={t('{mode} image mode', { mode: label })}
       accessibilityState={{ selected: active }}
       onPress={onPress}
       style={({ pressed }) => [styles.segmentButton, active && styles.segmentButtonActive, pressed && styles.buttonPressed]}
@@ -3559,8 +3588,8 @@ function TextModeSwitcher({ mode, onChange }: { mode: TextMode; onChange: (mode:
   if (Platform.OS !== 'ios' || fontScale > 1.3) return <PortableTextModeSwitcher mode={mode} onChange={onChange} />;
   const modes: TextMode[] = ['translation', 'explanation', 'qa'];
   return <SegmentedControl
-    accessibilityLabel="Assistant mode"
-    values={['Translate', 'Explain', 'Q&A']}
+    accessibilityLabel={t('Assistant mode')}
+    values={[t('Translate'), t('Explain'), t('Q&A')]}
     selectedIndex={modes.indexOf(mode)}
     appearance={theme.name}
     fontStyle={{ fontSize: 14 * fontScale, color: theme.mutedText, fontWeight: '500' }}
@@ -3585,9 +3614,9 @@ function PortableTextModeSwitcher({ mode, onChange }: { mode: TextMode; onChange
   }, [mode, reduceMotion, usesLargeText]);
   useEffect(revealActiveMode, [revealActiveMode]);
   const options = [
-    { mode: 'translation' as const, label: 'Translate', icon: Languages },
-    { mode: 'explanation' as const, label: 'Explain', icon: ScanText },
-    { mode: 'qa' as const, label: 'Q&A', icon: MessageCircle },
+    { mode: 'translation' as const, label: t('Translate'), icon: Languages },
+    { mode: 'explanation' as const, label: t('Explain'), icon: ScanText },
+    { mode: 'qa' as const, label: t('Q&A'), icon: MessageCircle },
   ];
 
   useEffect(() => {
@@ -3632,7 +3661,7 @@ function PortableTextModeSwitcher({ mode, onChange }: { mode: TextMode; onChange
         return (
           <Pressable
             accessibilityRole="tab"
-            accessibilityLabel={`${option.label} text mode`}
+            accessibilityLabel={t('{mode} text mode', { mode: option.label })}
             accessibilityState={{ selected: active }}
             key={option.mode}
             onLayout={(event) => { tabOffsets.current[option.mode] = event.nativeEvent.layout.x; if (active) revealActiveMode(); }}
@@ -3786,7 +3815,7 @@ function AnimatedPopupPanel({
     >
       <View style={styles.languageModalRoot}>
         <Animated.View style={[styles.languageModalBackdrop, { opacity: backdropOpacity }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Dismiss panel" disabled={!dismissible} onPress={onClose} style={StyleSheet.absoluteFill} />
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Dismiss panel')} disabled={!dismissible} onPress={onClose} style={StyleSheet.absoluteFill} />
         </Animated.View>
         <Animated.View
           style={[
@@ -3804,7 +3833,7 @@ function AnimatedPopupPanel({
   );
 }
 
-function LanguagePicker({
+const LanguagePicker = memo(function LanguagePicker({
   visible,
   selected,
   onSelect,
@@ -3818,6 +3847,9 @@ function LanguagePicker({
   const { styles, theme } = useAppTheme();
   const [displayedSelected, setDisplayedSelected] = useState(selected);
   const [query, setQuery] = useState('');
+  const search = query.trim().toLowerCase();
+  const matches = languageOptions().filter(({ code, name }) =>
+    `${name} ${SUPPORTED_LANGUAGES[code]} ${code}`.toLowerCase().includes(search));
 
   useEffect(() => {
     if (visible) {
@@ -3834,12 +3866,12 @@ function LanguagePicker({
       baseBottomPadding={18}
     >
       <View style={styles.sheetHeader}>
-        <Text maxFontSizeMultiplier={2} style={styles.sheetTitle}>Choose language</Text>
-        <IconButton icon={X} label="Close" onPress={onClose} compact />
+        <Text maxFontSizeMultiplier={2} style={styles.sheetTitle}>{t('Choose language')}</Text>
+        <IconButton icon={X} label={t('Close')} onPress={onClose} compact />
       </View>
-      <TextInput accessibilityLabel="Search languages" placeholder="Search languages" placeholderTextColor={theme.mutedText} value={query} onChangeText={setQuery} clearButtonMode="while-editing" autoCorrect={false} style={styles.languageSearch} />
+      <TextInput accessibilityLabel={t('Search languages')} placeholder={t('Search languages')} placeholderTextColor={theme.mutedText} value={query} onChangeText={setQuery} clearButtonMode="while-editing" autoCorrect={false} style={styles.languageSearch} />
       <ScrollView style={styles.languageList} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-        {LANGUAGE_OPTIONS.filter((language) => `${language.name} ${language.code}`.toLowerCase().includes(query.trim().toLowerCase())).map((language) => (
+        {matches.map((language) => (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={language.name}
@@ -3860,11 +3892,11 @@ function LanguagePicker({
             {displayedSelected === language.code && <Check size={19} color={theme.accentStrong} />}
           </Pressable>
         ))}
-        {!LANGUAGE_OPTIONS.some((language) => `${language.name} ${language.code}`.toLowerCase().includes(query.trim().toLowerCase())) && <Text style={styles.settingsHelp}>No matching languages.</Text>}
+        {!matches.length && <Text style={styles.settingsHelp}>{t('No matching languages.')}</Text>}
       </ScrollView>
     </PopupPanel>
   );
-}
+}, whileHidden);
 
 async function pickConfigFile(): Promise<string | undefined> {
   const result = await DocumentPicker.getDocumentAsync({
@@ -3873,11 +3905,11 @@ async function pickConfigFile(): Promise<string | undefined> {
   });
   if (result.canceled) return;
   const asset = result.assets[0];
-  if (!asset) throw new Error('No config file was selected.');
+  if (!asset) throw new Error(t('No config file was selected.'));
   let payload: string;
   if (Platform.OS === 'web') {
     try {
-      if (!asset.file) throw new Error('Unable to read this settings file.');
+      if (!asset.file) throw new Error(t('Unable to read this settings file.'));
       payload = await asset.file.text();
     } finally {
       if (asset.uri.startsWith('blob:')) URL.revokeObjectURL(asset.uri);
@@ -3892,11 +3924,11 @@ async function pickConfigFile(): Promise<string | undefined> {
       }
     }
   }
-  if (!payload.trim()) throw new Error('The selected config file is empty.');
+  if (!payload.trim()) throw new Error(t('The selected config file is empty.'));
   return payload.trim();
 }
 
-function SetupWizard({
+const SetupWizard = memo(function SetupWizard({
   visible,
   onComplete,
   onSkip,
@@ -3973,13 +4005,13 @@ function SetupWizard({
     try {
       await onComplete(normalizeSettings(configMode === 'general' ? clearTranslationOverride(draft) : draft));
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Could not save setup. Try again.');
+      setSaveError(errorText(error, t('Could not save setup. Try again.')));
     } finally { setIsSaving(false); }
   };
 
   const requireConfigPassword = () => {
     if (!configPassword) {
-      setConfigStatus('Enter the config password first.');
+      setConfigStatus(t('Enter the config password first.'));
       return false;
     }
     return true;
@@ -3990,9 +4022,9 @@ function SetupWizard({
     try {
       const value = (await Clipboard.getStringAsync()).trim();
       setConfigPayload(value);
-      setConfigStatus(value ? 'Clipboard payload pasted.' : 'Clipboard is empty.');
+      setConfigStatus(value ? t('Clipboard payload pasted.') : t('Clipboard is empty.'));
     } catch {
-      setConfigStatus('Clipboard unavailable. Paste directly in the text field.');
+      setConfigStatus(t('Clipboard unavailable. Paste directly in the text field.'));
     } finally {
       setIsConfigBusy(false);
     }
@@ -4001,7 +4033,7 @@ function SetupWizard({
   const handleImportConfig = async (payload = configPayload) => {
     if (!requireConfigPassword()) return;
     if (!payload.trim()) {
-      setConfigStatus('Paste, select, or scan an encrypted config payload first.');
+      setConfigStatus(t('Paste, select, or scan an encrypted config payload first.'));
       return;
     }
 
@@ -4009,9 +4041,9 @@ function SetupWizard({
       setIsConfigBusy(true);
       const imported = await importConfigPayload(payload, configPassword);
       await onComplete(imported);
-      setConfigStatus('Settings imported.');
+      setConfigStatus(t('Settings imported.'));
     } catch (error) {
-      setConfigStatus(error instanceof Error ? error.message : 'Config import failed.');
+      setConfigStatus(errorText(error, t('Config import failed.')));
     } finally {
       setIsConfigBusy(false);
     }
@@ -4023,13 +4055,13 @@ function SetupWizard({
       setIsConfigBusy(true);
       const payload = await pickConfigFile();
       if (!payload) {
-        setConfigStatus('Config file import cancelled.');
+        setConfigStatus(t('Config file import cancelled.'));
         return;
       }
       setConfigPayload(payload);
       await handleImportConfig(payload);
     } catch (error) {
-      setConfigStatus(error instanceof Error ? error.message : 'Config file import failed.');
+      setConfigStatus(errorText(error, t('Config file import failed.')));
     } finally {
       setIsConfigBusy(false);
     }
@@ -4046,18 +4078,18 @@ function SetupWizard({
     <PopupPanel visible={visible} onClose={onSkip} dismissible={!isSaving && !isConfigBusy} panelStyle={[styles.setupSheet, step !== 'choice' && styles.setupSheetExpanded]} compactHeight={step === 'choice' ? Math.min(windowHeight * 0.85, choiceHeight + headerHeight + 70) : undefined} keyboardAvoidance={false}>
           <View testID="setup-header" onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)} style={styles.setupHeader}>
             {SystemButton ? <SystemButton style={{ width: 44, height: 44 }}
-              configuration={JSON.stringify({ title: step === 'choice' ? 'Skip' : 'Back', style: 'glass',
+              configuration={JSON.stringify({ title: step === 'choice' ? t('Skip') : t('Back'), style: 'glass',
                 symbol: step === 'choice' ? 'xmark' : 'chevron.left', disabled: isSaving || isConfigBusy })}
               onAction={step === 'choice' ? onSkip : goBack} /> :
-              step !== 'choice' && <IconButton icon={ChevronLeft} label="Back" onPress={goBack} disabled={isSaving || isConfigBusy} compact />}
+              step !== 'choice' && <IconButton icon={ChevronLeft} label={t('Back')} onPress={goBack} disabled={isSaving || isConfigBusy} compact />}
             <View style={styles.sheetHeaderText}>
-              <Text accessibilityRole="header" maxFontSizeMultiplier={2} style={SystemButton ? styles.setupNativeTitle : styles.setupTitle}>{step === 'choice' ? 'Set up tabitomo' : step === 'translation' ? 'Connect a model' : step === 'import' ? 'Import config' : step === 'speech' ? 'Speech input' : 'Image translation'}</Text>
+              <Text accessibilityRole="header" maxFontSizeMultiplier={2} style={SystemButton ? styles.setupNativeTitle : styles.setupTitle}>{step === 'choice' ? t('Set up tabitomo') : step === 'translation' ? t('Connect a model') : step === 'import' ? t('Import config') : step === 'speech' ? t('Speech input') : t('Image translation')}</Text>
             </View>
             {SystemButton ? step === 'choice' ? <View style={{ width: 44 }} /> :
               <SystemButton style={{ width: 44, height: 44 }}
-                configuration={JSON.stringify({ title: 'Skip', symbol: 'xmark', style: 'glass', disabled: isSaving || isConfigBusy })}
+                configuration={JSON.stringify({ title: t('Skip'), symbol: 'xmark', style: 'glass', disabled: isSaving || isConfigBusy })}
                 onAction={onSkip} /> :
-              <IconButton icon={X} label="Skip" onPress={onSkip} disabled={isSaving || isConfigBusy} compact quiet />}
+              <IconButton icon={X} label={t('Skip')} onPress={onSkip} disabled={isSaving || isConfigBusy} compact quiet />}
           </View>
 
 
@@ -4068,34 +4100,35 @@ function SetupWizard({
                 <View style={styles.setupChoiceGroup}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Connect AI"
+                    accessibilityLabel={t('Connect AI')}
                     onPress={() => changeStep('translation')}
                     style={({ pressed }) => [styles.setupChoice, pressed && styles.buttonPressed]}
                   >
                     <View style={styles.setupChoiceIcon}><Plug size={22} color={theme.accentStrong} strokeWidth={1.8} /></View>
                     <View style={styles.setupChoiceTextWrap}>
-                      <Text style={styles.setupChoiceTitle}>Connect AI</Text>
+                      <Text style={styles.setupChoiceTitle}>{t('Connect AI')}</Text>
                     </View>
                     <ChevronRight size={18} color={theme.mutedText} />
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Import config"
+                    accessibilityLabel={t('Import config')}
                     onPress={() => changeStep('import')}
                     style={({ pressed }) => [styles.setupChoice, styles.setupChoiceNext, pressed && styles.buttonPressed]}
                   >
                     <View style={styles.setupChoiceIcon}><Import size={21} color={theme.accentStrong} strokeWidth={1.8} /></View>
                     <View style={styles.setupChoiceTextWrap}>
-                      <Text style={styles.setupChoiceTitle}>Import config</Text>
+                      <Text style={styles.setupChoiceTitle}>{t('Import config')}</Text>
                     </View>
                     <ChevronRight size={18} color={theme.mutedText} />
                   </Pressable>
                 </View>
+                <AppLanguage theme={theme} />
                 <View style={styles.setupFooter}>
-                  <PrivacyControls compact leading={Platform.OS === 'ios' ? (
-                    <Pressable accessibilityRole="button" accessibilityLabel="About iCloud sync" onPress={() => Alert.alert('iCloud sync', `Sync is ${getMobileSettingsSyncEnabled() ? 'on' : 'off'}. When enabled, settings and API keys are encrypted in your private iCloud database. You can change this in Settings.`)} style={styles.setupSyncInfo}>
+                  <PrivacyControls compact theme={theme} leading={Platform.OS === 'ios' ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel={t('About iCloud sync')} onPress={() => Alert.alert(t('iCloud sync'), sentences([getMobileSettingsSyncEnabled() ? t('Sync is on.') : t('Sync is off.'), t('When enabled, settings and API keys are encrypted in your private iCloud database. You can change this in Settings.')]))} style={styles.setupSyncInfo}>
                       <Cloud size={16} color={theme.mutedText} strokeWidth={1.7} />
-                      <Text style={styles.setupFootnote}>iCloud {getMobileSettingsSyncEnabled() ? 'on' : 'off'}</Text>
+                      <Text style={styles.setupFootnote}>{getMobileSettingsSyncEnabled() ? t('iCloud on') : t('iCloud off')}</Text>
                       <CircleHelp size={13} color={theme.mutedText} />
                     </Pressable>
                   ) : undefined} />
@@ -4108,7 +4141,7 @@ function SetupWizard({
                 <ChoiceRow
                   segmented options={['general', 'translation']}
                   value={configMode}
-                  labels={{ general: 'General AI', translation: 'Translation only' }}
+                  labels={{ general: t('General AI'), translation: t('Translation only') }}
                   onChange={(value) => setConfigMode(value)}
                 />
                 {configMode === 'general' ? (
@@ -4124,10 +4157,10 @@ function SetupWizard({
             )}
 
             {step === 'speech' && (
-              <SettingsSection title="Speech input">
+              <SettingsSection title={t('Speech input')}>
                 <ChoiceRow
                   segmented options={['web-speech', 'openai-compatible', 'local']}
-                  labels={{ 'web-speech': 'Native', 'openai-compatible': 'Server', local: 'Local' }}
+                  labels={{ 'web-speech': t('Native'), 'openai-compatible': t('Server'), local: t('Local') }}
                   value={draft.speechRecognition.provider}
                   onChange={(provider) => updateSpeech({ provider: provider as SpeechRecognitionProvider })}
                 />
@@ -4137,31 +4170,29 @@ function SetupWizard({
                   </>
                 )}
                 {draft.speechRecognition.provider === 'local' && (
-                  <Text style={styles.wizardHint}>Download a speech model in Settings. Apple Speech is used until it is ready.</Text>
+                  <Text style={styles.wizardHint}>{t('Download a speech model in Settings.')}</Text>
                 )}
               </SettingsSection>
             )}
 
             {step === 'image' && (
               <>
-                <SettingsSection title="Image OCR" help={OCR_HELP}>
+                <SettingsSection title={t('Image OCR')} help={t(OCR_HELP)}>
                   <OCRFields settings={draft} onChange={setDraft} />
                 </SettingsSection>
 
-                <SettingsSection title="VLM image translation">
-                  <ChoiceRow segmented options={VISION_SOURCES} labels={VISION_LABELS} value={visionSource(draft.vlm)}
+                <SettingsSection title={t('VLM image translation')}>
+                  <ChoiceRow segmented options={VISION_SOURCES} labels={labels(VISION_LABELS)} value={visionSource(draft.vlm)}
                     onChange={mode => updateVLM(selectVisionSource(mode))} />
-                  <SettingToggle label="Show thinking" value={draft.vlm.enableThinking} onValueChange={(enableThinking) => updateVLM({ enableThinking })} />
-                  {!draft.vlm.useGeneralAI && !draft.vlm.useCustom && (
-                    <Text style={styles.settingsHelp}>{['local-ppocr', 'jina'].includes(draft.imageOCR.provider)
-                      ? 'Choose General AI or Custom for direct image translation.'
-                      : 'Uses your OCR vision connection.'}</Text>
+                  <SettingToggle label={t('Show thinking')} value={draft.vlm.enableThinking} onValueChange={(enableThinking) => updateVLM({ enableThinking })} />
+                  {!draft.vlm.useGeneralAI && !draft.vlm.useCustom && ['local-ppocr', 'jina'].includes(draft.imageOCR.provider) && (
+                    <Text style={styles.settingsHelp}>{t('Choose General AI or Custom for direct image translation.')}</Text>
                   )}
                   {draft.vlm.useCustom && (
                     <>
-                      <Field label="VLM endpoint" value={draft.vlm.endpoint || ''} onChangeText={(endpoint) => updateVLM({ endpoint, apiKey: '' })} placeholder="https://api.example.com/v1" />
-                      <Field label="VLM model" value={draft.vlm.modelName || ''} onChangeText={(modelName) => updateVLM({ modelName })} placeholder="Vision model ID" />
-                      <Field label="VLM API key" value={draft.vlm.apiKey || ''} onChangeText={(apiKey) => updateVLM({ apiKey })} secureTextEntry placeholder="Optional custom VLM key" />
+                      <Field label={t('VLM endpoint')} value={draft.vlm.endpoint || ''} onChangeText={(endpoint) => updateVLM({ endpoint, apiKey: '' })} placeholder="https://api.example.com/v1" />
+                      <Field label={t('VLM model')} value={draft.vlm.modelName || ''} onChangeText={(modelName) => updateVLM({ modelName })} placeholder={t('Vision model ID')} />
+                      <Field label={t('VLM API key')} value={draft.vlm.apiKey || ''} onChangeText={(apiKey) => updateVLM({ apiKey })} secureTextEntry placeholder={t('Optional custom VLM key')} />
                     </>
                   )}
                 </SettingsSection>
@@ -4169,21 +4200,21 @@ function SetupWizard({
             )}
 
             {step === 'import' && (
-              <SettingsSection title="Import encrypted config" help="Import a .ttconfig file or QR from tabitomo on any device. Use the password chosen during export; it is not stored.">
+              <SettingsSection title={t('Import encrypted config')} help={t('Import a .ttconfig file or QR from tabitomo on any device. Use the password chosen during export; it is not stored.')}>
                 <Field
-                  label="Password" value={configPassword} editable={!isConfigBusy}
+                  label={t('Password')} value={configPassword} editable={!isConfigBusy}
                   onChangeText={value => { setConfigPassword(value); setConfigStatus(null); }}
-                  secureTextEntry placeholder="Required for import"
+                  secureTextEntry placeholder={t('Required for import')}
                 />
                 <View style={styles.configActionGrid}>
-                  <ConfigAction icon={Import} label="Paste" onPress={handlePasteConfig} disabled={isConfigBusy} />
-                  <ConfigAction icon={Upload} label="Import file" onPress={handleImportConfigFile} disabled={isConfigBusy} />
-                  <ConfigAction icon={QrCode} label="Scan QR" onPress={() => setShowQrScanner(true)} disabled={isConfigBusy} />
+                  <ConfigAction icon={Import} label={t('Paste')} onPress={handlePasteConfig} disabled={isConfigBusy} />
+                  <ConfigAction icon={Upload} label={t('Import file')} onPress={handleImportConfigFile} disabled={isConfigBusy} />
+                  <ConfigAction icon={QrCode} label={t('Scan QR')} onPress={() => setShowQrScanner(true)} disabled={isConfigBusy} />
                 </View>
                 <TextInput
                   value={configPayload}
                   editable={!isConfigBusy} onChangeText={setConfigPayload}
-                  placeholder="Encrypted .ttconfig payload"
+                  placeholder={t('Encrypted .ttconfig payload')}
                   placeholderTextColor={theme.placeholder}
                   multiline
                   autoCapitalize="none"
@@ -4192,7 +4223,7 @@ function SetupWizard({
                 />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Import pasted payload"
+                  accessibilityLabel={t('Import pasted payload')}
                   style={({ pressed }) => [
                     styles.importPayloadButton,
                     (!configPayload || isConfigBusy) && styles.disabled,
@@ -4201,7 +4232,7 @@ function SetupWizard({
                   disabled={!configPayload || isConfigBusy}
                   onPress={() => handleImportConfig()}
                 >
-                  <Text style={styles.importPayloadButtonText}>Import pasted payload</Text>
+                  <Text style={styles.importPayloadButtonText}>{t('Import pasted payload')}</Text>
                 </Pressable>
                 {configStatus && <Text style={styles.configStatus}>{configStatus}</Text>}
               </SettingsSection>
@@ -4221,14 +4252,14 @@ function SetupWizard({
                 disabled={isSaving || (step === 'translation' && !canContinueTranslation)}
                 onPress={() => step === 'speech' ? changeStep('image') : void completeWithDraft()}
               >
-                <Text style={styles.wizardButtonPrimaryText}>{isSaving ? 'Saving…' : step === 'translation' || step === 'image' ? 'Finish setup' : 'Continue'}</Text>
+                <Text style={styles.wizardButtonPrimaryText}>{isSaving ? t('Saving…') : step === 'translation' || step === 'image' ? t('Finish setup') : t('Continue')}</Text>
               </Pressable>
             </View>
           )}
 
-          {step === 'translation' && <Pressable accessibilityRole="button" disabled={isSaving || !canContinueTranslation} onPress={() => changeStep('speech')} style={styles.setupOptionalButton}><Text style={styles.choiceText}>Speech & image options</Text></Pressable>}
+          {step === 'translation' && <Pressable accessibilityRole="button" disabled={isSaving || !canContinueTranslation} onPress={() => changeStep('speech')} style={styles.setupOptionalButton}><Text style={styles.choiceText}>{t('Speech & image options')}</Text></Pressable>}
 
-          {step === 'import' && <Pressable accessibilityRole="button" disabled={isConfigBusy} style={({ pressed }) => [styles.setupLaterButton, pressed && styles.buttonPressed]} onPress={onSkip}><Text style={styles.wizardButtonText}>Set up later</Text></Pressable>}
+          {step === 'import' && <Pressable accessibilityRole="button" disabled={isConfigBusy} style={({ pressed }) => [styles.setupLaterButton, pressed && styles.buttonPressed]} onPress={onSkip}><Text style={styles.wizardButtonText}>{t('Set up later')}</Text></Pressable>}
           </ScrollView>
       <QRScannerSheet
         visible={showQrScanner}
@@ -4238,7 +4269,7 @@ function SetupWizard({
     </PopupPanel>
     </>
   );
-}
+}, whileHidden);
 
 function ImagePreview({
   uri,
@@ -4256,7 +4287,7 @@ function ImagePreview({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Open translated image preview"
+      accessibilityLabel={t('Open translated image preview')}
       onPress={onPress}
       style={({ pressed }) => [
         styles.imagePreview,
@@ -4299,14 +4330,14 @@ function ImageLightbox({
           <StatusBar style="light" />
           <View style={styles.lightboxHeader}>
             <View style={styles.lightboxHeading}>
-              <Text maxFontSizeMultiplier={2} style={styles.lightboxTitle}>Translated Image</Text>
+              <Text maxFontSizeMultiplier={2} style={styles.lightboxTitle}>{t('Translated Image')}</Text>
               <Text maxFontSizeMultiplier={2} style={styles.lightboxSubtitle}>
-                {items.length ? `${items.length} overlay label${items.length === 1 ? '' : 's'}` : 'Original image preview'}
+                {items.length ? plural(items.length, '{n} overlay label', '{n} overlay labels') : t('Original image preview')}
               </Text>
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Close translated image preview"
+              accessibilityLabel={t('Close translated image preview')}
               onPress={onClose}
               style={({ pressed }) => [styles.lightboxCloseButton, pressed && styles.buttonPressed]}
             >
@@ -4564,7 +4595,7 @@ function getOverlayFrame(item: OverlayItem, imageSize: ImageSize) {
   };
 }
 
-function SettingsSheet({
+const SettingsSheet = memo(function SettingsSheet({
   visible,
   settings,
   sourceLang,
@@ -4595,7 +4626,7 @@ function SettingsSheet({
     setIsSaving(true);
     setSaveError(null);
     try { await onSave(draft); }
-    catch (error) { setSaveError(error instanceof Error ? error.message : 'Could not save settings. Try again.'); }
+    catch (error) { setSaveError(errorText(error, t('Could not save settings. Try again.'))); }
     finally { setIsSaving(false); }
   };
   const [configPassword, setConfigPassword] = useState('');
@@ -4665,7 +4696,7 @@ function SettingsSheet({
         setCloudSyncEnabled(getMobileSettingsSyncEnabled());
         setCloudSyncStatus(status);
       }).catch(() => {
-        if (request === cloudAction.current) setCloudSyncStatus({ state: 'unavailable', detail: 'Could not read iCloud status. Local settings are still available.' });
+        if (request === cloudAction.current) setCloudSyncStatus({ state: 'unavailable', detail: t('Could not read iCloud status. Local settings are still available.') });
       });
     });
     return () => task.cancel();
@@ -4679,7 +4710,7 @@ function SettingsSheet({
     } catch (error) {
       setModelPackRootUri(getModelPackRootUri());
       setInstalledModelPacks([]);
-      setModelPackStatus(error instanceof Error ? error.message : 'Could not load local model packs.');
+      setModelPackStatus(errorText(error, t('Could not load local model packs.')));
     }
   }, []);
 
@@ -4734,7 +4765,7 @@ function SettingsSheet({
 
   const requireConfigPassword = (password = configPassword) => {
     if (!password) {
-      setConfigStatus('Enter an export/import password first.');
+      setConfigStatus(t('Enter an export/import password first.'));
       return false;
     }
     return true;
@@ -4758,10 +4789,10 @@ function SettingsSheet({
       const payload = await exportCurrentConfigPayload();
       await Clipboard.setStringAsync(payload);
       setConfigStatus(payload.length <= CONFIG_QR_MAX_BYTES
-        ? 'Encrypted .ttconfig payload copied. QR is ready below.'
-        : 'Encrypted .ttconfig payload copied. It is too large for QR.');
+        ? t('Encrypted .ttconfig payload copied. QR is ready below.')
+        : t('Encrypted .ttconfig payload copied. It is too large for QR.'));
     } catch (error) {
-      setConfigStatus(error instanceof Error ? error.message : 'Config export failed.');
+      setConfigStatus(errorText(error, t('Config export failed.')));
     } finally {
       setIsConfigBusy(false);
     }
@@ -4776,8 +4807,8 @@ function SettingsSheet({
       if (!(await Sharing.isAvailableAsync())) {
         await Clipboard.setStringAsync(payload);
         setConfigStatus(payload.length <= CONFIG_QR_MAX_BYTES
-          ? 'File sharing is unavailable here. Payload was copied and QR is ready below.'
-          : 'File sharing is unavailable here. Payload was copied.');
+          ? t('File sharing is unavailable here. Payload was copied and QR is ready below.')
+          : t('File sharing is unavailable here. Payload was copied.'));
         return;
       }
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -4788,14 +4819,14 @@ function SettingsSheet({
         await Sharing.shareAsync(file.uri, {
           mimeType: 'text/plain',
           UTI: 'public.plain-text',
-          dialogTitle: 'Export tabitomo settings',
+          dialogTitle: t('Export tabitomo settings'),
         });
-        setConfigStatus('Prepared the encrypted settings file.');
+        setConfigStatus(t('Prepared the encrypted settings file.'));
       } finally {
         if (file.exists) file.delete();
       }
     } catch (error) {
-      setConfigStatus(error instanceof Error ? error.message : 'Config file export failed.');
+      setConfigStatus(errorText(error, t('Config file export failed.')));
     } finally {
       setIsConfigBusy(false);
     }
@@ -4806,9 +4837,9 @@ function SettingsSheet({
     try {
       const value = (await Clipboard.getStringAsync()).trim();
       setConfigPayload(value);
-      setConfigStatus(value ? 'Clipboard payload pasted.' : 'Clipboard is empty.');
+      setConfigStatus(value ? t('Clipboard payload pasted.') : t('Clipboard is empty.'));
     } catch {
-      setConfigStatus('Clipboard unavailable. Paste directly in the text field.');
+      setConfigStatus(t('Clipboard unavailable. Paste directly in the text field.'));
     } finally {
       setIsConfigBusy(false);
     }
@@ -4823,7 +4854,7 @@ function SettingsSheet({
       return { settings: null, phase: 'password', error: 'Missing config password.' };
     }
     if (!payload.trim()) {
-      setConfigStatus('Paste or scan an encrypted config payload first.');
+      setConfigStatus(t('Paste or scan an encrypted config payload first.'));
       return { settings: null, phase: 'payload', error: 'Missing config payload.' };
     }
 
@@ -4834,7 +4865,7 @@ function SettingsSheet({
       try {
         await onSave(imported);
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Settings save failed.';
+        const message = errorText(error, t('Could not save settings. Try again.'));
         if (options.allowMissingSecureStoreEntitlement && isMissingSecureStoreEntitlementError(error)) {
           setConfigStatus('Settings imported; unsigned simulator skipped SecureStore persistence.');
           return { settings: imported, phase: 'save-skipped-secure-store-entitlement' };
@@ -4842,10 +4873,10 @@ function SettingsSheet({
         setConfigStatus(message);
         return { settings: null, phase: 'save', error: message };
       }
-      setConfigStatus('Settings imported and saved.');
+      setConfigStatus(t('Settings imported and saved.'));
       return { settings: imported, phase: 'saved' };
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Config import failed.';
+      const message = errorText(error, t('Config import failed.'));
       setConfigStatus(message);
       return { settings: null, phase: 'decrypt', error: message };
     } finally {
@@ -4859,13 +4890,13 @@ function SettingsSheet({
       setIsConfigBusy(true);
       const payload = await pickConfigFile();
       if (!payload) {
-        setConfigStatus('Config file import cancelled.');
+        setConfigStatus(t('Config file import cancelled.'));
         return;
       }
       setConfigPayload(payload);
       await handleImportConfig(payload);
     } catch (error) {
-      setConfigStatus(error instanceof Error ? error.message : 'Config file import failed.');
+      setConfigStatus(errorText(error, t('Config file import failed.')));
     } finally {
       setIsConfigBusy(false);
     }
@@ -4926,14 +4957,14 @@ function SettingsSheet({
     task: () => Promise<string>
   ) => {
     setLocalRuntimeBusy(id);
-    setLocalRuntimeStatuses((current) => ({ ...current, [id]: 'Checking...' }));
+    setLocalRuntimeStatuses((current) => ({ ...current, [id]: t('Checking…') }));
     try {
       const status = await task();
       setLocalRuntimeStatuses((current) => ({ ...current, [id]: status }));
     } catch (error) {
       setLocalRuntimeStatuses((current) => ({
         ...current,
-        [id]: error instanceof Error ? error.message : 'Runtime check failed.',
+        [id]: errorText(error, t('The check failed. Try again.')),
       }));
     } finally {
       setLocalRuntimeBusy(null);
@@ -4942,51 +4973,54 @@ function SettingsSheet({
 
   const checkLocalASRRuntime = async () => {
     if (Platform.OS !== 'ios') {
-      return 'Local ASR validation requires an iOS native build.';
+      return t('This check needs the iOS app.');
     }
-    const modelId = getSelectedLocalASRModelId(draft);
+    const modelId = localASRModelId(draft, sourceLang);
     const pack = getReadyInstalledModelPackById(installedModelPacks, modelId);
     if (pack) {
       const validation = await validateNativeLocalModelPackAsync(modelId, pack.rootUri);
-      return `${pack.label || pack.id} ${pack.version} loaded with ${validation.runtime}.`;
+      return t('{name} is ready.', { name: `${pack.label || pack.id} ${pack.version} (${validation.runtime})` });
     }
-    const locale = nativeSpeechLocale(sourceLang);
+    const locale = speechLocale(sourceLang);
     const [speechAvailable, onDeviceAvailable] = await Promise.all([
       isNativeSpeechAvailableAsync(locale),
       isNativeOnDeviceSpeechAvailableAsync(locale),
     ]);
     if (onDeviceAvailable) {
-      return `${modelId === 'whisper-base' ? 'Whisper Base' : 'SenseVoice Small'} is not ready. Apple on-device Speech is available for ${locale} as fallback.`;
+      return t('{name} is not ready. Apple on-device Speech is used for {language}.', {
+        name: getOfflineModelDefinition(modelId).label, language: languageInText(sourceLang),
+      });
     }
     if (speechAvailable) {
-      return `Apple Speech is available for ${locale}, but on-device recognition is not.`;
+      return t('Apple Speech supports {language}, but not on device.', { language: languageInText(sourceLang) });
     }
-    return `Apple Speech is unavailable for ${locale} on this runtime.`;
+    return t('Apple Speech does not support {language} here.', { language: languageInText(sourceLang) });
   };
 
   const checkLocalOCRRuntime = async () => {
     if (Platform.OS !== 'ios') {
-      return 'Local OCR validation requires an iOS native build.';
+      return t('This check needs the iOS app.');
+    }
+    const [engine] = deviceOCREngines(sourceLang, await canVisionReadLanguageAsync(sourceLang));
+    if (!engine) {
+      return t('This OCR cannot read {language}. Choose another OCR option in Settings.', { language: languageInText(sourceLang) });
     }
     const pack = getReadyInstalledModelPackById(installedModelPacks, 'ppocr-v6-small');
     if (pack) {
       const validation = await validateNativeLocalModelPackAsync('ppocr-v6-small', pack.rootUri);
-      return `${pack.label || 'PP-OCR v6 Small'} ${pack.version} loaded with ${validation.runtime}.`;
+      const ready = t('{name} is ready.', { name: `${pack.label || 'PP-OCR v6 Small'} ${pack.version} (${validation.runtime})` });
+      return engine === 'ppocr' ? ready
+        : sentences([ready, t('Apple Vision is used for {language}.', { language: languageInText(sourceLang) })]);
     }
-    const visionAvailable = await isNativeVisionAvailableAsync();
-    const languages = nativeVisionOCRLanguages(sourceLang);
-    if (!visionAvailable) {
-      return 'PP-OCR v6 Small is not ready, and Apple Vision OCR is unavailable in this build.';
-    }
-    return languages.length
-      ? `PP-OCR v6 Small is not ready. Apple Vision fallback is available for ${languages.join(', ')}.`
-      : 'PP-OCR v6 Small is not ready. Apple Vision fallback will use language auto-detection.';
+    return t('{name} is not ready. Apple Vision is used for {language}.', {
+      name: ppocrOfflineModel.label, language: languageInText(sourceLang),
+    });
   };
 
   const handleDeleteModelPack = async (pack: InstalledModelPack) => {
     const packKey = getModelPackKey(pack);
     setModelPackBusyKey(packKey);
-    setModelPackStatus(`Removing ${pack.id}...`);
+    setModelPackStatus(t('Removing {name}…', { name: pack.label || pack.id }));
     try {
       if (isNativeLocalModelId(pack.id)) {
         await unloadNativeLocalModelAsync(pack.id, pack.rootUri);
@@ -4995,9 +5029,9 @@ function SettingsSheet({
       const nextInstalled = installedModelPacks.filter((installed) => getModelPackKey(installed) !== packKey);
       await saveInstalledModelPacks(nextInstalled);
       setInstalledModelPacks(nextInstalled);
-      setModelPackStatus(`${pack.id} removed.`);
+      setModelPackStatus(t('{name} removed.', { name: pack.label || pack.id }));
     } catch (error) {
-      setModelPackStatus(error instanceof Error ? error.message : 'Could not remove local model pack.');
+      setModelPackStatus(errorText(error, t('Could not remove local model pack.')));
     } finally {
       setModelPackBusyKey(null);
     }
@@ -5007,7 +5041,7 @@ function SettingsSheet({
     if (modelPackBusyKey) return;
     const model = getOfflineModelDefinition(modelId);
     setModelPackBusyKey(model.id);
-    setModelPackStatus(`Preparing ${model.label}...`);
+    setModelPackStatus(t('Preparing {name}…', { name: model.label }));
     let sourceUris: string[] | undefined;
     try {
       if (fromFiles) {
@@ -5026,9 +5060,9 @@ function SettingsSheet({
             await validateNativeLocalModelPackAsync(model.id, installedPack.rootUri);
           } catch (error) {
             await unloadNativeLocalModelAsync(model.id, installedPack.rootUri);
-            throw new Error(`${model.label} failed native runtime validation: ${
-              error instanceof Error ? error.message : 'unknown validation error'
-            }`);
+            throw new Error(t('{name} could not be loaded: {error}', {
+              name: model.label, error: errorText(error, t('Unknown error')),
+            }));
           }
         },
         onStatus: setModelPackStatus,
@@ -5049,9 +5083,9 @@ function SettingsSheet({
       ));
       await saveInstalledModelPacks(installed);
       setInstalledModelPacks(installed);
-      setModelPackStatus(`${model.label} was installed and verified.`);
+      setModelPackStatus(t('{name} was installed and verified.', { name: model.label }));
     } catch (error) {
-      setModelPackStatus(error instanceof Error ? error.message : `${model.label} installation failed.`);
+      setModelPackStatus(errorText(error, t('{name} could not be installed.', { name: model.label })));
     } finally {
       // Only clear copies created by the document picker inside our own cache.
       for (const uri of sourceUris ?? []) {
@@ -5078,7 +5112,7 @@ function SettingsSheet({
       setCloudSyncEnabled(getMobileSettingsSyncEnabled());
       setCloudSyncStatus({
         state: 'error',
-        detail: error instanceof Error ? error.message.replace(/CloudKit/gi, 'iCloud') : 'Could not update iCloud sync.',
+        detail: error instanceof Error ? t(error.message).replace(/CloudKit/gi, 'iCloud') : t('Could not update iCloud sync.'),
       });
     }
   };
@@ -5326,9 +5360,9 @@ function SettingsSheet({
             busy={isSaving || isConfigBusy} onClose={onClose} onSave={() => void handleSave()} /> : <>
           <View style={[styles.sheetHeader, styles.settingsHeader]}>
             <View style={styles.sheetHeaderText}>
-              <Text maxFontSizeMultiplier={2} style={styles.sheetTitle}>Settings</Text>
+              <Text maxFontSizeMultiplier={2} style={styles.sheetTitle}>{t('Settings')}</Text>
             </View>
-            <IconButton icon={X} label="Close" onPress={onClose} disabled={isSaving || isConfigBusy} compact />
+            <IconButton icon={X} label={t('Close')} onPress={onClose} disabled={isSaving || isConfigBusy} compact />
           </View>
 
           <SettingsCategoryBar
@@ -5351,37 +5385,37 @@ function SettingsSheet({
             ) : (
               <>
             {activeSettingsCategory === 'config' && smokeVariant === 'qr-export' && (
-              <SettingsSection title="Import / Export">
+              <SettingsSection title={t('Import / Export')}>
                 {qrPayload && <QRCodePreview payload={qrPayload} />}
               </SettingsSection>
             )}
 
             {activeSettingsCategory === 'config' && smokeVariant === 'config-roundtrip' && (
-              <SettingsSection title="Config round-trip smoke">
+              <SettingsSection title={'Config round-trip smoke'}>
                 <Text style={styles.settingsHelp}>
-                  Exports encrypted settings, imports the prefixed payload, saves it to native storage, reloads it, and writes a redacted result for the iOS simulator smoke.
+                  {'Exports encrypted settings, imports the prefixed payload, saves it to native storage, reloads it, and writes a redacted result for the iOS simulator smoke.'}
                 </Text>
               </SettingsSection>
             )}
 
             {activeSettingsCategory === 'offline' && smokeVariant === 'model-packs' && (
-              <SettingsSection title="Local model pack preview">
+              <SettingsSection title={'Local model pack preview'}>
                 <Text style={styles.settingsHelp}>
-                  Synthetic installed packs verify ready, fallback, and incompatible model states.
+                  {'Synthetic installed packs verify ready, fallback, and incompatible model states.'}
                 </Text>
                 <LocalModelStatusRow
                   icon={Mic}
-                  label="Active ASR"
+                  label={t('Active ASR')}
                   detail={modelPackActivationDetail(asrModelPackActivation)}
                 />
                 <LocalModelStatusRow
                   icon={ScanText}
-                  label="Active OCR"
+                  label={t('Active OCR')}
                   detail={modelPackActivationDetail(ocrModelPackActivation)}
                 />
                 <LocalModelStatusRow
                   icon={Download}
-                  label="Custom packs"
+                  label={'Custom packs'}
                   detail={`${installedModelPacks.length} installed · ${readyModelPackCount} ready · ${formatModelPackBytes(installedModelPackBytes)}`}
                 />
                 {installedModelPacks.map((pack) => {
@@ -5404,13 +5438,13 @@ function SettingsSheet({
             )}
 
             {activeSettingsCategory === 'offline' && smokeVariant === 'model-pack-install' && (
-              <SettingsSection title="Local model install smoke">
+              <SettingsSection title={'Local model install smoke'}>
                 <Text style={styles.settingsHelp}>
-                  Downloads a tiny local manifest, verifies bytes and SHA-256, stages the pack, checks readiness, then deletes it.
+                  {'Downloads a tiny local manifest, verifies bytes and SHA-256, stages the pack, checks readiness, then deletes it.'}
                 </Text>
                 <LocalModelStatusRow
                   icon={Download}
-                  label="Tiny pack"
+                  label={'Tiny pack'}
                   detail={modelPackBusyKey === MODEL_PACK_INSTALL_BUSY_KEY
                     ? 'Install/delete smoke is running...'
                     : `${installedModelPacks.length} installed · ${readyModelPackCount} ready · ${formatModelPackBytes(installedModelPackBytes)}`}
@@ -5423,22 +5457,22 @@ function SettingsSheet({
             )}
 
             {activeSettingsCategory === 'offline' && smokeVariant === 'local-runtime' && (
-              <SettingsSection title="Native local runtime preview">
+              <SettingsSection title={'Native local runtime preview'}>
                 <Text style={styles.settingsHelp}>
-                  Local ASR and Local PP-OCR are selected. These checks load a downloaded model when present and report the native fallback otherwise.
+                  {'Local ASR and Local PP-OCR are selected. These checks load a downloaded model when present and report the native fallback otherwise.'}
                 </Text>
                 <RuntimeCheckButton
                   icon={Mic}
-                  label="Check local ASR"
-                  detail="Loads the selected Whisper or SenseVoice model, or reports the Apple Speech fallback."
+                  label={t('Check local ASR')}
+                  detail={'Loads the selected Whisper or SenseVoice model, or reports the Apple Speech fallback.'}
                   running={false}
                   disabled={false}
                   onPress={() => runLocalRuntimeCheck('asr', checkLocalASRRuntime)}
                 />
                 <RuntimeCheckButton
                   icon={ScanText}
-                  label="Check local OCR"
-                  detail="Loads PP-OCR v6 Small, or reports the Apple Vision fallback."
+                  label={t('Check local OCR')}
+                  detail={'Loads PP-OCR v6 Small, or reports the Apple Vision fallback.'}
                   running={false}
                   disabled={false}
                   onPress={() => runLocalRuntimeCheck('ocr', checkLocalOCRRuntime)}
@@ -5446,20 +5480,21 @@ function SettingsSheet({
               </SettingsSection>
             )}
 
+            {activeSettingsCategory === 'general' && <AppLanguage theme={theme} />}
             {activeSettingsCategory === 'general' && <SettingsSection
-              title="General AI"
-              help="Choose a chat model for trip ideas, guidance, phrases and translation. Photo translation needs an image-capable model. A local server may forward requests depending on its settings."
+              title={t('General AI')}
+              help={sentences([t('Choose a chat model for trip ideas, guidance, phrases and translation. Photo translation needs an image-capable model. A local server may forward requests depending on its settings.'), t('Web searches send the query and area to DeepSeek.'), t('On-device AI needs Apple Intelligence enabled on a supported iPhone with iOS 26 or later.')])}
             >
               {visible && <ModelFields settings={draft} onChange={setDraft} />}
             </SettingsSection>}
 
             {activeSettingsCategory === 'translation' && <SettingsSection
-              title="Translation model"
-              help="Use General AI or connect a separate translation model with its endpoint, API key and model ID. Load the provider catalog or enter a model ID manually. Plain text works with specialized translation models, including Hy-MT3 and TranslateGemma. Structured output is available under More options."
+              title={t('Translation model')}
+              help={t('Use General AI or connect a separate translation model with its endpoint, API key and model ID. Load the provider catalog or enter a model ID manually. Plain text works with specialized translation models, including Hy-MT3 and TranslateGemma. Structured output is available under More options.')}
             >
               <ChoiceRow
                 segmented options={['general', 'custom']}
-                labels={{ general: 'General AI', custom: 'Separate model' }}
+                labels={{ general: t('General AI'), custom: t('Separate model') }}
                 value={hasTranslationOverride(draft) ? 'custom' : 'general'}
                 onChange={(mode) => mode === 'general'
                   ? setDraft((current) => normalizeSettings(clearTranslationOverride(current)))
@@ -5471,12 +5506,12 @@ function SettingsSheet({
 
             {activeSettingsCategory === 'speech' && (
             <SettingsSection
-              title="Speech"
-              help="Native uses Apple Speech. Server sends recordings to your configured transcription endpoint. Local uses a downloaded Whisper or SenseVoice model when the compatible native runtime is available, with Apple on-device Speech as fallback."
+              title={t('Speech')}
+              help={t('Native uses Apple Speech. Server sends recordings to an OpenAI-compatible audio/transcriptions endpoint. Local runs a downloaded Whisper or SenseVoice model, with Apple Speech as the backup. “auto” listens for the source language.')}
             >
               <ChoiceRow
                 segmented options={['web-speech', 'openai-compatible', 'local']}
-                labels={{ 'web-speech': 'Native', 'openai-compatible': 'Server', local: 'Local' }}
+                labels={{ 'web-speech': t('Native'), 'openai-compatible': t('Server'), local: t('Local') }}
                 value={draft.speechRecognition.provider}
                 onChange={(provider) => updateSpeech({ provider: provider as SpeechRecognitionProvider })}
               />
@@ -5511,22 +5546,16 @@ function SettingsSheet({
                         />
                       );
                     })}
-                  <ChoiceRow
-                    options={['silero', 'energy', 'off']}
-                    value={draft.speechRecognition.vadMode || 'silero'}
-                    labels={{ silero: 'Silero VAD', energy: 'Energy', off: 'Off' }}
-                    onChange={(vadMode) => updateSpeech({ vadMode: vadMode as LocalVadMode })}
-                  />
                   {draft.speechRecognition.localEngine === 'sensevoice' ? (
                     <>
                       <ChoiceRow
                         options={['auto', 'zh', 'en', 'ja', 'ko', 'yue']}
                         value={draft.speechRecognition.senseVoiceLanguage || 'auto'}
-                        labels={{ auto: 'Auto', zh: 'Chinese', en: 'English', ja: 'Japanese', ko: 'Korean', yue: 'Cantonese' }}
+                        labels={{ auto: t('Source language'), zh: t('Chinese'), en: languageName('en'), ja: languageName('ja'), ko: languageName('ko'), yue: languageName('yue') }}
                         onChange={(senseVoiceLanguage) => updateSpeech({ senseVoiceLanguage: senseVoiceLanguage as SenseVoiceLanguage })}
                       />
                       <SettingToggle
-                        label="SenseVoice ITN"
+                        label={t('SenseVoice ITN')}
                         value={draft.speechRecognition.senseVoiceUseItn ?? true}
                         onValueChange={(senseVoiceUseItn) => updateSpeech({ senseVoiceUseItn })}
                       />
@@ -5534,27 +5563,28 @@ function SettingsSheet({
                   ) : (
                     <>
                       <Field
-                        label="Whisper language"
+                        label={t('Whisper language')}
                         value={draft.speechRecognition.whisperLanguage ?? 'auto'}
                         onChangeText={(whisperLanguage) => updateSpeech({ whisperLanguage })}
-                        placeholder="auto / en / ja / zh"
+                        placeholder={'auto / en / ja / zh'}
                       />
                       {!!whisperHint && <Text style={styles.settingsHelp}>{whisperHint}</Text>}
                       <ChoiceRow
                         options={['transcribe', 'translate']}
                         value={draft.speechRecognition.whisperTask || 'transcribe'}
-                        labels={{ transcribe: 'Transcribe', translate: 'Translate' }}
+                        labels={{ transcribe: t('Transcribe'), translate: t('Translate') }}
                         onChange={(whisperTask) => updateSpeech({ whisperTask: whisperTask as WhisperTask })}
                       />
                     </>
                   )}
+                  {modelPackStatus && <Text style={styles.configStatus}>{modelPackStatus}</Text>}
                 </>
               )}
             </SettingsSection>
             )}
 
             {activeSettingsCategory === 'image' && (
-            <SettingsSection title="Image OCR" help={`${OCR_HELP} Local OCR uses downloaded PP-OCR, with Apple Vision as fallback when the model is unavailable.`}>
+            <SettingsSection title={t('Image OCR')} help={sentences([t(OCR_HELP), t('Local OCR uses downloaded PP-OCR, with Apple Vision as fallback when the model is unavailable.')])}>
               <OCRFields settings={draft} onChange={setDraft} />
               {draft.imageOCR.provider === 'local-ppocr' && !draft.imageOCR.useGeneralAI && (() => {
                 const installed = installedModelPacks.find((pack) => pack.id === ppocrOfflineModel.packId);
@@ -5568,6 +5598,7 @@ function SettingsSheet({
                       onDownload={() => handleInstallOfflineModel(ppocrOfflineModel.id)}
                       onDelete={() => installed && handleDeleteModelPack(installed)}
                     />
+                    {modelPackStatus && <Text style={styles.configStatus}>{modelPackStatus}</Text>}
                   </>
                 );
               })()}
@@ -5576,23 +5607,19 @@ function SettingsSheet({
 
             {activeSettingsCategory === 'offline' && (
               <>
-            <SettingsSection title="Offline checks" help={`Check local speech and OCR availability for ${languageLabel(sourceLang)}. Results include any native fallback.`}>
+            <SettingsSection title={t('Offline checks')} help={t('Check local speech and OCR availability for {language}. Results include any native fallback.', { language: languageInText(sourceLang) })}>
               <RuntimeCheckButton
                 icon={Mic}
-                label="Check local ASR"
-                detail={localRuntimeStatuses.asr || (draft.speechRecognition.provider === 'local'
-                  ? modelPackActivationDetail(asrModelPackActivation)
-                  : '')}
+                label={t('Check local ASR')}
+                detail={localRuntimeStatuses.asr || ''}
                 running={localRuntimeBusy === 'asr'}
                 disabled={localRuntimeBusy !== null && localRuntimeBusy !== 'asr'}
                 onPress={() => runLocalRuntimeCheck('asr', checkLocalASRRuntime)}
               />
               <RuntimeCheckButton
                 icon={ScanText}
-                label="Check local OCR"
-                detail={localRuntimeStatuses.ocr || (draft.imageOCR.provider === 'local-ppocr' && !draft.imageOCR.useGeneralAI
-                  ? modelPackActivationDetail(ocrModelPackActivation)
-                  : '')}
+                label={t('Check local OCR')}
+                detail={localRuntimeStatuses.ocr || ''}
                 running={localRuntimeBusy === 'ocr'}
                 disabled={localRuntimeBusy !== null && localRuntimeBusy !== 'ocr'}
                 onPress={() => runLocalRuntimeCheck('ocr', checkLocalOCRRuntime)}
@@ -5600,23 +5627,23 @@ function SettingsSheet({
             </SettingsSection>
 
             <SettingsSection
-              title="Local models"
-              help="Download pinned files from Hugging Face or import all matching files together. Each model is verified on this device. Models stay out of iCloud settings sync and configuration exports."
+              title={t('Local models')}
+              help={t('Download pinned files from Hugging Face or import all matching files together. Each model is verified on this device. Models stay out of iCloud settings sync and configuration exports.')}
             >
               <LocalModelStatusRow
                 icon={Mic}
-                label="Active ASR"
+                label={t('Active ASR')}
                 detail={modelPackActivationDetail(asrModelPackActivation)}
               />
               <LocalModelStatusRow
                 icon={ScanText}
-                label="Active OCR"
+                label={t('Active OCR')}
                 detail={modelPackActivationDetail(ocrModelPackActivation)}
               />
               <LocalModelStatusRow
                 icon={Download}
-                label="Installed models"
-                detail={`${installedModelPacks.length} installed · ${readyModelPackCount} runtime-ready · ${formatModelPackBytes(installedModelPackBytes)}`}
+                label={t('Installed models')}
+                detail={[t('{n} installed', { n: installedModelPacks.length }), t('{n} ready', { n: readyModelPackCount }), formatModelPackBytes(installedModelPackBytes)].join(' · ')}
               />
               {[...speechOfflineModels, ppocrOfflineModel].map((model) => {
                 const installed = installedModelPacks.find((pack) => pack.id === model.packId);
@@ -5640,24 +5667,24 @@ function SettingsSheet({
 
             {activeSettingsCategory === 'image' && (
             <SettingsSection
-              title="VLM image translation"
-              help="A VLM translates an image directly. General AI reuses the main model. OCR settings reuse your configured vision model. The legacy Qwen adapter uses its corresponding vision endpoint. Custom uses a dedicated vision model."
+              title={t('VLM image translation')}
+              help={t('A VLM translates an image directly. General AI reuses the main model. OCR settings reuse your configured vision model. The legacy Qwen adapter uses its corresponding vision endpoint. Custom uses a dedicated vision model.')}
             >
-              <ChoiceRow segmented options={VISION_SOURCES} labels={VISION_LABELS} value={visionSource(draft.vlm)}
+              <ChoiceRow segmented options={VISION_SOURCES} labels={labels(VISION_LABELS)} value={visionSource(draft.vlm)}
                 onChange={mode => updateVLM(selectVisionSource(mode))} />
-              <SettingToggle label="Show thinking" value={draft.vlm.enableThinking} onValueChange={(enableThinking) => updateVLM({ enableThinking })} />
+              <SettingToggle label={t('Show thinking')} value={draft.vlm.enableThinking} onValueChange={(enableThinking) => updateVLM({ enableThinking })} />
               {!draft.vlm.useGeneralAI && !draft.vlm.useCustom && (
                 <View style={styles.linkedSettingsPanel}>
-                  <Text style={styles.linkedSettingsTitle}>OCR settings used by VLM</Text>
-                  {['local-ppocr', 'jina'].includes(draft.imageOCR.provider) && <Text style={styles.settingsHelp}>Choose General AI or Custom for direct image translation.</Text>}
+                  <Text style={styles.linkedSettingsTitle}>{t('OCR settings used by VLM')}</Text>
+                  {['local-ppocr', 'jina'].includes(draft.imageOCR.provider) && <Text style={styles.settingsHelp}>{t('Choose General AI or Custom for direct image translation.')}</Text>}
                   <OCRFields settings={draft} onChange={setDraft} />
                 </View>
               )}
               {draft.vlm.useCustom && (
                 <>
-                  <Field label="VLM endpoint" value={draft.vlm.endpoint || ''} onChangeText={(endpoint) => updateVLM({ endpoint, apiKey: '' })} placeholder="Optional custom VLM endpoint" />
-                  <Field label="VLM model" value={draft.vlm.modelName || ''} onChangeText={(modelName) => updateVLM({ modelName })} placeholder="Vision model ID" />
-                  <Field label="VLM API key" value={draft.vlm.apiKey || ''} onChangeText={(apiKey) => updateVLM({ apiKey })} secureTextEntry placeholder="Optional custom VLM key" />
+                  <Field label={t('VLM endpoint')} value={draft.vlm.endpoint || ''} onChangeText={(endpoint) => updateVLM({ endpoint, apiKey: '' })} placeholder={t('Optional custom VLM endpoint')} />
+                  <Field label={t('VLM model')} value={draft.vlm.modelName || ''} onChangeText={(modelName) => updateVLM({ modelName })} placeholder={t('Vision model ID')} />
+                  <Field label={t('VLM API key')} value={draft.vlm.apiKey || ''} onChangeText={(apiKey) => updateVLM({ apiKey })} secureTextEntry placeholder={t('Optional custom VLM key')} />
                 </>
               )}
             </SettingsSection>
@@ -5666,49 +5693,49 @@ function SettingsSheet({
             {activeSettingsCategory === 'config' && (
               <>
             {Platform.OS === 'ios' && <TravelCloudControls disabled={isConfigBusy || isSaving} />}
-            <PrivacyControls disabled={isConfigBusy || isSaving} onBusyChange={setIsConfigBusy} onSettingsDeleted={onSettingsDeleted} onCloudDeleted={() => { cloudAction.current++; setCloudSyncEnabled(getMobileSettingsSyncEnabled()); setCloudSyncStatus(getMobileSettingsSyncStatus()); }} />
+            <PrivacyControls theme={theme} disabled={isConfigBusy || isSaving} onBusyChange={setIsConfigBusy} onSettingsDeleted={onSettingsDeleted} onCloudDeleted={() => { cloudAction.current++; setCloudSyncEnabled(getMobileSettingsSyncEnabled()); setCloudSyncStatus(getMobileSettingsSyncStatus()); }} />
             <SettingsSection
-              title="iCloud for settings"
-              help="Enabled by default. Includes API keys stored in encrypted iCloud fields. Changes are merged by settings section; the newer edit wins. Sync retries while the app is active and pauses if your iCloud account changes or the cloud copy is deleted. Downloaded model files never sync. Turning this off keeps the current local settings and stops uploading or applying changes."
+              title={t('iCloud for settings')}
+              help={t('Enabled by default. Includes API keys stored in encrypted iCloud fields. Changes are merged by settings section; the newer edit wins. Sync retries while the app is active and pauses if your iCloud account changes or the cloud copy is deleted. Downloaded model files never sync. Turning this off keeps the current local settings and stops uploading or applying changes.')}
             >
               <SettingToggle
-                label="Sync settings with iCloud"
+                label={t('Sync settings with iCloud')}
                 value={cloudSyncEnabled}
                 disabled={Platform.OS !== 'ios' || isConfigBusy || isSaving}
                 onValueChange={(enabled) => void handleCloudSyncChange(enabled)}
               />
               <LocalModelStatusRow
                 icon={Cloud}
-                label={cloudSyncEnabled ? 'Settings sync' : 'Settings sync off'}
-                detail={cloudSyncStatus.detail}
+                label={cloudSyncEnabled ? t('Settings sync') : t('Settings sync off')}
+                detail={t(cloudSyncStatus.detail)}
               />
             </SettingsSection>
 
             <SettingsSection
-              title="Import / Export"
-              help="Export creates an encrypted .ttconfig payload compatible with tabitomo Web and Mobile. The password encrypts the payload and is not stored. Trips, footprints, downloaded models and sync preferences are excluded."
+              title={t('Import / Export')}
+              help={t('Export creates an encrypted .ttconfig payload compatible with tabitomo Web and Mobile. The password encrypts the payload and is not stored. Trips, footprints, downloaded models and sync preferences are excluded.')}
             >
               <Field
-                label="Password" value={configPassword} editable={!isConfigBusy}
+                label={t('Password')} value={configPassword} editable={!isConfigBusy}
                 onChangeText={value => { setConfigPassword(value); setConfigStatus(null); }}
-                secureTextEntry placeholder="Required for export/import"
+                secureTextEntry placeholder={t('Required for export/import')}
               />
               <View style={styles.configActionGrid}>
-                <ConfigAction icon={Download} label="Export" onPress={handleExportConfig} disabled={isConfigBusy} />
-                <ConfigAction icon={Share2} label="Share file" onPress={handleShareConfigFile} disabled={isConfigBusy} />
-                <ConfigAction icon={Copy} label="Copy" onPress={() => {
-                  void Clipboard.setStringAsync(configPayload).then(() => setConfigStatus('Copied encrypted settings.'))
-                    .catch(() => setConfigStatus('Clipboard unavailable. Select the text to copy it.'));
+                <ConfigAction icon={Download} label={t('Export')} onPress={handleExportConfig} disabled={isConfigBusy} />
+                <ConfigAction icon={Share2} label={t('Share file')} onPress={handleShareConfigFile} disabled={isConfigBusy} />
+                <ConfigAction icon={Copy} label={t('Copy')} onPress={() => {
+                  void Clipboard.setStringAsync(configPayload).then(() => setConfigStatus(t('Copied encrypted settings.')))
+                    .catch(() => setConfigStatus(t('Clipboard unavailable. Select the text to copy it.')));
                 }} disabled={!configPayload || isConfigBusy} />
-                <ConfigAction icon={Import} label="Paste" onPress={handlePasteConfig} disabled={isConfigBusy} />
-                <ConfigAction icon={Upload} label="Import file" onPress={handleImportConfigFile} disabled={isConfigBusy} />
-                <ConfigAction icon={QrCode} label="Scan QR" onPress={() => setShowQrScanner(true)} disabled={isConfigBusy} />
+                <ConfigAction icon={Import} label={t('Paste')} onPress={handlePasteConfig} disabled={isConfigBusy} />
+                <ConfigAction icon={Upload} label={t('Import file')} onPress={handleImportConfigFile} disabled={isConfigBusy} />
+                <ConfigAction icon={QrCode} label={t('Scan QR')} onPress={() => setShowQrScanner(true)} disabled={isConfigBusy} />
               </View>
               <TextInput
-                accessibilityLabel="Encrypted config payload"
+                accessibilityLabel={t('Encrypted config payload')}
                 value={configPayload}
                 editable={!isConfigBusy} onChangeText={setConfigPayload}
-                placeholder="Encrypted .ttconfig payload"
+                placeholder={t('Encrypted .ttconfig payload')}
                 placeholderTextColor={theme.placeholder}
                 multiline
                 autoCapitalize="none"
@@ -5717,7 +5744,7 @@ function SettingsSheet({
               />
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Import pasted payload"
+                accessibilityLabel={t('Import pasted payload')}
                 style={({ pressed }) => [
                   styles.importPayloadButton,
                   (!configPayload || isConfigBusy) && styles.disabled,
@@ -5726,7 +5753,7 @@ function SettingsSheet({
                 disabled={!configPayload || isConfigBusy}
                 onPress={() => handleImportConfig()}
               >
-                <Text style={styles.importPayloadButtonText}>Import pasted payload</Text>
+                <Text style={styles.importPayloadButtonText}>{t('Import pasted payload')}</Text>
               </Pressable>
               {qrPayload && qrPayload === configPayload && <QRCodePreview payload={qrPayload} />}
               {configStatus && <Text style={styles.configStatus}>{configStatus}</Text>}
@@ -5741,16 +5768,16 @@ function SettingsSheet({
           {!SystemButton && <View style={styles.settingsFooter}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Cancel"
+              accessibilityLabel={t('Cancel')}
               style={({ pressed }) => [styles.footerButton, pressed && styles.buttonPressed]}
               disabled={isSaving || isConfigBusy}
               onPress={onClose}
             >
-              <Text style={styles.footerButtonText}>Cancel</Text>
+              <Text style={styles.footerButtonText}>{t('Cancel')}</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Save settings"
+              accessibilityLabel={t('Save settings')}
               style={({ pressed }) => [
                 styles.footerButtonPrimary,
                 styles.settingsSaveButton,
@@ -5759,7 +5786,7 @@ function SettingsSheet({
               disabled={isSaving || isConfigBusy}
               onPress={() => void handleSave()}
             >
-              <Text style={styles.footerButtonPrimaryText}>{isSaving ? 'Saving…' : 'Save'}</Text>
+              <Text style={styles.footerButtonPrimaryText}>{isSaving ? t('Saving…') : t('Save')}</Text>
             </Pressable>
           </View>}
       <QRScannerSheet
@@ -5771,7 +5798,7 @@ function SettingsSheet({
       </PopupPanel>
     </>
   );
-}
+}, whileHidden);
 
 function QRCodePreview({ payload }: { payload: string }) {
   const { styles, theme } = useAppTheme();
@@ -5798,14 +5825,14 @@ function QRCodePreview({ payload }: { payload: string }) {
   return (
     <View
       accessibilityRole="image"
-      accessibilityLabel="Generated config QR"
+      accessibilityLabel={t('Generated config QR')}
       style={styles.qrPreview}
     >
       <Svg width={220} height={220} viewBox={`0 0 ${viewBoxSize} ${viewBoxSize}`}>
         <Rect x={0} y={0} width={viewBoxSize} height={viewBoxSize} fill={theme.qrLight} />
         <Path d={pixels} fill={theme.qrDark} />
       </Svg>
-      <Text style={styles.qrCaption}>Scan this from web or another device.</Text>
+      <Text style={styles.qrCaption}>{t('Scan this from web or another device.')}</Text>
     </View>
   );
 }
@@ -5862,11 +5889,11 @@ function QRScannerSheet({
     <PopupPanel visible={visible} onClose={close} panelStyle={styles.qrScannerSheet}>
           <View style={styles.sheetHeader}>
             <View style={styles.sheetHeaderText}>
-              <Text maxFontSizeMultiplier={2} style={styles.sheetTitle}>Scan settings QR</Text>
+              <Text maxFontSizeMultiplier={2} style={styles.sheetTitle}>{t('Scan settings QR')}</Text>
             </View>
-            <IconButton icon={X} label="Close" onPress={close} compact />
+            <IconButton icon={X} label={t('Close')} onPress={close} compact />
           </View>
-          {!visible ? null : permissionPending ? <ActivityIndicator accessibilityLabel="Requesting camera access" /> : permissionGranted ? (
+          {!visible ? null : permissionPending ? <ActivityIndicator accessibilityLabel={t('Requesting camera access')} /> : permissionGranted ? (
             <View style={styles.cameraShell}>
               <CameraView
                 style={styles.cameraPreview}
@@ -5878,8 +5905,8 @@ function QRScannerSheet({
             </View>
           ) : (
             <View style={{ gap: 12 }}>
-              <Text style={styles.settingsHelp}>Camera permission is required to import QR settings.</Text>
-              {Platform.OS === 'ios' && <ConfigAction icon={Settings} label="Open device settings" onPress={() => { void Linking.openSettings().catch(() => Alert.alert('Camera access', 'Allow camera access in iPhone Settings.')); }} />}
+              <Text style={styles.settingsHelp}>{t('Camera permission is required to import QR settings.')}</Text>
+              {Platform.OS === 'ios' && <ConfigAction icon={Settings} label={t('Open device settings')} onPress={() => { void Linking.openSettings().catch(() => Alert.alert(t('Camera access'), t('Allow camera access in iPhone Settings.'))); }} />}
             </View>
           )}
     </PopupPanel>
@@ -6232,7 +6259,7 @@ function DeviceQASheet({
         })
       : await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ['images'],
-          quality: 0.9,
+          quality: 1,
           base64: false,
         });
 
@@ -6240,7 +6267,7 @@ function DeviceQASheet({
       return 'Cancelled.';
     }
 
-    const prepared = await buildImageDataUri(result.assets[0]);
+    const prepared = await preparePhoto(result.assets[0]);
     onImagePrepared(prepared);
     return `Image ready: ${prepared.size.width}x${prepared.size.height}.`;
   };
@@ -6500,10 +6527,10 @@ function DeviceQASheet({
       task: async () => {
         await Speech.stop();
         Speech.speak('tabitomo device QA', {
-          language: nativeSpeechLocale(sourceLang),
+          language: speechLocale(sourceLang),
           rate: 0.95,
         });
-        return `Started speech synthesis with ${nativeSpeechLocale(sourceLang)}.`;
+        return `Started speech synthesis with ${speechLocale(sourceLang)}.`;
       },
     },
     {
@@ -6522,7 +6549,7 @@ function DeviceQASheet({
         if (Platform.OS !== 'ios') {
           return 'Apple Speech is available only in an iOS native build.';
         }
-        const locale = nativeSpeechLocale(sourceLang);
+        const locale = speechLocale(sourceLang);
         const authorization = await requestNativeSpeechAuthorizationAsync();
         const available = await isNativeSpeechAvailableAsync(locale);
         return `${authorization.granted ? 'Authorized' : `Not authorized (${authorization.status})`}; ${available ? 'available' : 'unavailable'} for ${locale}.`;
@@ -6537,7 +6564,7 @@ function DeviceQASheet({
         if (Platform.OS !== 'ios') {
           return 'On-device Speech is available only in an iOS native build.';
         }
-        const locale = nativeSpeechLocale(sourceLang);
+        const locale = speechLocale(sourceLang);
         const available = await isNativeOnDeviceSpeechAvailableAsync(locale);
         return `${available ? 'Available' : 'Unavailable'} for ${locale}.`;
       },
@@ -6613,7 +6640,7 @@ function DeviceQASheet({
         if (!currentImageUri || currentImageUri.startsWith('data:')) {
           return 'Capture or import a device image first.';
         }
-        const lines = await recognizeTextInImageAsync(currentImageUri, nativeVisionOCRLanguages(sourceLang));
+        const lines = await recognizeTextInImageAsync(currentImageUri, sourceLang);
         return lines.length
           ? `Detected ${lines.length} line${lines.length === 1 ? '' : 's'}: ${lines.map((line) => line.text).join(' / ').slice(0, 96)}`
           : 'No text detected.';
@@ -6915,21 +6942,21 @@ function LocalModelStatusRow({
 const modelPackCompatibilityLabel = (compatibility: ModelPackCompatibility): string => {
   switch (compatibility.status) {
     case 'ready':
-      return 'Ready';
+      return t('Ready');
     case 'needs-runtime':
-      return 'Needs runtime';
+      return t('Needs runtime');
     case 'unsupported-ios':
     case 'unsupported-platform':
     case 'unsupported-app-version':
-      return 'Unsupported';
+      return t('Unsupported');
     case 'invalid-install':
-      return 'Invalid install';
+      return t('Invalid install');
   }
 };
 
 const modelPackActivationDetail = (activation: ModelPackActivation): string => {
   if (activation.status === 'installed-pack' && activation.pack) {
-    return `${activation.pack.label || activation.pack.id} · ${activation.pack.runtime} · ${activation.pack.version} · ${formatModelPackBytes(activation.pack.bytes)}`;
+    return activation.pack.label || activation.pack.id;
   }
   if (activation.status === 'native-baseline') {
     return activation.reason;
@@ -6969,7 +6996,7 @@ function InstalledModelPackRow({
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Delete ${pack.id} model pack`}
+        accessibilityLabel={t('Delete {name}', { name: pack.label || pack.id })}
         onPress={onDelete}
         disabled={disabled}
         style={({ pressed }) => [
@@ -7016,14 +7043,14 @@ function OfflineModelRow({
           <Text style={styles.runtimeCheckTitle}>{model.label}</Text>
           <Text style={styles.runtimeCheckDetail}>
             {installed
-              ? `Installed · ${installed.version} · ${formatModelPackBytes(installed.bytes)}`
-              : model.description}
+              ? [t('Installed'), formatModelPackBytes(installed.bytes)].join(' · ')
+              : t(model.description)}
           </Text>
         </View>
         <View style={styles.offlineModelActions}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${installed ? 'Update' : 'Download'} ${model.label}`}
+            accessibilityLabel={installed ? t('Update {name}', { name: model.label }) : t('Download {name}', { name: model.label })}
             onPress={onDownload}
             disabled={disabled || busy}
             style={({ pressed }) => [
@@ -7039,7 +7066,7 @@ function OfflineModelRow({
           {installed && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Delete ${model.label}`}
+              accessibilityLabel={t('Delete {name}', { name: model.label })}
               onPress={onDelete}
               disabled={disabled || busy}
               style={({ pressed }) => [
@@ -7054,10 +7081,9 @@ function OfflineModelRow({
         </View>
       </View>
       {onImport && Platform.OS !== 'web' && <Pressable accessibilityRole="button"
-        accessibilityLabel={'Import ' + model.label + ' from Files'} disabled={disabled || busy}
+        accessibilityLabel={t('Import {name} from Files', { name: model.label })} disabled={disabled || busy}
         onPress={onImport} style={({ pressed }) => [styles.importModel, pressed && styles.buttonPressed]}>
-        <Text style={[styles.fieldLabel, { color: theme.accentStrong }]}>Import from Files</Text>
-        <Text style={styles.runtimeCheckDetail}>{offlineFileNames(model.id).join(' · ')}</Text>
+        <Text style={[styles.fieldLabel, { color: theme.accentStrong }]}>{t('Import from Files')}</Text>
       </Pressable>}
     </View>
   );
@@ -7070,38 +7096,34 @@ function TravelCloudControls({ disabled, compact = false }: { disabled: boolean;
   const removing = status.state === 'deleting';
   const retryDisable = status.state === 'disable-failed';
   const busy = disabled || removing || status.state === 'syncing';
-  const remove = () => Alert.alert('Delete iCloud travel copy?',
-    'Remove all synced trips, footprints, pins and notes from this iCloud account? Local copies stay on each device. Travel sync will turn off here and pause on other devices when they reconnect.',
-    [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => void mobileTravelSync.deleteCloud() }]);
+  const remove = () => Alert.alert(t('Delete iCloud travel copy?'),
+    t('Remove all synced trips, footprints, pins and notes from this iCloud account? Local copies stay on each device. Travel sync will turn off here and pause on other devices when they reconnect.'),
+    [{ text: t('Cancel'), style: 'cancel' }, { text: t('Delete'), style: 'destructive', onPress: () => void mobileTravelSync.deleteCloud() }]);
   const detail = status.state === 'synced' && status.lastSyncedAt
-    ? status.detail + ' ' + new Date(status.lastSyncedAt).toLocaleString() : status.detail;
+    ? t(status.detail) + ' ' + new Date(status.lastSyncedAt).toLocaleString(localeTag()) : t(status.detail);
   const controls = <>
-    <SettingToggle label="Sync trips and footprints" value={status.enabled} disabled={disabled || removing || retryDisable}
+    <SettingToggle label={t('Sync trips and footprints')} value={status.enabled} disabled={disabled || removing || retryDisable}
       onValueChange={value => void mobileTravelSync.setEnabled(value)} />
     <Text accessibilityLiveRegion="polite" style={styles.settingsHelp}>{detail}</Text>
     {retryDisable && <Pressable accessibilityRole="button" disabled={busy} onPress={() => void mobileTravelSync.setEnabled(false)}
       style={({ pressed }) => [styles.travelCloudAction, (pressed || busy) && styles.disabled]}>
-      <Text style={{ color: theme.accentStrong }}>Retry turning off sync</Text>
+      <Text style={{ color: theme.accentStrong }}>{t('Retry turning off sync')}</Text>
     </Pressable>}
-    {!status.enabled && !removing && !retryDisable && <Text style={styles.settingsHelp}>
-      Turning this on merges your trips, pins and notes with the current iCloud account.
+    {compact && !status.enabled && !removing && !retryDisable && <Text style={styles.settingsHelp}>
+      {t('Turning this on merges your trips, pins and notes with the current iCloud account.')}
     </Text>}
     {status.enabled && <Pressable accessibilityRole="button" disabled={busy} onPress={() => void mobileTravelSync.sync()}
       style={({ pressed }) => [styles.travelCloudAction, (pressed || busy) && styles.disabled]}>
-      <Text style={{ color: theme.accentStrong }}>Sync travel now</Text>
+      <Text style={{ color: theme.accentStrong }}>{t('Sync travel now')}</Text>
     </Pressable>}
   </>;
-  if (compact) return <View style={{ gap: 12 }}>
-    {controls}
-    <Text style={styles.settingsHelp}>Changes and deletions sync across your devices. Saved conversations stay here.</Text>
-    <Text style={styles.settingsHelp}>Manage local and iCloud copies in Settings → Data.</Text>
-  </View>;
-  return <SettingsSection title="iCloud for travel"
-    help="Merges local trips, stops, visit times, footprints, saved pins and notes with your private iCloud database. Changes and deletions sync when the app is open. Saved conversations stay on this device. Turning this off keeps both copies.">
+  if (compact) return <View style={{ gap: 12 }}>{controls}</View>;
+  return <SettingsSection title={t('iCloud for travel')}
+    help={t('Merges local trips, stops, visit times, footprints, saved pins and notes with your private iCloud database. Changes and deletions sync when the app is open. Saved conversations stay on this device. Turning this off keeps both copies.')}>
     {controls}
     <Pressable accessibilityRole="button" disabled={busy} onPress={remove}
       style={({ pressed }) => [styles.travelCloudAction, (pressed || busy) && styles.disabled]}>
-      <Text style={{ color: theme.travelDanger }}>Delete iCloud travel copy</Text>
+      <Text style={{ color: theme.travelDanger }}>{t('Delete iCloud travel copy')}</Text>
     </Pressable>
   </SettingsSection>;
 }
@@ -7148,19 +7170,19 @@ function SettingsToolbar({ active, onChange, busy, onClose, onSave }: {
   const { styles } = useAppTheme();
   if (!SystemButton) return null;
   const items = SETTINGS_CATEGORY_ITEMS.map(({ id, label }) =>
-    ({ id, title: label, symbol: settingsSymbols[id], selected: id === active }));
+    ({ id, title: t(label), symbol: settingsSymbols[id], selected: id === active }));
   return <View style={[styles.sheetHeader, styles.settingsHeader]}>
     <SystemButton style={{ width: 44, height: 44 }} onAction={onClose}
-      configuration={JSON.stringify({ title: 'Cancel', style: 'glass', symbol: 'xmark', disabled: busy })} />
+      configuration={JSON.stringify({ title: t('Cancel'), style: 'glass', symbol: 'xmark', disabled: busy })} />
     <SystemButton style={{ flex: 1, height: 44 }}
-      configuration={JSON.stringify({ title: 'Settings sections', caption: 'Settings', style: 'plain', symbol: 'chevron.down', items, disabled: busy })}
+      configuration={JSON.stringify({ title: t('Settings sections'), caption: t('Settings'), style: 'plain', symbol: 'chevron.down', items, disabled: busy })}
       onAction={({ nativeEvent }) => {
         const item = items.find(({ id }) => id === nativeEvent.id);
         if (!item || item.selected) return;
         Keyboard.dismiss(); selectionFeedback(); onChange(item.id);
       }} />
     <SystemButton style={{ width: 44, height: 44 }} onAction={onSave}
-      configuration={JSON.stringify({ title: 'Save settings', style: 'primary', symbol: 'checkmark', disabled: busy })} />
+      configuration={JSON.stringify({ title: t('Save settings'), style: 'primary', symbol: 'checkmark', disabled: busy })} />
   </View>;
 }
 
@@ -7194,20 +7216,20 @@ function SettingsCategoryBar({ active, onChange }: {
     onLayout={(event) => { viewportWidth.current = event.nativeEvent.layout.width; revealActiveTab(); }}
     onContentSizeChange={revealActiveTab}
   >
-    <View accessibilityRole="tablist" accessibilityLabel="Settings sections" style={styles.settingsCategoryBar}>
+    <View accessibilityRole="tablist" accessibilityLabel={t('Settings sections')} style={styles.settingsCategoryBar}>
       {SETTINGS_CATEGORY_ITEMS.map((item) => {
         const selected = active === item.id;
         return <Pressable
           key={item.id}
           accessibilityRole="tab"
-          accessibilityLabel={`${item.label} settings`}
+          accessibilityLabel={t('{section} settings', { section: t(item.label) })}
           aria-selected={selected}
           accessibilityState={{ selected }}
           onLayout={(event) => { tabFrames.current[item.id] = event.nativeEvent.layout; if (selected) revealActiveTab(); }}
           onPress={() => { if (!selected) { Keyboard.dismiss(); selectionFeedback(); onChange(item.id); } }}
           style={({ pressed }) => [styles.settingsCategoryTab, selected && styles.settingsCategoryTabActive, pressed && styles.settingsCategoryTabPressed]}
         >
-          <Text style={[styles.settingsCategoryTabText, selected && styles.settingsCategoryTabTextActive]}>{item.label}</Text>
+          <Text style={[styles.settingsCategoryTabText, selected && styles.settingsCategoryTabTextActive]}>{t(item.label)}</Text>
         </Pressable>;
       })}
     </View>
@@ -7231,7 +7253,7 @@ function SettingsSection({
         {help && (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`About ${title}`}
+            accessibilityLabel={t('About {topic}', { topic: title })}
             hitSlop={8}
             onPress={() => Alert.alert(title, help)}
             style={({ pressed }) => [styles.settingsHelpButton, pressed && styles.buttonPressed]}
@@ -7264,30 +7286,29 @@ function ModelFields({ settings, onChange }: { settings: AISettings; onChange: (
   }, []);
   const direct = !!searchCredential({ ...settings, inference: { ...inference, searchKey: '' } });
   return <View style={{ gap: 12 }}>
-    <ChoiceRow<ModelMode> segmented options={['provider', 'local', 'device']} labels={MODEL_MODES} value={mode}
+    <ChoiceRow<ModelMode> segmented options={['provider', 'local', 'device']} labels={labels(MODEL_MODES)} value={mode}
       disabledOptions={available ? [] : ['device']} onChange={next => onChange({ ...settings, inference: { ...inference, mode: next } })} />
-    {available === false && <Text style={styles.settingsHelp}>On-device AI needs Apple Intelligence enabled on a supported iPhone with iOS 26 or later.</Text>}
-    {mode === 'device' ? <Text style={styles.settingsHelp}>Text uses the Apple system language model. Choose a separate model for photos. Language support varies by device.</Text> :
+    {mode === 'device' && available === false && <Text style={styles.settingsHelp}>{t('On-device AI needs Apple Intelligence enabled on a supported iPhone with iOS 26 or later.')}</Text>}
+    {mode === 'device' ? <Text style={styles.settingsHelp}>{t('Photos need a separate model.')}</Text> :
       <>
-        {local && <Text style={styles.settingsHelp}>Choose an installed chat model such as Qwen3 on your own server. Check whether the server forwards requests.</Text>}
         <AIConnection key={mode} scope={mode} theme={theme} value={value} onChange={update}>
-          <Field label="Endpoint" value={value.endpoint} onChangeText={endpoint => update({ endpoint })}
+          <Field label={t('Endpoint')} value={value.endpoint} onChangeText={endpoint => update({ endpoint })}
             placeholder={local ? 'http://192.168.1.2:11434/v1' : 'https://api.openai.com/v1'} />
           {local && !isLocalProviderEndpoint(value.endpoint) &&
-            <Text accessibilityRole="alert" style={styles.settingsHelp}>Enter a loopback or private network address.</Text>}
-          <Field label={local ? 'API key (optional)' : 'API key'} value={value.apiKey} onChangeText={apiKey => update({ apiKey })}
-            secureTextEntry placeholder={local ? "Optional" : "sk-..."} />
-          <Field label="Model" value={value.modelName} onChangeText={modelName => update({ modelName })} placeholder="Model ID" />
+            <Text accessibilityRole="alert" style={styles.settingsHelp}>{t('Enter a loopback or private network address.')}</Text>}
+          <Field label={local ? t('API key (optional)') : t('API key')} value={value.apiKey} onChangeText={apiKey => update({ apiKey })}
+            secureTextEntry placeholder={local ? t('Optional') : "sk-..."} />
+          <Field label={t('Model')} value={value.modelName} onChangeText={modelName => update({ modelName })} placeholder={t('Model ID')} />
           {local && /(?:^|[-:])cloud$/i.test(value.modelName.trim()) &&
-            <Text accessibilityRole="alert" style={styles.settingsHelp}>Choose an installed model, or use Remote.</Text>}
+            <Text accessibilityRole="alert" style={styles.settingsHelp}>{t('Choose an installed model, or use Remote.')}</Text>}
           {value.endpoint === DEEPSEEK_ENDPOINT && <ChoiceRow options={['deepseek-flash','deepseek-v4-pro']} value={value.modelName}
             labels={{ 'deepseek-flash': 'Flash', 'deepseek-v4-pro': 'V4 Pro' }} onChange={modelName => update({ modelName })} />}
         </AIConnection>
       </>}
-    <Field label="DeepSeek Web Search" value={inference.searchKey} secureTextEntry
-      placeholder={direct ? 'Uses your DeepSeek API key' : 'Optional DeepSeek API key'}
+    <Field label={t('DeepSeek Web Search')} value={inference.searchKey} secureTextEntry
+      placeholder={direct ? t('Uses your DeepSeek API key') : t('Optional DeepSeek API key')}
       onChangeText={searchKey => onChange({ ...settings, inference: { ...inference, searchKey } })} />
-    <Text style={styles.settingsHelp}>{SERVICE_DISCLOSURE}</Text>
+    <Text style={styles.settingsHelp}>{t(SERVICE_DISCLOSURE)}</Text>
   </View>;
 }
 
@@ -7298,17 +7319,16 @@ function TranslationConnectionFields({ settings, onChange }: { settings: AISetti
   const update = (patch: Partial<typeof connection>) => onChange(updateTranslationConnection(settings, { ...connection, ...patch }));
   return <>
     <AIConnection purpose="translation" theme={theme} value={connection} onChange={(value) => onChange(updateTranslationConnection(settings, value))}>
-      <Field label="Endpoint" value={connection.endpoint} onChangeText={(endpoint) => update({ endpoint, apiKey: '' })} placeholder="https://api.example.com/v1" />
-      <Field label="API key" value={connection.apiKey} onChangeText={(apiKey) => update({ apiKey })} secureTextEntry placeholder="Provider API key" />
-      <Field label="Model" value={connection.modelName} onChangeText={(modelName) => update({ modelName })} placeholder="Model ID" />
+      <Field label={t('Endpoint')} value={connection.endpoint} onChangeText={(endpoint) => update({ endpoint, apiKey: '' })} placeholder="https://api.example.com/v1" />
+      <Field label={t('API key')} value={connection.apiKey} onChangeText={(apiKey) => update({ apiKey })} secureTextEntry placeholder={t('Provider API key')} />
+      <Field label={t('Model')} value={connection.modelName} onChangeText={(modelName) => update({ modelName })} placeholder={t('Model ID')} />
     </AIConnection>
-    <Text style={styles.settingsHelp}>Use Hy-MT3 or TranslateGemma with a compatible server. Select its exact model ID for specialized translation prompts.</Text>
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: advanced }} onPress={() => setAdvanced(!advanced)} style={styles.ocrSettingsLink}>
-      <Text style={styles.ocrSettingsLinkText}>{advanced ? 'Fewer options' : 'More options'}</Text>
+      <Text style={styles.ocrSettingsLinkText}>{advanced ? t('Fewer options') : t('More options')}</Text>
     </Pressable>
     {advanced && <>
-      <Text style={styles.fieldLabel}>Output</Text>
-      <ChoiceRow options={['plain', 'structured']} labels={{ plain: 'Plain text', structured: 'Structured' }}
+      <Text style={styles.fieldLabel}>{t('Output')}</Text>
+      <ChoiceRow options={['plain', 'structured']} labels={{ plain: t('Plain text'), structured: t('Structured') }}
         value={settings.translation.outputMode}
         onChange={(outputMode) => onChange({ ...settings, translation: { ...settings.translation, outputMode } })} />
     </>}
@@ -7322,18 +7342,18 @@ function OCRFields({ settings, onChange }: { settings: AISettings; onChange: (se
   const [advanced, setAdvanced] = useState(false);
   const update = (patch: Partial<ImageOCRSettings>) => onChange({ ...settings, imageOCR: { ...ocr, ...patch } });
   return <>
-    <ChoiceRow options={OCR_MODE_OPTIONS.map(({ value }) => value)} labels={Object.fromEntries(OCR_MODE_OPTIONS.map(({ value, label }) => [value, label]))} value={mode} onChange={(value) => { setAdvanced(false); onChange({ ...settings, imageOCR: selectOCRMode(settings, value) }); }} />
+    <ChoiceRow options={OCR_MODE_OPTIONS.map(({ value }) => value)} labels={Object.fromEntries(OCR_MODE_OPTIONS.map(({ value, label }) => [value, t(label)]))} value={mode} onChange={(value) => { setAdvanced(false); onChange({ ...settings, imageOCR: selectOCRMode(settings, value) }); }} />
     {mode === 'jina' && <>
-      <Field label="Jina API key" value={ocr.apiKey} onChangeText={(apiKey) => update({ apiKey })} secureTextEntry placeholder="jina_…" />
-      <Text style={styles.ocrSettingsLinkText}>Use an existing Jina API key.</Text>
+      <Field label={t('Jina API key')} value={ocr.apiKey} onChangeText={(apiKey) => update({ apiKey })} secureTextEntry placeholder="jina_…" />
+      <Text style={styles.ocrSettingsLinkText}>{t('Use an existing Jina API key.')}</Text>
     </>}
     {(mode === 'custom' || mode === 'qwen') && <>
-      {mode === 'qwen' && <ChoiceRow options={['beijing', 'singapore']} labels={{ beijing: 'Beijing', singapore: 'Singapore' }} value={ocr.endpoint === DASHSCOPE_OCR_ENDPOINT ? 'beijing' : ocr.endpoint === DASHSCOPE_OCR_INTL_ENDPOINT ? 'singapore' : ''} onChange={(region) => update({ endpoint: region === 'beijing' ? DASHSCOPE_OCR_ENDPOINT : DASHSCOPE_OCR_INTL_ENDPOINT, apiKey: '' })} />}
-      <Field label={mode === 'qwen' ? 'Alibaba Model Studio API key' : 'OCR API key'} value={ocr.apiKey} onChangeText={(apiKey) => update({ apiKey })} secureTextEntry placeholder={mode === 'qwen' ? 'DashScope API key' : 'Optional for local servers'} />
-      {mode === 'qwen' && <Pressable accessibilityRole="button" accessibilityState={{ expanded: advanced }} onPress={() => setAdvanced(!advanced)} style={styles.ocrSettingsLink}><Text style={styles.ocrSettingsLinkText}>{advanced ? 'Fewer options' : 'More options'}</Text></Pressable>}
+      {mode === 'qwen' && <ChoiceRow options={['beijing', 'singapore']} labels={{ beijing: t('Beijing'), singapore: t('Singapore') }} value={ocr.endpoint === DASHSCOPE_OCR_ENDPOINT ? 'beijing' : ocr.endpoint === DASHSCOPE_OCR_INTL_ENDPOINT ? 'singapore' : ''} onChange={(region) => update({ endpoint: region === 'beijing' ? DASHSCOPE_OCR_ENDPOINT : DASHSCOPE_OCR_INTL_ENDPOINT, apiKey: '' })} />}
+      <Field label={mode === 'qwen' ? t('Alibaba Model Studio API key') : t('OCR API key')} value={ocr.apiKey} onChangeText={(apiKey) => update({ apiKey })} secureTextEntry placeholder={mode === 'qwen' ? t('DashScope API key') : t('Optional for local servers')} />
+      {mode === 'qwen' && <Pressable accessibilityRole="button" accessibilityState={{ expanded: advanced }} onPress={() => setAdvanced(!advanced)} style={styles.ocrSettingsLink}><Text style={styles.ocrSettingsLinkText}>{advanced ? t('Fewer options') : t('More options')}</Text></Pressable>}
       {(mode === 'custom' || advanced) && <>
-      <Field label={mode === 'qwen' ? 'Alibaba OCR endpoint' : 'Custom OCR endpoint'} value={ocr.endpoint} onChangeText={(endpoint) => update({ endpoint, apiKey: '' })} placeholder={mode === 'qwen' ? DASHSCOPE_OCR_INTL_ENDPOINT : 'https://api.example.com/v1'} />
-      <Field label="OCR model" value={ocr.modelName || ''} onChangeText={(modelName) => update({ modelName })} placeholder={mode === 'qwen' ? 'qwen3.5-ocr' : 'Vision model ID'} />
+      <Field label={mode === 'qwen' ? t('Alibaba OCR endpoint') : t('Custom OCR endpoint')} value={ocr.endpoint} onChangeText={(endpoint) => update({ endpoint, apiKey: '' })} placeholder={mode === 'qwen' ? DASHSCOPE_OCR_INTL_ENDPOINT : 'https://api.example.com/v1'} />
+      <Field label={t('OCR model')} value={ocr.modelName || ''} onChangeText={(modelName) => update({ modelName })} placeholder={mode === 'qwen' ? 'qwen3.5-ocr' : t('Vision model ID')} />
       </>}
     </>}
   </>;
@@ -7360,7 +7380,7 @@ function Field({
   const auditScene = useContext(SafeAreaAuditContext);
   const inputRef = useRef<TextInput>(null);
   useEffect(() => {
-    if (!['settings-keyboard', 'setup-keyboard', 'setup-keyboard-dismiss'].includes(auditScene || '') || label !== (auditScene === 'settings-keyboard' ? 'Endpoint' : 'Model')) return;
+    if (!['settings-keyboard', 'setup-keyboard', 'setup-keyboard-dismiss'].includes(auditScene || '') || label !== (auditScene === 'settings-keyboard' ? t('Endpoint') : t('Model'))) return;
     const timer = setTimeout(() => inputRef.current?.focus(), 1000);
     const dismissTimer = auditScene === 'setup-keyboard-dismiss' ? setTimeout(() => Keyboard.dismiss(), 3500) : undefined;
     return () => { clearTimeout(timer); clearTimeout(dismissTimer); };
@@ -7389,7 +7409,7 @@ function Field({
           />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${secureTextVisible ? 'Hide' : 'Show'} ${label}`}
+            accessibilityLabel={secureTextVisible ? t('Hide {label}', { label }) : t('Show {label}', { label })}
             hitSlop={8}
             onPress={() => setSecureTextVisible((visible) => !visible)}
             style={({ pressed }) => [styles.secureFieldReveal, pressed && styles.buttonPressed]}
@@ -7421,14 +7441,12 @@ function SpeechConnection({ value, patch }: {
   value: AISettings['speechRecognition'];
   patch(change: Partial<AISettings['speechRecognition']>): void;
 }) {
-  const { styles } = useAppTheme();
   return <>
-    <Field label="Endpoint" value={value.endpoint || ''} onChangeText={endpoint => patch({ endpoint, apiKey: '' })} placeholder="https://api.example.com/v1" />
-    <Text style={styles.settingsHelp}>Use an audio/transcriptions server. For local speech, use the computer’s LAN address.</Text>
-    <Field label="Model" value={value.modelName || ''} onChangeText={modelName => patch({ modelName })} placeholder="Transcription model" />
+    <Field label={t('Endpoint')} value={value.endpoint || ''} onChangeText={endpoint => patch({ endpoint, apiKey: '' })} placeholder="https://api.example.com/v1" />
+    <Field label={t('Model')} value={value.modelName || ''} onChangeText={modelName => patch({ modelName })} placeholder={t('Transcription model')} />
     <ChoiceRow options={ASR_SERVER_MODELS.map(m => m.id)} value={value.modelName || ''}
       labels={Object.fromEntries(ASR_SERVER_MODELS.map(m => [m.id, m.label]))} onChange={modelName => patch({ modelName })} />
-    <Field label="API key" value={value.apiKey || ''} onChangeText={apiKey => patch({ apiKey })} secureTextEntry placeholder="Optional for local servers" />
+    <Field label={t('API key')} value={value.apiKey || ''} onChangeText={apiKey => patch({ apiKey })} secureTextEntry placeholder={t('Optional for local servers')} />
   </>;
 }
 

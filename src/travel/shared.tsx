@@ -1,13 +1,14 @@
+import { t } from '../../packages/tabitomo-core/src/i18n';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUpRight, Check, ChevronDown, Copy, LoaderCircle, MapPin, Navigation,
   Square, Trash2, Volume2, X,
 } from 'lucide-react';
 import {
-  focusLabel, JOB_LABELS, mapsURL, modelLabel, MODEL_MODES, MODES,
+  focusLabel, hasFocusArea, JOB_LABELS, mapsURL, modelLabel, MODEL_MODES, MODES,
   type GuideResult, type Place, type Transport,
 } from '../../packages/tabitomo-core/src/travel';
-import { LANGUAGE_OPTIONS, type LanguageCode } from '../../packages/tabitomo-core/src/languages';
+import { languageOptions, type LanguageCode } from '../../packages/tabitomo-core/src/languages';
 import { hasGeneralAISettings, searchCredential } from '../utils/config/settings';
 import { speakText, stopSpeaking } from '../utils/audio/speech';
 import { webTravel as travel } from './platform';
@@ -16,12 +17,12 @@ import { useTravel } from './context';
 export function Feedback() {
   const { state: { job, storageError, error, notice } } = useTravel();
   return <>
-    {storageError && <div role="alert" className="tt-status tt-alert">{storageError}</div>}
+    {storageError && <div role="alert" className="tt-status tt-alert">{t(storageError)}</div>}
     {(job || error || notice) && <div className={'tt-status' + (error ? ' tt-alert' : '')} role={error ? 'alert' : 'status'}>
       {job && <LoaderCircle size={18} className="animate-spin" />}
-      <span>{job ? JOB_LABELS[job] : error || notice}</span>
-      {job ? <button className="tt-link" onClick={travel.cancel}>Cancel</button>
-        : <button aria-label="Dismiss" className="tt-icon" type="button" onClick={travel.clearFeedback}><X size={16} /></button>}
+      <span>{job ? t(JOB_LABELS[job]) : error || notice}</span>
+      {job ? <button className="tt-link" onClick={travel.cancel}>{t('Cancel')}</button>
+        : <button aria-label={t('Dismiss')} className="tt-icon" type="button" onClick={travel.clearFeedback}><X size={16} /></button>}
     </div>}
   </>;
 }
@@ -30,65 +31,65 @@ export function LangField({ title, value, onChange }: {
   title: string; value: LanguageCode; onChange(value: LanguageCode): void;
 }) {
   return <label className="tt-field">{title}<select value={value} onChange={e => onChange(e.target.value as LanguageCode)}>
-    {LANGUAGE_OPTIONS.map(l => <option value={l.code} key={l.code}>{l.name}</option>)}
+    {languageOptions().map(l => <option value={l.code} key={l.code}>{l.name}</option>)}
   </select></label>;
 }
 export function ModeField({ title, value, onChange, optional }: {
   title: string; value: Transport | ''; onChange(value: Transport | ''): void; optional?: boolean;
 }) {
   return <label className="tt-field">{title}<select value={value} onChange={e => onChange(e.target.value as Transport | '')}>
-    {optional && <option value="">Day default</option>}
-    {Object.entries(MODES).map(([mode, label]) => <option value={mode} key={mode}>{label}</option>)}
+    {optional && <option value="">{t('Day default')}</option>}
+    {Object.entries(MODES).map(([mode, label]) => <option value={mode} key={mode}>{t(label)}</option>)}
   </select></label>;
 }
 export function MapsLink({ places, destination, mode, fromHere, children, className = 'tt-link' }: {
   places: Place[]; destination: string; mode?: Transport; fromHere?: boolean; children?: ReactNode; className?: string;
 }) {
   return <a className={className} href={mapsURL(places, destination, mode, fromHere)} target="_blank" rel="noreferrer">
-    {children ?? <><Navigation size={16} />Apple Maps</>}<ArrowUpRight size={14} />
+    {children ?? <><Navigation size={16} />{t('Apple Maps')}</>}<ArrowUpRight size={14} />
   </a>;
 }
 export function MapCredit({ saved = false }: { saved?: boolean }) {
   if (!saved && travel.maps.provider !== 'Geoapify') return null;
-  return <small className="tt-geo-credit">Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noreferrer">Geoapify</a>
+  return <small className="tt-geo-credit">{t('Powered by')} <a href="https://www.geoapify.com/" target="_blank" rel="noreferrer">Geoapify</a>
     {' · '}<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
   </small>;
 }
 
 export function AreaButton() {
   const { state, edit } = useTravel();
-  return <button className="tt-link tt-area" onClick={() => edit({ kind: 'context' })} aria-label={'Choose area: ' + focusLabel(state)}>
-    <MapPin size={17} /><span>{focusLabel(state) === 'No location' ? 'Choose an area' : focusLabel(state)}</span><ChevronDown size={14} />
+  return <button className="tt-link tt-area" onClick={() => edit({ kind: 'context' })} aria-label={t('Choose area: {area}', { area: focusLabel(state) })}>
+    <MapPin size={17} /><span>{hasFocusArea(state) ? focusLabel(state) : t('Choose an area')}</span><ChevronDown size={14} />
   </button>;
 }
 
 export function Sources({ result }: { result: GuideResult }) {
   if (!result.searched) return null;
   return result.sources.length ? <div className="tt-sources">
-    <strong>DeepSeek Web Search</strong>
+    <strong>{t('DeepSeek Web Search')}</strong>
     {result.sources.map((s, i) => <a target="_blank" rel="noreferrer" key={s.url} href={s.url}>
       [{i + 1}] {s.title} <ArrowUpRight size={13} />
     </a>)}
-  </div> : <p className="tt-small">Web Search found no usable sources. Check details before you go.</p>;
+  </div> : <p className="tt-small">{t('Web Search found no usable sources. Check details before you go.')}</p>;
 }
 
 export function AiOptions({ reply = true }: { reply?: boolean }) {
   const { settings, state, configure } = useTravel();
   return <div className="tt-options">
-    {hasGeneralAISettings(settings) && <button type="button" className="tt-service tt-between" onClick={configure} aria-label="Model settings">
-      <span>{MODEL_MODES[settings.inference.mode]}</span><span>{modelLabel(settings)}</span>
+    {hasGeneralAISettings(settings) && <button type="button" className="tt-service tt-between" onClick={configure} aria-label={t('Model settings')}>
+      <span>{t(MODEL_MODES[settings.inference.mode])}</span><span>{modelLabel(settings)}</span>
     </button>}
-    {reply && <LangField title="Reply in" value={state.reply} onChange={lang => travel.setReply(lang)} />}
+    {reply && <LangField title={t('Reply in')} value={state.reply} onChange={lang => travel.setReply(lang)} />}
     {searchCredential(settings) ?
-      <label className="tt-check"><input type="checkbox" checked={state.search} onChange={e => travel.setSearch(e.target.checked)} />Web Search</label> :
-      hasGeneralAISettings(settings) && <button className="tt-link" type="button" onClick={configure}>Set up Web Search</button>}
+      <label className="tt-check"><input type="checkbox" checked={state.search} onChange={e => travel.setSearch(e.target.checked)} />{t('Web Search')}</label> :
+      hasGeneralAISettings(settings) && <button className="tt-link" type="button" onClick={configure}>{t('Set up Web Search')}</button>}
   </div>;
 }
 export function AiAction({ children, onClick, disabled }: { children: ReactNode; onClick(): void; disabled?: boolean }) {
   const { settings, state, connect } = useTravel();
   return hasGeneralAISettings(settings) ?
     <button className="tt-btn tt-primary" disabled={disabled || !!state.job} type="button" onClick={onClick}>{children}</button> :
-    <button className="tt-btn tt-primary" type="button" onClick={connect}>Choose a model</button>;
+    <button className="tt-btn tt-primary" type="button" onClick={connect}>{t('Choose a model')}</button>;
 }
 
 // Stale completion callbacks from a previous line must not stop the next one.
@@ -105,7 +106,7 @@ export function TextActions({ text, language }: { text: string; language: Langua
   }, [copied]);
   const copy = async () => {
     try { await navigator.clipboard.writeText(text); setCopied(true); }
-    catch { travel.report(new Error('Clipboard unavailable. Select the text to copy it.')); }
+    catch { travel.report(new Error(t('Clipboard unavailable. Select the text to copy it.'))); }
   };
   const play = () => {
     const stopping = !!active.current;
@@ -121,13 +122,13 @@ export function TextActions({ text, language }: { text: string; language: Langua
     setPlaying(true);
     try { if (speakText(text, language, finish)) return; } catch { /* unavailable */ }
     finish();
-    travel.report(new Error('Audio unavailable on this device.'));
+    travel.report(new Error(t('Audio unavailable on this device.')));
   };
   return <div className="tt-tools">
-    <button className="tt-icon" type="button" aria-label={playing ? 'Stop audio' : 'Play audio'} onClick={play}>
+    <button className="tt-icon" type="button" aria-label={playing ? t('Stop audio') : t('Play audio')} onClick={play}>
       {playing ? <Square size={15} /> : <Volume2 size={17} />}
     </button>
-    <button className="tt-icon" type="button" aria-label={copied ? 'Copied' : 'Copy text'} onClick={copy}>
+    <button className="tt-icon" type="button" aria-label={copied ? t('Copied') : t('Copy text')} onClick={copy}>
       {copied ? <Check size={17} /> : <Copy size={16} />}
     </button>
   </div>;
@@ -141,8 +142,8 @@ export function ConfirmRemove({ title, description, action }: { title: string; d
   return <div className="tt-confirm">
     <p>{description}</p>
     <div className="tt-row">
-      <button type="button" className="tt-btn tt-danger" onClick={action}>Yes, delete</button>
-      <button type="button" className="tt-btn" onClick={() => setConfirm(false)}>Keep</button>
+      <button type="button" className="tt-btn tt-danger" onClick={action}>{t('Yes, delete')}</button>
+      <button type="button" className="tt-btn" onClick={() => setConfirm(false)}>{t('Keep')}</button>
     </div>
   </div>;
 }

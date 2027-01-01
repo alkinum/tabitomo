@@ -1,7 +1,9 @@
+import { msg } from './i18n';
+
 export const ISSUE_URL = 'https://github.com/alkinum/tabitomo/issues';
 export const SUPPORT_URL = ISSUE_URL;
 export const PRIVACY_UPDATED = '2027-01-01';
-export const SERVICE_DISCLOSURE = 'Saving enables the services you choose. When used, your provider receives the relevant text, trip context or media. Web Search sends the query and area to DeepSeek.';
+export const SERVICE_DISCLOSURE = msg('Text, trips and media you use go to your provider.');
 
 export const PRIVACY_SECTIONS = [
   {

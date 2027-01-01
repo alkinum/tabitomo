@@ -123,7 +123,7 @@ try {
   await button('Use location').click();
   await button('Check ETA').click();
   await expect(page.getByRole('region', { name: 'Day progress' })).toContainText('25 min est.');
-  await button('Stop location').click();
+  await button('Stop using location').click();
   await button('Map pin Nishiki Market').click();
   await expect(page.getByLabel('Place name')).toHaveValue('Nishiki Market');
   await button('Close').click();

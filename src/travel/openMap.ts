@@ -1,3 +1,4 @@
+import { t } from '../../packages/tabitomo-core/src/i18n';
 import { Map as LibreMap, Marker, NavigationControl, LngLatBounds, type GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { mapPoint, pickedPin, visitMarker, type Coordinate, type Place, type RouteLeg } from '../../packages/tabitomo-core/src/travel';
@@ -89,7 +90,7 @@ export function openMap(element: HTMLElement, options: Options): OpenMap {
       const marker = visitMarker(stop, index);
       button.title = marker.label;
       button.dataset.visited = String(marker.visited);
-      button.setAttribute('aria-label', 'Map pin ' + marker.label);
+      button.setAttribute('aria-label', t('Map pin {label}', { label: marker.label }));
       button.append(document.createElement('span'));
       button.firstElementChild!.textContent = marker.glyph;
       button.onclick = event => { event.stopPropagation(); options.onStop(index); };

@@ -1,3 +1,4 @@
+import { t } from '../../packages/tabitomo-core/src/i18n';
 import type { GeoQuery } from '../../server/geoapify';
 import { MapServiceUnavailable, type MapServices, type Place, type RouteLeg, type WalkEstimate } from '../../packages/tabitomo-core/src/travel';
 
@@ -24,14 +25,14 @@ async function query<T>(input: GeoQuery, signal: AbortSignal): Promise<T> {
     });
   } catch (error) {
     if (signal.aborted) throw error;
-    throw new MapServiceUnavailable('Map service unreachable. Check your connection or enter the details manually.');
+    throw new MapServiceUnavailable(t('Map service unreachable. Check your connection or enter the details manually.'));
   }
-  if (response.status === 429) throw new MapServiceUnavailable('Map service limit reached. Try again later or enter the details manually.');
+  if (response.status === 429) throw new MapServiceUnavailable(t('Map service limit reached. Try again later or enter the details manually.'));
   if ([401, 403, 408, 503].includes(response.status) || !response.headers.get('content-type')?.startsWith('application/json'))
-    throw new MapServiceUnavailable('Map service unavailable. Try again later or enter the details manually.');
-  if (response.status === 404) throw new Error('No matching route. Try a different mode.');
+    throw new MapServiceUnavailable(t('Map service unavailable. Try again later or enter the details manually.'));
+  if (response.status === 404) throw new Error(t('No matching route. Try a different mode.'));
   if (!response.ok)
-    throw new Error('Map lookup unavailable. Try again or enter the details manually.');
+    throw new Error(t('Map lookup unavailable. Try again or enter the details manually.'));
   return response.json();
 }
 

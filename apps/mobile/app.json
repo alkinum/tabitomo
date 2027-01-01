@@ -7,6 +7,15 @@
     "icon": "./assets/icon.png",
     "scheme": "tabitomo",
     "userInterfaceStyle": "automatic",
+    "locales": {
+      "en": "./locales/en.json",
+      "zh-Hans": "./locales/zh-Hans.json",
+      "zh-Hant": "./locales/zh-Hant.json",
+      "ja": "./locales/ja.json",
+      "ko": "./locales/ko.json",
+      "fr": "./locales/fr.json",
+      "es": "./locales/es.json"
+    },
     "ios": {
       "supportsTablet": true,
       "appleTeamId": "PB8H83VL3Z",
@@ -104,6 +113,7 @@
         "com.apple.developer.ubiquity-kvstore-identifier": "$(TeamIdentifierPrefix)com.alkinum.tabitomo"
       },
       "infoPlist": {
+        "CFBundleLocalizations": ["en", "zh-Hans", "zh-Hant", "ja", "ko", "fr", "es"],
         "NSMicrophoneUsageDescription": "Allow tabitomo to record speech for translation.",
         "NSSpeechRecognitionUsageDescription": "Allow tabitomo to recognize speech for translation. Standard speech recognition may send audio to Apple; on-device mode stays on this device.",
         "NSLocalNetworkUsageDescription": "Allow tabitomo to connect to AI models running on a computer on your local network.",

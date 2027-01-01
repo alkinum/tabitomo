@@ -1,0 +1,6 @@
+NSCameraUsageDescription = "Allow tabitomo to photograph signs, menus and labels for translation, and scan encrypted settings QR codes.";
+NSMicrophoneUsageDescription = "Allow tabitomo to record speech for translation.";
+NSPhotoLibraryUsageDescription = "Allow tabitomo to read travel photos for image translation.";
+NSSpeechRecognitionUsageDescription = "Allow tabitomo to recognize speech for translation. Standard speech recognition may send audio to Apple; on-device mode stays on this device.";
+NSLocalNetworkUsageDescription = "Allow tabitomo to connect to AI models running on a computer on your local network.";
+NSLocationWhenInUseUsageDescription = "Find places, check directions or add your current location to a footprint. Nearby reminders use your location only while you view Plan.";

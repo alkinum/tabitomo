@@ -1,3 +1,4 @@
+import { errorText, t } from '../../packages/tabitomo-core/src/i18n';
 import { ModalSurface } from './ui/ModalSurface';
 import React, { useState, useRef, useEffect } from 'react';
 import { X, ArrowLeftRight, Upload, HardDriveUpload, QrCode, Scan, Eye, EyeOff, FileText } from 'lucide-react';
@@ -45,7 +46,7 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
 
   const handleExportFile = async () => {
     if (!password.trim()) {
-      setError('Please enter a password');
+      setError(t('Please enter a password'));
       return;
     }
 
@@ -57,10 +58,10 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
       if (generation !== scannerGeneration.current) return;
       setPassword('');
       setShowPassword(false);
-      setSuccess('Settings exported successfully!');
+      setSuccess(t('Settings exported successfully!'));
     } catch (err) {
       if (generation !== scannerGeneration.current) return;
-      setError(`Export failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      setError(t('Export failed: {error}', { error: errorText(err, 'Unknown error') }));
     } finally {
       if (generation === scannerGeneration.current) setIsProcessing(false);
     }
@@ -68,7 +69,7 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
 
   const handleExportQR = async () => {
     if (!password.trim()) {
-      setError('Please enter a password');
+      setError(t('Please enter a password'));
       return;
     }
 
@@ -79,10 +80,10 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
       const dataUrl = await generateConfigQRCode(currentSettings, password);
       if (generation !== scannerGeneration.current) return;
       setQrCodeDataUrl(dataUrl);
-      setSuccess('QR code generated successfully!');
+      setSuccess(t('QR code generated successfully!'));
     } catch (err) {
       if (generation !== scannerGeneration.current) return;
-      setError(`QR generation failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      setError(t('QR generation failed: {error}', { error: errorText(err, 'Unknown error') }));
     } finally {
       if (generation === scannerGeneration.current) setIsProcessing(false);
     }
@@ -91,7 +92,7 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
   const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file || !password) {
-      setError('Please select a file and enter the password');
+      setError(t('Please select a file and enter the password'));
       return;
     }
 
@@ -104,7 +105,7 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
       onImport(settings);
     } catch (err) {
       if (generation !== scannerGeneration.current) return;
-      setError(`Import failed: ${err instanceof Error ? err.message : 'Invalid password or corrupted file'}`);
+      setError(t('Import failed: {error}', { error: errorText(err, 'Invalid password or corrupted file') }));
     } finally {
       if (generation === scannerGeneration.current) {
         setIsProcessing(false);
@@ -142,7 +143,7 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
   if (!isOpen) return null;
 
   return (
-    <ModalSurface title="Import / Export" onClose={handleClose} embedded={embedded}>
+    <ModalSurface title={t('Import / Export')} onClose={handleClose} embedded={embedded}>
     <div
       className={embedded ? 'config-inline' : "safe-modal fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200"}
       {...(embedded ? {} : backdropCloseHandlers)}
@@ -159,12 +160,12 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
               <ArrowLeftRight className="w-5 h-5 text-white" />
             </div>
             <h2 className="text-base sm:text-xl font-bold text-gray-800 dark:text-white">
-              Import/Export Settings
+              {t('Import/Export Settings')}
             </h2>
           </div>
           <button
             onClick={handleClose}
-            aria-label="Close import and export"
+            aria-label={t('Close import and export')}
             className="min-w-11 min-h-11 p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded-lg transition-all duration-200 btn-pop"
           >
             <X className="w-5 h-5" />
@@ -178,46 +179,46 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
 
               {/* Export Options */}
               <div className="space-y-2">
-                <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300">Export Settings</h3>
+                <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t('Export Settings')}</h3>
                 <div className="grid grid-cols-2 gap-2">
                   <button
-                    aria-label="Export file"
+                    aria-label={t('Export file')}
                     onClick={() => setMode('export-file')}
                     className="p-4 rounded-xl border-2 border-gray-200 dark:border-gray-700 hover:border-indigo-200 dark:hover:border-indigo-800 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors duration-200 min-h-[100px] flex flex-col items-center justify-center"
                   >
                     <FileText className="w-6 h-6 mb-2 text-indigo-500" />
-                    <div className="text-sm font-bold text-gray-800 dark:text-white">File</div>
+                    <div className="text-sm font-bold text-gray-800 dark:text-white">{t('File')}</div>
                   </button>
                   <button
-                    aria-label="Export QR code"
+                    aria-label={t('Export QR code')}
                     onClick={() => setMode('export-qr')}
                     className="p-4 rounded-xl border-2 border-gray-200 dark:border-gray-700 hover:border-indigo-200 dark:hover:border-indigo-800 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors duration-200 min-h-[100px] flex flex-col items-center justify-center"
                   >
                     <QrCode className="w-6 h-6 mb-2 text-indigo-500" />
-                    <div className="text-sm font-bold text-gray-800 dark:text-white">QR Code</div>
+                    <div className="text-sm font-bold text-gray-800 dark:text-white">{t('QR Code')}</div>
                   </button>
                 </div>
               </div>
 
               {/* Import Options */}
               <div className="space-y-2">
-                <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300">Import Settings</h3>
+                <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t('Import Settings')}</h3>
                 <div className="grid grid-cols-2 gap-2">
                   <button
-                    aria-label="Import file"
+                    aria-label={t('Import file')}
                     onClick={() => setMode('import-file')}
                     className="p-4 rounded-xl border-2 border-gray-200 dark:border-gray-700 hover:border-indigo-200 dark:hover:border-indigo-800 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors duration-200 min-h-[100px] flex flex-col items-center justify-center"
                   >
                     <Upload className="w-6 h-6 mb-2 text-purple-500" />
-                    <div className="text-sm font-bold text-gray-800 dark:text-white">File</div>
+                    <div className="text-sm font-bold text-gray-800 dark:text-white">{t('File')}</div>
                   </button>
                   <button
-                    aria-label="Scan QR code"
+                    aria-label={t('Scan QR code')}
                     onClick={() => setMode('import-qr')}
                     className="p-4 rounded-xl border-2 border-gray-200 dark:border-gray-700 hover:border-indigo-200 dark:hover:border-indigo-800 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors duration-200 min-h-[100px] flex flex-col items-center justify-center"
                   >
                     <Scan className="w-6 h-6 mb-2 text-purple-500" />
-                    <div className="text-sm font-bold text-gray-800 dark:text-white">Scan QR</div>
+                    <div className="text-sm font-bold text-gray-800 dark:text-white">{t('Scan QR')}</div>
                   </button>
                 </div>
               </div>
@@ -236,13 +237,13 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
                 }}
                 className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline mb-2"
               >
-                ← Back to options
+                {t('← Back to options')}
               </button>
 
               {/* Password Input */}
               <div className="space-y-1.5">
                 <label htmlFor="password" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                  Password
+                  {t('Password')}
                 </label>
                 <div className="relative">
                   <input
@@ -250,12 +251,12 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
                     type={showPassword ? 'text' : 'password'}
                     value={password} disabled={isScanning || isProcessing}
                     onChange={(e) => { setPassword(e.target.value); setQrCodeDataUrl(null); setSuccess(null); setError(null); }}
-                    placeholder="Enter encryption password"
+                    placeholder={t('Enter encryption password')}
                     className="w-full px-3 py-2 pr-10 text-sm rounded-xl border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:border-indigo-500 focus:outline-none transition-colors"
                   />
                   <button
                     type="button"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-label={showPassword ? t('Hide password') : t('Show password')}
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
                   >
@@ -272,7 +273,7 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
                   className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-indigo-500 text-white font-semibold rounded-xl cute-shadow hover:bg-indigo-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 btn-pop"
                 >
                   <HardDriveUpload className="w-4 h-4" />
-                  {isProcessing ? 'Exporting...' : 'Export to File'}
+                  {isProcessing ? t('Exporting...') : t('Export to File')}
                 </button>
               )}
 
@@ -286,15 +287,15 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
                       className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-indigo-500 text-white font-semibold rounded-xl cute-shadow hover:bg-indigo-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 btn-pop"
                     >
                       <QrCode className="w-4 h-4" />
-                      {isProcessing ? 'Generating...' : 'Generate QR Code'}
+                      {isProcessing ? t('Generating...') : t('Generate QR Code')}
                     </button>
                   ) : (
                     <div className="space-y-3">
                       <div className="p-4 bg-white dark:bg-gray-900 rounded-xl border-2 border-gray-200 dark:border-gray-700">
-                        <img src={qrCodeDataUrl} alt="Settings QR Code" className="w-full h-auto rounded-lg" />
+                        <img src={qrCodeDataUrl} alt={t('Settings QR Code')} className="w-full h-auto rounded-lg" />
                       </div>
                       <p className="text-xs text-gray-500 dark:text-gray-400 text-center">
-                        Scan this QR code to import settings on another device
+                        {t('Scan this QR code to import settings on another device')}
                       </p>
                     </div>
                   )}
@@ -317,7 +318,7 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
                     className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-purple-500 text-white font-semibold rounded-xl cute-shadow hover:bg-purple-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 btn-pop"
                   >
                     <Upload className="w-4 h-4" />
-                    {isProcessing ? 'Importing...' : 'Select File'}
+                    {isProcessing ? t('Importing...') : t('Select File')}
                   </button>
                 </>
               )}
@@ -332,7 +333,7 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
                       className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-purple-500 text-white font-semibold rounded-xl cute-shadow hover:bg-purple-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 btn-pop"
                     >
                       <Scan className="w-4 h-4" />
-                      Start Scanning
+                      {t('Start Scanning')}
                     </button>
                   ) : (
                     <div className="space-y-3">
@@ -342,7 +343,7 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
                         onClick={stopQRScanner}
                         className="w-full px-4 py-2 text-sm font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-xl transition-all duration-200 btn-pop"
                       >
-                        Stop Scanning
+                        {t('Stop Scanning')}
                       </button>
                     </div>
                   )}
@@ -364,11 +365,7 @@ export const ImportExportDialog: React.FC<ImportExportDialogProps> = ({
               )}
 
               {/* Info */}
-              <div className="p-3 bg-indigo-50 dark:bg-indigo-900/30 rounded-xl border border-indigo-200 dark:border-indigo-800">
-                <p className="text-xs text-indigo-800 dark:text-indigo-200">
-                  {mode.startsWith('export') ? 'Keep your password to import these settings later.' : 'Use the password chosen during export.'}
-                </p>
-              </div>
+              {mode.startsWith('export') && <p className="text-xs text-gray-600 dark:text-gray-300">{t('Keep your password to import these settings later.')}</p>}
             </div>
           )}
         </div>

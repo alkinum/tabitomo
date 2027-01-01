@@ -1,11 +1,13 @@
+import { errorText, t } from '../../packages/tabitomo-core/src/i18n';
+import { joinUtterances, languageName, languageOptions as languageChoices, recognitionLocale } from '../../packages/tabitomo-core/src/languages';
 import { useTravel } from '../travel/context';
 import { webTravel } from '../travel/platform';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { hasGeneralAISettings } from '../utils/config/settings';
 import React, { useEffect, useState, useRef, useCallback, lazy, Suspense } from 'react';
-import { translateText, SUPPORTED_LANGUAGES, type LanguageCode } from '../utils/translation/translation';
-import { speakText, stopSpeaking, getSpeechLocale } from '../utils/audio/speech';
+import { translateText, type LanguageCode } from '../utils/translation/translation';
+import { speakText, stopSpeaking } from '../utils/audio/speech';
 import { transcribeCloudAudio } from '../utils/audio/audioTranscription';
 import { RealtimeTranscriptionService } from '../utils/audio/realtimeTranscription';
 import { transcribeLocalRecording } from '../utils/audio/localAsr';
@@ -74,12 +76,6 @@ declare global {
     webkitSpeechRecognition?: new () => SpeechRecognition;
   }
 }
-
-// Language options - generated from SUPPORTED_LANGUAGES
-const languageOptions = Object.entries(SUPPORTED_LANGUAGES).map(([code, name]) => ({
-  value: code,
-  label: name
-}));
 
 type InputMethod = 'text' | 'image' | 'qa';
 type TextMode = 'translation' | 'explanation';
@@ -366,8 +362,11 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     setSourceLang(targetLang);
     setTargetLang(sourceLang);
     if (inputMethod !== 'image') {
-      setSourceText(targetText);
-      setTargetText(sourceText);
+      // Without a result there is nothing to swap in. Keep what was typed.
+      if (targetText.trim()) {
+        setSourceText(targetText);
+        setTargetText(sourceText);
+      }
     } else {
       setTargetText('');
     }
@@ -391,8 +390,8 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     if (from === to) {
       toast({
         variant: "destructive",
-        title: "Invalid Language Selection",
-        description: "Source and target languages cannot be the same. Please select different languages.",
+        title: t('Invalid Language Selection'),
+        description: t('Source and target languages cannot be the same. Please select different languages.'),
       });
       return;
     }
@@ -431,7 +430,7 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
       if (abortController.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
         return;
       }
-      setError(error instanceof Error ? error.message : 'Translation failed');
+      setError(errorText(error, 'Translation failed'));
       setTargetText('');
     } finally {
       // Only clear loading state if this is still the active request
@@ -452,14 +451,14 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     if (!isGeneralAIConfigured()) {
       toast({
         variant: "destructive",
-        title: "General AI Service Required",
-        description: "Please configure the General AI service in Settings to use the Explanation feature.",
+        title: t('General AI Service Required'),
+        description: t('Please configure the General AI service in Settings to use the Explanation feature.'),
         action: (
           <button
             onClick={() => onOpenSettings('general')}
             className="px-3 py-1.5 bg-white text-indigo-600 text-xs rounded-lg hover:bg-indigo-50"
           >
-            Open Settings
+            {t('Open Settings')}
           </button>
         ),
       });
@@ -506,7 +505,7 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
       if (abortController.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
         return;
       }
-      setError(error instanceof Error ? error.message : 'Explanation failed');
+      setError(errorText(error, 'Explanation failed'));
       setTargetText('');
     } finally {
       // Only clear loading state if this is still the active request
@@ -529,14 +528,14 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     if (!isGeneralAIConfigured()) {
       toast({
         variant: "destructive",
-        title: "General AI Service Required",
-        description: "Please configure the General AI service in Settings to use the Q&A feature.",
+        title: t('General AI Service Required'),
+        description: t('Please configure the General AI service in Settings to use the Q&A feature.'),
         action: (
           <button
             onClick={() => onOpenSettings('general')}
             className="px-3 py-1.5 bg-white text-indigo-600 text-xs rounded-lg hover:bg-indigo-50"
           >
-            Open Settings
+            {t('Open Settings')}
           </button>
         ),
       });
@@ -583,7 +582,7 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
       if (abortController.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
         return;
       }
-      setError(error instanceof Error ? error.message : 'Q/A failed');
+      setError(errorText(error, 'Q/A failed'));
       setTargetText('');
     } finally {
       // Only clear loading state if this is still the active request
@@ -640,7 +639,7 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
     } catch {
-      toast({ variant: 'destructive', title: 'Copy failed', description: 'Allow clipboard access or select and copy the text.' });
+      toast({ variant: 'destructive', title: t('Copy failed'), description: t('Allow clipboard access or select and copy the text.') });
     }
   };
   const toggleSpeech = () => {
@@ -648,24 +647,24 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     try {
       const started = speakText(targetText, targetLang, () => setIsSpeaking(false));
       setIsSpeaking(started);
-      if (!started) toast({ variant: 'destructive', title: 'Audio unavailable', description: 'Speech playback is not available in this browser.' });
+      if (!started) toast({ variant: 'destructive', title: t('Audio unavailable'), description: t('Speech playback is not available in this browser.') });
     } catch {
       setIsSpeaking(false);
-      toast({ variant: 'destructive', title: 'Audio unavailable', description: 'Could not start speech playback. Try again.' });
+      toast({ variant: 'destructive', title: t('Audio unavailable'), description: t('Could not start speech playback. Try again.') });
     }
   };
   // Scope every permission prompt, transcript and media callback to its recording.
   const startRecording = async () => {
     if (recordingStartingRef.current || isRecording || isTranscribing) return;
     if (speechProvider === 'local' && !settings.speechRecognition.localModelPath?.trim()) {
-      setError('Set a local model directory in Speech settings before recording.');
+      setError(t('Set a local model directory in Speech settings before recording.'));
       onOpenSettings('speech');
       return;
     }
     if (speechProvider === 'openai-compatible') {
       const connection = getSpeechConnection(settings);
       if (!connection.endpoint || !connection.modelName || (!connection.apiKey && !isLocalProviderEndpoint(connection.endpoint))) {
-        setError('Choose a speech server and model. Remote services also need an API key.');
+        setError(t('Choose a speech server and model. Remote services also need an API key.'));
         onOpenSettings('speech');
         return;
       }
@@ -681,10 +680,10 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
       if (speechProvider === 'web-speech') {
         if (!current()) return;
         const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!SpeechRecognitionAPI) throw new Error('Voice recognition is not supported in this browser.');
+        if (!SpeechRecognitionAPI) throw new Error(t('Voice recognition is not supported in this browser.'));
         const recognition = new SpeechRecognitionAPI();
         recognitionRef.current = recognition;
-        recognition.lang = getSpeechLocale(sourceLang);
+        recognition.lang = recognitionLocale(sourceLang);
         recognition.continuous = true;
         recognition.interimResults = true;
         recognition.maxAlternatives = 1;
@@ -698,15 +697,15 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
           if (!current()) return;
           cancelAudio();
           setError(event.error === 'not-allowed' || event.error === 'audio-capture'
-            ? 'Allow microphone access in your browser settings to use voice input.'
-            : `Voice recognition error: ${event.error}`);
+            ? t('Allow microphone access in your browser settings to use voice input.')
+            : t('Voice recognition error: {error}', { error: event.error }));
         };
         recognition.onend = () => {
           if (!current()) return;
           recognitionRef.current = null;
           setIsRecording(false);
           if (transcript.trim()) runCurrentText(transcript.trim());
-          else setError('No speech detected. Try recording again.');
+          else setError(t('No speech detected. Try recording again.'));
         };
         recognition.start();
         return;
@@ -718,8 +717,7 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
           onTranscript: (text, isFinal) => {
             if (!current()) return;
             if (!isFinal) { setInterimTranscript(text); return; }
-            const separator = ['zh', 'zh-Hant', 'ja', 'ko'].includes(sourceLang) ? '' : ' ';
-            transcript = transcript ? transcript + separator + text : text;
+            transcript = joinUtterances([transcript, text], sourceLang);
             setSourceText(transcript); setInterimTranscript('');
             if (realtimeTranslationTimerRef.current) clearTimeout(realtimeTranslationTimerRef.current);
             realtimeTranslationTimerRef.current = setTimeout(() => {
@@ -729,7 +727,7 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
           onError: error => {
             if (!current()) return;
             cancelAudio();
-            setError(error.message);
+            setError(t(error.message));
           },
         });
         realtimeTranscriptionRef.current = realtime;
@@ -747,7 +745,7 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
         recorder.onerror = () => {
           if (!current()) return;
           cancelAudio();
-          setError('Voice recording was interrupted. Try again.');
+          setError(t('Voice recording was interrupted. Try again.'));
         };
         recorder.onstop = async () => {
           stream.getTracks().forEach(track => track.stop());
@@ -764,10 +762,10 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
             if (current()) {
               setSourceText(text);
               if (text.trim()) runCurrentText(text);
-              else setError('No speech detected. Try recording again.');
+              else setError(t('No speech detected. Try recording again.'));
             }
           } catch (error) {
-            if (current() && !controller.signal.aborted) setError(error instanceof Error ? error.message : 'Transcription failed');
+            if (current() && !controller.signal.aborted) setError(errorText(error, 'Transcription failed'));
           } finally {
             if (current()) { audioAbortRef.current = null; setIsTranscribing(false); }
           }
@@ -780,7 +778,7 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     } catch (error) {
       if (current()) {
         cancelAudio();
-        setError(error instanceof Error ? error.message : 'Could not start voice input.');
+        setError(errorText(error, 'Could not start voice input.'));
       }
     } finally {
       if (current()) recordingStartingRef.current = false;
@@ -800,9 +798,9 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
         if (realtimeTranslationTimerRef.current) clearTimeout(realtimeTranslationTimerRef.current);
         setInterimTranscript(''); setSourceText(transcript);
         if (transcript.trim()) runCurrentText(transcript.trim());
-        else setError('No speech detected. Try recording again.');
+        else setError(t('No speech detected. Try recording again.'));
       } catch (error) {
-        if (session === recordingSessionRef.current) setError(error instanceof Error ? error.message : 'Could not finish voice input.');
+        if (session === recordingSessionRef.current) setError(errorText(error, 'Could not finish voice input.'));
       } finally {
         if (realtimeTranscriptionRef.current === realtime) realtimeTranscriptionRef.current = null;
         if (session === recordingSessionRef.current) setIsTranscribing(false);
@@ -813,7 +811,7 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
       try { mediaRecorderRef.current.stop(); }
       catch {
         cancelAudio();
-        setError('Could not finish recording. Try again.');
+        setError(t('Could not finish recording. Try again.'));
       }
     }
     if (recognitionRef.current) {
@@ -828,8 +826,8 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     if (sourceLang === targetLang) {
       toast({
         variant: "destructive",
-        title: "Invalid Language Selection",
-        description: "Source and target languages cannot be the same. Please select different languages.",
+        title: t('Invalid Language Selection'),
+        description: t('Source and target languages cannot be the same. Please select different languages.'),
       });
       return;
     }
@@ -864,9 +862,9 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
         return;
       }
 
-      const ocrTexts = await performOCR(base64Image, settings, signal);
+      const ocrTexts = await performOCR(base64Image, settings, sourceLang, signal);
       if (signal.aborted) return;
-      if (!ocrTexts.length) throw new Error('No readable text found. Try a clearer photo.');
+      if (!ocrTexts.length) throw new Error(t('No readable text found. Try a clearer photo.'));
       const translations = await translateOCRLines(ocrTexts, sourceLang, targetLang, settings, signal);
       if (signal.aborted) return;
       const overlay = await translatedOverlay(base64Image, ocrTexts, translations, signal).catch(() => null);
@@ -877,7 +875,7 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     } catch (err) {
       if (abortController.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
       setTargetText('');
-      setError(err instanceof Error ? err.message : 'Image translation failed. Try again.');
+      setError(errorText(err, 'Image translation failed. Try again.'));
     } finally {
       if (imageAbortControllerRef.current === abortController) {
         setIsProcessingImage(false);
@@ -906,7 +904,7 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
         await processImage(base64Image);
       } catch (err) {
         if (selection !== imageSelectionRef.current) return;
-        setError(err instanceof Error ? err.message : 'Image processing failed');
+        setError(errorText(err, 'Image processing failed'));
       }
     },
     accept: {
@@ -931,66 +929,69 @@ export const TranslationTool: React.FC<TranslationToolProps> = ({ settings, onOp
     taskChanged(inputMethod === 'image' ? 'image' : inputMethod === 'qa' || textMode === 'explanation' ? 'general' : 'translation');
   }, [inputMethod, textMode, taskChanged]);
   const assistantMode = inputMethod === 'qa' || (inputMethod === 'text' && textMode === 'explanation');
-  const resultTitle = inputMethod === 'qa' ? 'Answer' : textMode === 'explanation' ? 'Explanation' : 'Translation';
-  return <main className="tabitomo-workspace" aria-label="Translation workspace">
-    <h1 className="sr-only">Translate</h1>
-    <nav className="workspace-modes" aria-label="Assistant mode">
-      <button disabled={isRecording} aria-pressed={!assistantMode} onClick={() => selectWorkspaceMode('translation')}>Translate</button>
-      <button disabled={isRecording} aria-pressed={inputMethod === 'text' && textMode === 'explanation'} onClick={() => selectWorkspaceMode('explanation')}>Explain</button>
-      <button disabled={isRecording} aria-pressed={inputMethod === 'qa'} onClick={() => selectWorkspaceMode('qa')}>Q&A</button>
+  const languageOptions = languageChoices();
+  const resultTitle = inputMethod === 'qa' ? t('Answer') : textMode === 'explanation' ? t('Explanation') : t('Translation');
+  const emptyResult = inputMethod === 'qa' ? t('Answer will appear here')
+    : textMode === 'explanation' ? t('Explanation will appear here') : t('Translation will appear here');
+  return <main className="tabitomo-workspace" aria-label={t('Translation workspace')}>
+    <h1 className="sr-only">{t('Translate')}</h1>
+    <nav className="workspace-modes" aria-label={t('Assistant mode')}>
+      <button disabled={isRecording} aria-pressed={!assistantMode} onClick={() => selectWorkspaceMode('translation')}>{t('Translate')}</button>
+      <button disabled={isRecording} aria-pressed={inputMethod === 'text' && textMode === 'explanation'} onClick={() => selectWorkspaceMode('explanation')}>{t('Explain')}</button>
+      <button disabled={isRecording} aria-pressed={inputMethod === 'qa'} onClick={() => selectWorkspaceMode('qa')}>{t('Q&A')}</button>
     </nav>
     <div className="workspace-languages">
       {/* For explanation and Q/A: Only show target language */}
       {!assistantMode && <>
-        <Select value={sourceLang} disabled={isRecording} onValueChange={(value) => changeLanguage('source', value as LanguageCode)}><SelectTrigger aria-label="Source language"><SelectValue /></SelectTrigger><SelectContent>{languageOptions.map((lang) => <SelectItem key={lang.value} value={lang.value}>{lang.label}</SelectItem>)}</SelectContent></Select>
-        <button id="swap-button" aria-label="Swap languages" title="Swap languages" className="workspace-icon" disabled={isRecording} onClick={handleSwapLanguages}><ArrowLeftRight size={18} /></button>
+        <Select value={sourceLang} disabled={isRecording} onValueChange={(value) => changeLanguage('source', value as LanguageCode)}><SelectTrigger aria-label={t('Source language')}><SelectValue /></SelectTrigger><SelectContent>{languageOptions.map((lang) => <SelectItem key={lang.code} value={lang.code}>{lang.name}</SelectItem>)}</SelectContent></Select>
+        <button id="swap-button" aria-label={t('Swap languages')} title={t('Swap languages')} className="workspace-icon" disabled={isRecording} onClick={handleSwapLanguages}><ArrowLeftRight size={18} /></button>
       </>}
-      {assistantMode && <span className="workspace-language-label">Target Language</span>}
-      <Select value={targetLang} disabled={isRecording} onValueChange={(value) => changeLanguage('target', value as LanguageCode)}><SelectTrigger aria-label="Target language"><SelectValue /></SelectTrigger><SelectContent>{languageOptions.map((lang) => <SelectItem key={lang.value} value={lang.value}>{lang.label}</SelectItem>)}</SelectContent></Select>
+      {assistantMode && <span className="workspace-language-label">{t('Target Language')}</span>}
+      <Select value={targetLang} disabled={isRecording} onValueChange={(value) => changeLanguage('target', value as LanguageCode)}><SelectTrigger aria-label={t('Target language')}><SelectValue /></SelectTrigger><SelectContent>{languageOptions.map((lang) => <SelectItem key={lang.code} value={lang.code}>{lang.name}</SelectItem>)}</SelectContent></Select>
     </div>
     <div className="workspace-content">
-      <section className="workspace-source" aria-label="Source">
+      <section className="workspace-source" aria-label={t('Source')}>
         <div className="workspace-panel-heading">
-          <h2>{inputMethod === 'image' ? 'Photo' : inputMethod === 'qa' ? 'Your question' : 'Source'}</h2>
+          <h2>{inputMethod === 'image' ? t('Photo') : inputMethod === 'qa' ? t('Your question') : t('Source')}</h2>
           <div className="workspace-toolbar-group">
             {inputMethod === 'qa' && <button className="workspace-guide" type="button"
               disabled={isRecording || isTranscribing || !travelState.ready}
-              title="Review this question with your trip and area in Guide"
+              title={t('Review this question with your trip and area in Guide')}
               onClick={() => {
                 const message = webTravel.stageGuideQuestion(sourceText);
                 if (message) return toast({ title: message });
                 go('guide');
-              }}>{sourceText.trim() ? 'Open in Guide' : 'Open Guide'}</button>}
-            {(sourceText || image) && <button className="workspace-clear" aria-label="Clear" title="Clear"
+              }}>{sourceText.trim() ? t('Open in Guide') : t('Open Guide')}</button>}
+            {(sourceText || image) && <button className="workspace-clear" aria-label={t('Clear')} title={t('Clear')}
               disabled={isRecording} onClick={() => {
                 cancelAudio(); cancelWorkspaceRequest(); setSourceText(''); setTargetText(''); setImage(null);
                 setTranslatedImage(null); setIsTranslating(false); setIsProcessingImage(false); setError(null);
-              }}>Clear</button>}
+              }}>{t('Clear')}</button>}
           </div>
         </div>
         {inputMethod === 'image' ? <div className="workspace-photo">
-          {image ? <><img src={image} alt="Original" /><button className="workspace-icon photo-remove" aria-label="Remove image" onClick={() => { cancelWorkspaceRequest(); setImage(null); setSourceText(''); setTranslatedImage(null); setTargetText(''); }}><X size={17} /></button></> : <div {...getRootProps()} className="workspace-dropzone"><input {...getInputProps()} /><ImageIcon size={30} /><strong>Bring a photo, find the words.</strong><span>Drop an image or tap to choose</span><button className="workspace-secondary" onClick={(e) => { e.stopPropagation(); setIsCameraOpen(true); }}><Camera size={16} />Open camera</button></div>}
-        </div> : <textarea ref={textareaRef} aria-label="Source text" value={sourceText + (interimTranscript && isRecording ? (sourceText ? ' ' : '') + interimTranscript : '')} onChange={handleTextChange} placeholder={isRecording ? 'Listening…' : inputMethod === 'qa' ? 'Ask a question' : textMode === 'explanation' ? 'A word or phrase' : 'Enter text'} readOnly={isRecording} className="workspace-textarea custom-scrollbar" onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); runText(); } }} />}
+          {image ? <><img src={image} alt={t('Original')} /><button className="workspace-icon photo-remove" aria-label={t('Remove image')} onClick={() => { cancelWorkspaceRequest(); setImage(null); setSourceText(''); setTranslatedImage(null); setTargetText(''); }}><X size={17} /></button></> : <div {...getRootProps()} className="workspace-dropzone"><input {...getInputProps()} /><ImageIcon size={30} /><strong>{t('Bring a photo, find the words.')}</strong><span>{t('Drop an image or tap to choose')}</span><button className="workspace-secondary" onClick={(e) => { e.stopPropagation(); setIsCameraOpen(true); }}><Camera size={16} />{t('Open camera')}</button></div>}
+        </div> : <textarea ref={textareaRef} aria-label={t('Source text')} value={sourceText + (interimTranscript && isRecording ? (sourceText ? ' ' : '') + interimTranscript : '')} onChange={handleTextChange} placeholder={isRecording ? t('Listening…') : inputMethod === 'qa' ? t('Ask a question') : textMode === 'explanation' ? t('A word or phrase') : t('Enter text')} readOnly={isRecording} className="workspace-textarea custom-scrollbar" onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); runText(); } }} />}
         <div className="workspace-source-toolbar">
           <div className="workspace-toolbar-group">
-            <button className={`workspace-icon ${isRecording ? 'is-recording' : ''}`} aria-label={isRecording ? 'Stop recording' : 'Start recording'} title={isRecording ? 'Stop recording' : 'Start recording'} disabled={!isRecording && (busy || inputMethod === 'image')} onClick={isRecording ? stopRecording : startRecording}><Mic size={19} /></button>
-            <button className="workspace-icon" aria-label={inputMethod === 'image' ? 'Text/Audio input' : 'Image input'} title={inputMethod === 'image' ? 'Text/Audio input' : 'Image input'} aria-pressed={inputMethod === 'image'} disabled={isRecording} onClick={() => { handleInputMethodChange(inputMethod === 'image' ? 'text' : 'image'); setTextMode('translation'); }} >{inputMethod === 'image' ? <Keyboard size={19} /> : <Camera size={19} />}</button>
+            <button className={`workspace-icon ${isRecording ? 'is-recording' : ''}`} aria-label={isRecording ? t('Stop recording') : t('Start recording')} title={isRecording ? t('Stop recording') : t('Start recording')} disabled={!isRecording && (busy || inputMethod === 'image')} onClick={isRecording ? stopRecording : startRecording}><Mic size={19} /></button>
+            <button className="workspace-icon" aria-label={inputMethod === 'image' ? t('Text/Audio input') : t('Image input')} title={inputMethod === 'image' ? t('Text/Audio input') : t('Image input')} aria-pressed={inputMethod === 'image'} disabled={isRecording} onClick={() => { handleInputMethodChange(inputMethod === 'image' ? 'text' : 'image'); setTextMode('translation'); }} >{inputMethod === 'image' ? <Keyboard size={19} /> : <Camera size={19} />}</button>
 
           </div>
-          <button className="workspace-primary" disabled={busy || isRecording || (inputMethod === 'image' ? !image : !sourceText.trim())} onClick={() => inputMethod === 'image' && image ? processImage(image) : runText()}>{busy && <Loader2 size={16} className="animate-spin" />}{inputMethod === 'qa' ? 'Ask' : textMode === 'explanation' ? 'Explain' : 'Translate'}</button>
+          <button className="workspace-primary" disabled={busy || isRecording || (inputMethod === 'image' ? !image : !sourceText.trim())} onClick={() => inputMethod === 'image' && image ? processImage(image) : runText()}>{busy && <Loader2 size={16} className="animate-spin" />}{inputMethod === 'qa' ? t('Ask') : textMode === 'explanation' ? t('Explain') : t('Translate')}</button>
         </div>
-        {inputMethod === 'image' && <div className="workspace-image-modes"><button aria-pressed={!useVLMMode} onClick={() => { setUseVLMMode(false); if (image) void processImage(image, false); }}>OCR text{supportsOCROverlay(settings.imageOCR) ? ' + overlay' : ''}</button><button aria-pressed={useVLMMode} onClick={() => { setUseVLMMode(true); if (image) void processImage(image, true); }}>Vision translation</button></div>}
+        {inputMethod === 'image' && <div className="workspace-image-modes"><button aria-pressed={!useVLMMode} onClick={() => { setUseVLMMode(false); if (image) void processImage(image, false); }}>{supportsOCROverlay(settings.imageOCR) ? t('OCR text + overlay') : t('OCR text')}</button><button aria-pressed={useVLMMode} onClick={() => { setUseVLMMode(true); if (image) void processImage(image, true); }}>{t('Vision translation')}</button></div>}
       </section>
       <section className="workspace-result" aria-label={resultTitle} aria-busy={busy}>
-        <div className="workspace-panel-heading"><h2>{resultTitle}</h2><span>{SUPPORTED_LANGUAGES[targetLang]}</span></div>
+        <div className="workspace-panel-heading"><h2>{resultTitle}</h2><span>{languageName(targetLang)}</span></div>
         <div className="workspace-result-body custom-scrollbar" ref={targetInputRef}>
-          {busy && !targetText ? <div role="status" className="workspace-empty"><Loader2 size={26} className="animate-spin" /><strong>{isProcessingImage ? 'Reading your photo…' : isTranscribing ? 'Transcribing…' : 'Finding the right words…'}</strong></div>
-          : error ? <div role="alert" className="workspace-empty workspace-error"><p>{error}</p><button className="workspace-secondary" onClick={() => onOpenSettings(inputMethod === 'image' ? 'image' : 'general')}>Open Settings</button></div>
-          : translatedImage && !useVLMMode ? <img src={translatedImage} alt="Translated" className="workspace-translated-image" onClick={() => setIsLightboxOpen(true)} />
-          : targetText ? <>{busy && <p className="workspace-thinking" role="status">{isThinking ? 'Thinking…' : 'Translating…'}</p>}{!busy && isThinking && <p className="workspace-thinking" role="status">Thinking…</p>}{(inputMethod === 'image' && useVLMMode) || assistantMode ? <div className="prose dark:prose-invert prose-sm max-w-none"><ReactMarkdown skipHtml components={assistantMarkdown} remarkPlugins={[remarkGfm]}>{targetText}</ReactMarkdown></div> : furiganaHtml?.text === targetText ? <div className="whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: furiganaHtml.html }} /> : <p className="whitespace-pre-wrap">{targetText}</p>}</>
-          : <div className="workspace-empty"><span className="workspace-empty-mark" role="img" aria-label={`${resultTitle} will appear here`}>—</span></div>}
+          {busy && !targetText ? <div role="status" className="workspace-empty"><Loader2 size={26} className="animate-spin" /><strong>{isProcessingImage ? t('Reading your photo…') : isTranscribing ? t('Transcribing…') : t('Finding the right words…')}</strong></div>
+          : error ? <div role="alert" className="workspace-empty workspace-error"><p>{error}</p><button className="workspace-secondary" onClick={() => onOpenSettings(inputMethod === 'image' ? 'image' : 'general')}>{t('Open Settings')}</button></div>
+          : translatedImage && !useVLMMode ? <img src={translatedImage} alt={t('Translated')} className="workspace-translated-image" onClick={() => setIsLightboxOpen(true)} />
+          : targetText ? <>{busy && <p className="workspace-thinking" role="status">{isThinking ? t('Thinking…') : t('Translating…')}</p>}{!busy && isThinking && <p className="workspace-thinking" role="status">{t('Thinking…')}</p>}{(inputMethod === 'image' && useVLMMode) || assistantMode ? <div className="prose dark:prose-invert prose-sm max-w-none"><ReactMarkdown skipHtml components={assistantMarkdown} remarkPlugins={[remarkGfm]}>{targetText}</ReactMarkdown></div> : furiganaHtml?.text === targetText ? <div className="whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: furiganaHtml.html }} /> : <p className="whitespace-pre-wrap">{targetText}</p>}</>
+          : <div className="workspace-empty"><span className="workspace-empty-mark" role="img" aria-label={emptyResult}>—</span></div>}
         </div>
-        <div className="workspace-result-toolbar"><span role="status">{copied ? 'Copied to clipboard' : ''}</span><div className="workspace-toolbar-group"><button className="workspace-icon" disabled={!targetText} aria-label={isSpeaking ? 'Stop audio' : 'Play audio'} title={isSpeaking ? 'Stop audio' : 'Play audio'} aria-pressed={isSpeaking} onClick={toggleSpeech}><Volume2 size={18} /></button><button className="workspace-icon" disabled={!targetText} aria-label="Copy to clipboard" title="Copy to clipboard" onClick={copyToClipboard}>{copied ? <Check size={18} /> : <Copy size={18} />}</button></div></div>
+        <div className="workspace-result-toolbar"><span role="status">{copied ? t('Copied to clipboard') : ''}</span><div className="workspace-toolbar-group"><button className="workspace-icon" disabled={!targetText} aria-label={isSpeaking ? t('Stop audio') : t('Play audio')} title={isSpeaking ? t('Stop audio') : t('Play audio')} aria-pressed={isSpeaking} onClick={toggleSpeech}><Volume2 size={18} /></button><button className="workspace-icon" disabled={!targetText} aria-label={t('Copy to clipboard')} title={t('Copy to clipboard')} onClick={copyToClipboard}>{copied ? <Check size={18} /> : <Copy size={18} />}</button></div></div>
       </section>
     </div>
     <Suspense fallback={null}><CameraPanel isOpen={isCameraOpen} onClose={() => setIsCameraOpen(false)} onCapture={handleCameraCapture} /></Suspense>

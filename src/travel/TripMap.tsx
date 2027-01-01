@@ -1,7 +1,9 @@
+import { t } from '../../packages/tabitomo-core/src/i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { MapKit } from '@apple/mapkit-loader';
 import { MapPin } from 'lucide-react';
 import { coverFor, pickedPin, visitMarker, SAMPLES, type Coordinate } from '../../packages/tabitomo-core/src/travel';
+import { useLocale } from '../locale';
 import { mapkit, webTravel } from './platform';
 import type { MapDay, OpenMap } from './openMap';
 
@@ -47,15 +49,17 @@ function OpenView({ center, onPoint, data }: OpenViewProps) {
   return <>
     <div className="tt-openmap" ref={node} aria-busy={busy && !failed} />
     {failed ? <div className="tt-map-fallback" role="status">
-      <span>Map unavailable. {onPoint ? 'You can enter coordinates manually.' : 'You can open the stops in Apple Maps.'}</span>
-      <button type="button" className="tt-link" onClick={() => { setBusy(true); setFailed(false); }}>Try again</button>
-    </div> : busy && <div className="tt-map-fallback" role="status">Loading map…</div>}
+      <span>{onPoint ? t('Map unavailable. You can enter coordinates manually.') : t('Map unavailable. You can open the stops in Apple Maps.')}</span>
+      <button type="button" className="tt-link" onClick={() => { setBusy(true); setFailed(false); }}>{t('Try again')}</button>
+    </div> : busy && <div className="tt-map-fallback" role="status">{t('Loading map…')}</div>}
   </>;
 }
 
 export function TripMap(props: DayView) {
-  if (webTravel.maps.renderer === 'mapkit') return <AppleMap {...props} />;
-  return <div className="tt-map" role="region" aria-label={props.label || 'Day map'}><OpenView data={props} /></div>;
+  // Both engines label their pins once, so redraw them in the new language.
+  const locale = useLocale();
+  if (webTravel.maps.renderer === 'mapkit') return <AppleMap key={locale} {...props} />;
+  return <div className="tt-map" role="region" aria-label={props.label || t('Day map')}><OpenView key={locale} data={props} /></div>;
 }
 
 function AppleMap({ places, legs, onStop, label }: DayView) {
@@ -92,9 +96,9 @@ function AppleMap({ places, legs, onStop, label }: DayView) {
     }).catch(() => { if (!disposed) setFailed(true); });
     return () => { disposed = true; clearTimeout(timeout); map?.destroy(); };
   }, [places, legs]);
-  return <div className="tt-map" role="region" aria-label={label || 'Day map'}>
+  return <div className="tt-map" role="region" aria-label={label || t('Day map')}>
     <div ref={element} style={{ height: '100%' }} />
-    {failed && <p role="status">Map unavailable. Open the stops in Apple Maps.</p>}
+    {failed && <p role="status">{t('Map unavailable. Open the stops in Apple Maps.')}</p>}
   </div>;
 }
 
@@ -103,21 +107,19 @@ const destinations = new Map(SAMPLES.map(({ city, places }) => [
   city.toLowerCase(), { latitude: places[0][2], longitude: places[0][3] },
 ]));
 
-export function PinPicker({ center, destination, onClose, back = 'Back to stop' }: {
+export function PinPicker({ center, destination, onClose, back = t('Back to stop') }: {
   center?: Coordinate; destination: string; back?: string; onClose(pin?: string): void;
 }) {
   const [pin, setPin] = useState<string>();
   if (webTravel.maps.renderer === 'mapkit') return <ApplePicker center={center} onClose={onClose} back={back} />;
   const initial = center ?? destinations.get(coverFor(destination) || '');
   return <div className="tt-stack">
-    <p className="tt-small">{initial ? 'Tap a spot or move the map to place the pin.' :
-      'Tap to zoom in, then move the map under the pin.'}</p>
-    <div className="tt-pinmap" role="region" aria-label="Choose map pin">
+    <div className="tt-pinmap" role="region" aria-label={t('Choose map pin')}>
       <OpenView center={initial} onPoint={setPin} />
       <MapPin size={36} aria-hidden="true" />
     </div>
-    <p className="tt-small" role="status">{pin || 'Zoom in to choose a precise location.'}</p>
-    <button type="button" disabled={!pin} className="tt-btn tt-primary" onClick={() => onClose(pin)}>Use this pin</button>
+    <p className="tt-small" role="status">{pin || t('Zoom in to choose a precise location.')}</p>
+    <button type="button" disabled={!pin} className="tt-btn tt-primary" onClick={() => onClose(pin)}>{t('Use this pin')}</button>
     <button type="button" className="tt-link" onClick={() => onClose()}>{back}</button>
   </div>;
 }
@@ -156,15 +158,14 @@ function ApplePicker({ center, onClose, back }: { center?: Coordinate; back: str
     };
   }, [center]);
   return <div className="tt-stack">
-    <h3>Pick on map</h3>
-    {failed ? <p role="alert">Map unavailable. Enter a pin manually.</p> : <>
-      <p className="tt-small">Move the map under the pin to choose a meeting spot or entrance.</p>
-      <div className="tt-pinmap" role="region" aria-label="Choose map pin">
+    <h3>{t('Pick on map')}</h3>
+    {failed ? <p role="alert">{t('Map unavailable. Enter a pin manually.')}</p> : <>
+      <div className="tt-pinmap" role="region" aria-label={t('Choose map pin')}>
         <div ref={element} style={{ height: '100%' }} />
         <MapPin size={36} />
       </div>
-      <p className="tt-small" role="status">{point ?? 'Zoom in to choose a precise location.'}</p>
-      <button type="button" disabled={!point} className="tt-btn tt-primary" onClick={() => onClose(point)}>Use this pin</button>
+      <p className="tt-small" role="status">{point ?? t('Zoom in to choose a precise location.')}</p>
+      <button type="button" disabled={!point} className="tt-btn tt-primary" onClick={() => onClose(point)}>{t('Use this pin')}</button>
     </>}
     <button type="button" className="tt-link" onClick={() => onClose()}>{back}</button>
   </div>;

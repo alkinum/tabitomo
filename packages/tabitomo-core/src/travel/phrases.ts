@@ -1,5 +1,6 @@
 import type { LanguageCode } from '../languages';
 import type { Scene } from './itinerary';
+import { getLocale, msg, t, translate } from '../i18n';
 
 export interface Phrase {
   speaker: 'you' | 'local';
@@ -39,34 +40,34 @@ export function parseDialogue(value: unknown): Dialogue | undefined {
 
 // Originals for immediate use without a connection. Short replies are illustrative.
 const basics: Array<[Scene, string, [string, string, string, string, string, string][]]> = [
-  ['transit', 'Finding the station', [
-    ['Which way is the station?', '车站怎么走？', '駅はどちらですか？', 'Eki wa dochira desu ka?', 'Où est la gare ?', '车站在哪儿？'],
-    ['Go straight ahead.', '一直往前走。', 'まっすぐ進んでください。', 'Massugu susunde kudasai.', 'Allez tout droit.', '请直走。'],
+  ['transit', msg('Finding the station'), [
+    [msg('Which way is the station?'), '车站怎么走？', '駅はどちらですか？', 'Eki wa dochira desu ka?', 'Où est la gare ?', '车站在哪儿？'],
+    [msg('Go straight ahead.'), '一直往前走。', 'まっすぐ進んでください。', 'Massugu susunde kudasai.', 'Allez tout droit.', '请直走。'],
   ]],
-  ['food', 'Ordering a meal', [
-    ['What do you recommend?', '有什么推荐的吗？', 'おすすめは何ですか？', 'Osusume wa nan desu ka?', 'Que me conseillez-vous ?', '有什么推荐的吗？'],
-    ['The local specialty.', '当地的特色菜。', '地元の名物です。', 'Jimoto no meibutsu desu.', 'La spécialité locale.', '当地的特色菜。'],
-    ['I’ll have that, please.', '那就来一份吧。', 'それを一つお願いします。', 'Sore o hitotsu onegai shimasu.', 'Je vais prendre ça, merci.', '那就来一份吧。'],
+  ['food', msg('Ordering a meal'), [
+    [msg('What do you recommend?'), '有什么推荐的吗？', 'おすすめは何ですか？', 'Osusume wa nan desu ka?', 'Que me conseillez-vous ?', '有什么推荐的吗？'],
+    [msg('The local specialty.'), '当地的特色菜。', '地元の名物です。', 'Jimoto no meibutsu desu.', 'La spécialité locale.', '当地的特色菜。'],
+    [msg('I’ll have that, please.'), '那就来一份吧。', 'それを一つお願いします。', 'Sore o hitotsu onegai shimasu.', 'Je vais prendre ça, merci.', '那就来一份吧。'],
   ]],
-  ['hotel', 'Leaving a bag', [
-    ['Could I leave my bag here?', '能在这里寄存行李吗？', '荷物を預けられますか？', 'Nimotsu o azukeraremasu ka?', 'Puis-je laisser mon sac ici ?', '可以寄存行李吗？'],
-    ['When will you pick it up?', '您什么时候来取？', '何時に取りに来ますか？', 'Nanji ni tori ni kimasu ka?', 'À quelle heure revenez-vous ?', '您什么时候来取？'],
+  ['hotel', msg('Leaving a bag'), [
+    [msg('Could I leave my bag here?'), '能在这里寄存行李吗？', '荷物を預けられますか？', 'Nimotsu o azukeraremasu ka?', 'Puis-je laisser mon sac ici ?', '可以寄存行李吗？'],
+    [msg('When will you pick it up?'), '您什么时候来取？', '何時に取りに来ますか？', 'Nanji ni tori ni kimasu ka?', 'À quelle heure revenez-vous ?', '您什么时候来取？'],
   ]],
-  ['sightseeing', 'At the entrance', [
-    ['May I take photos here?', '这里可以拍照吗？', 'ここで写真を撮ってもいいですか？', 'Koko de shashin o totte mo ii desu ka?', 'Je peux prendre des photos ici ?', '这里可以拍照吗？'],
-    ['Please turn off the flash.', '请关闭闪光灯。', 'フラッシュは切ってください。', 'Furasshu wa kitte kudasai.', 'Sans flash, s’il vous plaît.', '请关闭闪光灯。'],
+  ['sightseeing', msg('At the entrance'), [
+    [msg('May I take photos here?'), '这里可以拍照吗？', 'ここで写真を撮ってもいいですか？', 'Koko de shashin o totte mo ii desu ka?', 'Je peux prendre des photos ici ?', '这里可以拍照吗？'],
+    [msg('Please turn off the flash.'), '请关闭闪光灯。', 'フラッシュは切ってください。', 'Furasshu wa kitte kudasai.', 'Sans flash, s’il vous plaît.', '请关闭闪光灯。'],
   ]],
-  ['shopping', 'Paying by card', [
-    ['Can I pay by card?', '可以刷卡吗？', 'カードは使えますか？', 'Kādo wa tsukaemasu ka?', 'Je peux payer par carte ?', '能刷卡吗？'],
-    ['Please tap here.', '请在这里感应。', 'ここにタッチしてください。', 'Koko ni tacchi shite kudasai.', 'Posez votre carte ici.', '请在这里感应。'],
+  ['shopping', msg('Paying by card'), [
+    [msg('Can I pay by card?'), '可以刷卡吗？', 'カードは使えますか？', 'Kādo wa tsukaemasu ka?', 'Je peux payer par carte ?', '能刷卡吗？'],
+    [msg('Please tap here.'), '请在这里感应。', 'ここにタッチしてください。', 'Koko ni tacchi shite kudasai.', 'Posez votre carte ici.', '请在这里感应。'],
   ]],
-  ['airport', 'Finding the gate', [
-    ['Where is my gate?', '我的登机口在哪里？', '搭乗口はどこですか？', 'Tōjōguchi wa doko desu ka?', 'Où est ma porte d’embarquement ?', '登机口在哪儿？'],
-    ['It’s on the next floor up.', '在上一层。', '一つ上の階です。', 'Hitotsu ue no kai desu.', 'C’est à l’étage au-dessus.', '在上一层。'],
+  ['airport', msg('Finding the gate'), [
+    [msg('Where is my gate?'), '我的登机口在哪里？', '搭乗口はどこですか？', 'Tōjōguchi wa doko desu ka?', 'Où est ma porte d’embarquement ?', '登机口在哪儿？'],
+    [msg('It’s on the next floor up.'), '在上一层。', '一つ上の階です。', 'Hitotsu ue no kai desu.', 'C’est à l’étage au-dessus.', '在上一层。'],
   ]],
-  ['help', 'Asking for help', [
-    ['Could you help me?', '可以帮帮我吗？', '手伝っていただけますか？', 'Tetsudatte itadakemasu ka?', 'Pouvez-vous m’aider ?', '可以帮帮我吗？'],
-    ['What happened?', '发生什么事了？', 'どうしましたか？', 'Dō shimashita ka?', 'Que s’est-il passé ?', '发生什么事了？'],
+  ['help', msg('Asking for help'), [
+    [msg('Could you help me?'), '可以帮帮我吗？', '手伝っていただけますか？', 'Tetsudatte itadakemasu ka?', 'Pouvez-vous m’aider ?', '可以帮帮我吗？'],
+    [msg('What happened?'), '发生什么事了？', 'どうしましたか？', 'Dō shimashita ka?', 'Que s’est-il passé ?', '发生什么事了？'],
   ]],
 ];
 
@@ -75,10 +76,11 @@ export function starterDialogues(scene: Scene, language: LanguageCode, meaning: 
   const index = lookup[language];
   if (index === undefined) return [];
   return [...basics].sort(([a], [b]) => Number(b === scene) - Number(a === scene)).slice(0, 3)
-    .map(([, title, pairs]) => ({ title, lines: pairs.map((pair, i) => ({
+    .map(([, title, pairs]) => ({ title: t(title), lines: pairs.map((pair, i) => ({
       speaker: i % 2 === 0 ? 'you' as const : 'local' as const,
       text: pair[index], reading: language === 'ja' ? pair[3] : undefined,
-      meaning: pair[lookup[meaning] ?? 0],
+      // The interface catalog also covers meanings with no recorded original.
+      meaning: lookup[meaning] === undefined && meaning === getLocale() ? translate(getLocale(), pair[0]) : pair[lookup[meaning] ?? 0],
     })) }));
 }
 

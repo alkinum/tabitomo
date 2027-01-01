@@ -1,0 +1,10 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "Permet de photographier des panneaux, menus et étiquettes à traduire, et de scanner les QR codes de réglages chiffrés.",
+    "NSMicrophoneUsageDescription": "Permet d’enregistrer la parole à traduire.",
+    "NSPhotoLibraryUsageDescription": "Permet de lire vos photos de voyage pour traduire les images.",
+    "NSSpeechRecognitionUsageDescription": "Permet de reconnaître la parole à traduire. La reconnaissance vocale standard peut envoyer l’audio à Apple ; en mode local, l’audio reste sur cet appareil.",
+    "NSLocalNetworkUsageDescription": "Permet de se connecter aux modèles d’IA exécutés sur un ordinateur de votre réseau local.",
+    "NSLocationWhenInUseUsageDescription": "Permet de trouver des lieux, de consulter un itinéraire ou d’ajouter votre position à un lieu visité. Les rappels à proximité n’utilisent votre position que lorsque le programme est affiché."
+  }
+}

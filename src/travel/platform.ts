@@ -1,3 +1,4 @@
+import { t } from '../../packages/tabitomo-core/src/i18n';
 import { browserJournal } from './browserJournal';
 import { geoAvailable, withGeoapify } from './geo';
 import type { MapKit } from '@apple/mapkit-loader';
@@ -12,7 +13,7 @@ const token = import.meta.env.VITE_MAPKIT_TOKEN?.trim();
 const apple = !!token && import.meta.env.VITE_MAP_PROVIDER !== 'maplibre';
 let loading: Promise<MapKit> | undefined;
 export function mapkit() {
-  if (!token) throw new Error('Open this route in Apple Maps.');
+  if (!token) throw new Error(t('Open this route in Apple Maps.'));
   if (loading) return loading;
   let timer: ReturnType<typeof setTimeout>;
   const limit = new Promise<never>((_, reject) => { timer = setTimeout(reject, 15000); });
@@ -26,7 +27,7 @@ export function mapkit() {
     // The loader reuses an existing script. After a failed fetch it cannot
     // receive another load event, so remove only our failed tag before retry.
     if (!('mapkit' in window)) document.querySelector('script[data-tabitomo="maps"]')?.remove();
-    throw new Error('Apple Maps could not load. Check the connection or enter a place manually.');
+    throw new Error(t('Apple Maps could not load. Check the connection or enter a place manually.'));
   }).finally(() => clearTimeout(timer));
   return loading;
 }
@@ -45,7 +46,7 @@ const base: MapServices = {
         if (watch !== undefined) navigator.geolocation.clearWatch(watch);
         signal.removeEventListener('abort', cancel);
       }
-      function cancel() { finish(); reject(new Error('Cancelled.')); }
+      function cancel() { finish(); reject(new Error(t('Cancelled.'))); }
       if (signal.aborted) return cancel();
       signal.addEventListener('abort', cancel, { once: true });
       const success = (position: GeolocationPosition) => {
@@ -57,7 +58,7 @@ const base: MapServices = {
       };
       const error = () => {
         finish();
-        reject(new Error('Location is unavailable. Enter a city or neighborhood instead.'));
+        reject(new Error(t('Location is unavailable. Enter a city or neighborhood instead.')));
       };
       const live = purpose === 'progress';
       const options = { enableHighAccuracy: live, maximumAge: live ? 10000 : 60000, timeout: 14000 };
@@ -89,17 +90,17 @@ const maps: MapServices = !apple ? base : {
       return response.places.flatMap(place => place.name && place.coordinate ? [{
         name: place.name, address: place.formattedAddress ?? undefined, coordinate: coordinate(place.coordinate),
       }] : []);
-    } catch { throw new Error('Could not find this place. Try another name or enter it manually.'); }
+    } catch { throw new Error(t('Could not find this place. Try another name or enter it manually.')); }
   },
   async route(from, to, mode, signal) {
-    if (mode === 'transit') throw new Error('Open Apple Maps to check transit.');
+    if (mode === 'transit') throw new Error(t('Open Apple Maps to check transit.'));
     const kit = await mapkit();
     signal.throwIfAborted();
     const transportType = mode === 'walking' ? kit.TransportType.Walking
       : mode === 'cycling' ? kit.TransportType.Cycling : kit.TransportType.Automobile;
     const { routes } = await new kit.Directions().route({ origin: from, destination: to, transportType, signal });
     const route = routes[0];
-    if (!route || route.transportType !== transportType) throw new Error('No matching route available.');
+    if (!route || route.transportType !== transportType) throw new Error(t('No matching route available.'));
     return {
       meters: route.distance, seconds: route.expectedTravelTime, name: route.name,
       line: route.steps.flatMap(step => step.path.map(coordinate)),

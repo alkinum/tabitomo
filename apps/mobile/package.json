@@ -25,6 +25,7 @@
     "expo-haptics": "~57.0.2",
     "expo-image-manipulator": "~57.0.2",
     "expo-image-picker": "~57.0.2",
+    "expo-keep-awake": "~57.0.0",
     "expo-linear-gradient": "~57.0.0",
     "expo-secure-store": "~57.0.0",
     "expo-sharing": "~57.0.3",

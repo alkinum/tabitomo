@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { isLocalProviderEndpoint } from './settings';
 
 export type SharedDataKind = 'text' | 'image' | 'audio' | 'credentials' | 'travel' | 'search';
@@ -14,7 +15,7 @@ export function providerOrigin(endpoint: string) {
   const url = new URL(endpoint);
   if (url.username || url.password || !['https:', 'http:'].includes(url.protocol)
     || (url.protocol === 'http:' && !isLocalProviderEndpoint(endpoint))) {
-    throw new Error('Use HTTPS for cloud providers. HTTP is allowed only for local network models.');
+    throw new Error(t('Use HTTPS for cloud providers. HTTP is allowed only for local network models.'));
   }
   return url.origin;
 }
@@ -24,8 +25,8 @@ export async function privateProviderFetch(kind: SharedDataKind, input: RequestI
   const endpoint = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   const signal = init?.signal || (typeof input === 'object' && 'signal' in input ? input.signal : undefined);
   const recipient = providerOrigin(endpoint);
-  if (policy && !await policy({ recipient, kind })) throw new Error('Data sharing was declined by provider policy.');
-  if (signal?.aborted) throw Object.assign(new Error('Request cancelled'), { name: 'AbortError' });
+  if (policy && !await policy({ recipient, kind })) throw new Error(t('Data sharing was declined by provider policy.'));
+  if (signal?.aborted) throw Object.assign(new Error(t('Request cancelled')), { name: 'AbortError' });
   return (transport || fetch)(input, { ...init, redirect: 'error', credentials: 'omit' });
 }
 
@@ -37,7 +38,7 @@ function providerRequest(parent: AbortSignal | undefined, ms: number, message: s
   const signal = controller.signal;
   const cancel = () => controller.abort();
   const error = () => parent?.aborted
-    ? Object.assign(new Error('Request cancelled'), { name: 'AbortError' })
+    ? Object.assign(new Error(t('Request cancelled')), { name: 'AbortError' })
     : new Error(message);
   if (parent?.aborted) cancel();
   else parent?.addEventListener('abort', cancel, { once: true });

@@ -1,3 +1,4 @@
+import { msg, sentences, t } from './i18n';
 import { privateProviderFetch, withProviderStreamTimeout, withProviderTimeout } from './privacy';
 import { connectionHeaders } from './connections';
 import { deviceText } from './device';
@@ -49,13 +50,13 @@ function isUnsupportedProtocol(status: number, body: string): boolean {
 }
 
 function providerRequestError(status: number): Error {
-  const action = status === 401 || status === 403 ? 'Check your API key and model access.'
-    : status === 402 ? 'Check your provider balance.'
-    : status === 429 ? 'Rate limit or quota reached. Try again later.'
-    : status === 404 ? 'Check your endpoint and model ID.'
-    : 'Check your provider settings or try again later.';
+  const action = status === 401 || status === 403 ? t('Check your API key and model access.')
+    : status === 402 ? t('Check your provider balance.')
+    : status === 429 ? t('Rate limit or quota reached. Try again later.')
+    : status === 404 ? t('Check your endpoint and model ID.')
+    : t('Check your provider settings or try again later.');
   // Provider error bodies may contain credentials or submitted content.
-  return new Error(`AI request failed (${status}). ${action}`);
+  return new Error(sentences([t('AI request failed ({status}).', { status }), action]));
 }
 
 function requestKind(config: ProviderConfig, messages: ProviderMessage[]) {
@@ -74,7 +75,7 @@ async function requestOpenAI(
   const protocols: OpenAIProtocol[] = [first, first === 'openai-chat' ? 'openai-responses' : 'openai-chat'];
 
   for (const [index, protocol] of protocols.entries()) {
-    if (signal?.aborted) throw Object.assign(new Error('Request cancelled'), { name: 'AbortError' });
+    if (signal?.aborted) throw Object.assign(new Error(t('Request cancelled')), { name: 'AbortError' });
     const response = await privateProviderFetch(requestKind(config, messages), joinEndpoint(endpoint, protocol === 'openai-chat' ? 'chat/completions' : 'responses'), {
       method: 'POST',
       headers: {
@@ -103,11 +104,11 @@ async function requestOpenAI(
     if (index === 0 && !signal?.aborted && isUnsupportedProtocol(response.status, body)) continue;
     throw providerRequestError(response.status);
   }
-  throw new Error('This provider does not support a compatible AI endpoint.');
+  throw new Error(t('This provider does not support a compatible AI endpoint.'));
 }
 
 function checkCompletion(payload: unknown) {
-  if (!payload || typeof payload !== 'object') throw new Error('The provider returned an invalid response.');
+  if (!payload || typeof payload !== 'object') throw new Error(t('The provider returned an invalid response.'));
   const result = payload as {
     error?: unknown; status?: string; type?: string;
     choices?: Array<{ finish_reason?: string }>;
@@ -116,11 +117,11 @@ function checkCompletion(payload: unknown) {
   };
   const reason = result.choices?.[0]?.finish_reason ?? result.stop_reason ?? result.delta?.stop_reason;
   if (reason === 'length' || reason === 'max_tokens' || reason === 'model_context_window_exceeded')
-    throw new Error('The answer was cut short. Try a shorter request or increase the model output limit.');
+    throw new Error(t('The answer was cut short. Try a shorter request or increase the model output limit.'));
   if (result.error || result.status === 'failed' || result.status === 'incomplete' || result.status === 'cancelled'
     || reason === 'content_filter' || reason === 'refusal'
     || ['error', 'response.failed', 'response.incomplete', 'response.cancelled'].includes(result.type || '')) {
-    throw new Error('The provider could not complete the response. Try again.');
+    throw new Error(t('The provider could not complete the response. Try again.'));
   }
 }
 
@@ -187,7 +188,7 @@ const toAnthropicContent = (content: ProviderMessage['content']): unknown => {
 
     const dataUrlMatch = part.image_url.url.match(/^data:([^;]+);base64,(.*)$/);
     if (!dataUrlMatch) {
-      throw new Error('Anthropic image input requires a base64 data URL on mobile.');
+      throw new Error(t('Anthropic image input requires a base64 data URL on mobile.'));
     }
 
     return {
@@ -366,7 +367,7 @@ async function* streamProviderResponseText(
     }
 
     // Never replay a stream. Some output may already have been billed.
-    if (event.event === 'error') throw new Error('The provider could not complete the response. Try again.');
+    if (event.event === 'error') throw new Error(t('The provider could not complete the response. Try again.'));
     const payload = parseJsonPayload(event.data);
     if (!payload && event.event === 'ping') continue;
     checkCompletion(payload);
@@ -415,9 +416,9 @@ function textFormatter(showThinking: boolean) {
       if (marker.startsWith('<|')) continue;
       if (marker.startsWith('</')) {
         if (depth && --depth === 0 && showThinking) result += '\n\n';
-      } else if (++depth === 1 && showThinking) result += 'Thinking:\n';
+      } else if (++depth === 1 && showThinking) result += t('Thinking:') + '\n';
     }
-    if (flush && !hasAnswer) throw new Error('No answer received. Try a shorter request or another model.');
+    if (flush && !hasAnswer) throw new Error(t('No answer received. Try a shorter request or another model.'));
     return result;
   };
 }
@@ -440,14 +441,14 @@ export async function* formatProviderTextStream(
 }
 
 const PROVIDER_TIMEOUT_MS = 120_000;
-const PROVIDER_TIMEOUT = 'The model timed out. Check the connection or try a shorter request.';
+const PROVIDER_TIMEOUT = msg('The model timed out. Check the connection or try a shorter request.');
 
 async function requestProvider(
   config: ProviderConfig, messages: ProviderMessage[], stream: boolean, signal: AbortSignal,
 ) {
-  if (!config.apiKey.trim() && !isLocalProviderEndpoint(config.endpoint)) throw new Error('API key is not configured');
-  if (!config.endpoint.trim()) throw new Error('API endpoint is not configured');
-  if (!config.modelName.trim()) throw new Error('Model name is not configured');
+  if (!config.apiKey.trim() && !isLocalProviderEndpoint(config.endpoint)) throw new Error(t('API key is not configured'));
+  if (!config.endpoint.trim()) throw new Error(t('API endpoint is not configured'));
+  if (!config.modelName.trim()) throw new Error(t('Model name is not configured'));
 
   if (config.apiFormat !== 'anthropic') return requestOpenAI(config, messages, stream, signal);
 
@@ -476,7 +477,7 @@ export function generateProviderText(
   messages: ProviderMessage[],
   abortSignal?: AbortSignal
 ): Promise<string> {
-  return withProviderTimeout(abortSignal, PROVIDER_TIMEOUT_MS, PROVIDER_TIMEOUT, async signal => {
+  return withProviderTimeout(abortSignal, PROVIDER_TIMEOUT_MS, t(PROVIDER_TIMEOUT), async signal => {
     if (config.endpoint === DEVICE_ENDPOINT) return deviceText(messages, signal);
     const response = await requestProvider(config, messages, false, signal);
     const payload = parseJsonPayload(await response.text());
@@ -489,7 +490,7 @@ export function generateProviderTextStream(
   messages: ProviderMessage[],
   abortSignal?: AbortSignal
 ): AsyncGenerator<string, void, unknown> {
-  return withProviderStreamTimeout(abortSignal, PROVIDER_TIMEOUT_MS, PROVIDER_TIMEOUT, async function* (signal) {
+  return withProviderStreamTimeout(abortSignal, PROVIDER_TIMEOUT_MS, t(PROVIDER_TIMEOUT), async function* (signal) {
     if (config.endpoint === DEVICE_ENDPOINT) { yield await deviceText(messages, signal); return; }
     const response = await requestProvider(config, messages, true, signal);
     if (config.apiFormat === 'anthropic') {

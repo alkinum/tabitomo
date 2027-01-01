@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { X } from 'lucide-react-native';
-import { clockLabel } from '@tabitomo/core';
+import { t, clockLabel, localeTag } from '@tabitomo/core';
 import { Button, IconButton, useTravel } from './ui';
 
 export function DateField({ title, value, change, mode, optional }: {
@@ -13,13 +13,13 @@ export function DateField({ title, value, change, mode, optional }: {
   return <View style={s.field}>
     <Text style={s.caption}>{title}</Text>
     <View style={[s.row, { minHeight: 48, gap: 0, flexWrap: 'wrap' }]}>
-      {optional && !value ? <Button title="Set time" onPress={() => change('09:00')} /> :
+      {optional && !value ? <Button title={t('Set time')} onPress={() => change('09:00')} /> :
         <DateTimePicker mode={mode} display="compact" value={date} accessibilityLabel={title}
           themeVariant={theme.name} accentColor={theme.accentStrong}
-          timeZoneName="UTC" style={{ flexShrink: 1 }}
+          timeZoneName="UTC" locale={localeTag()} style={{ flexShrink: 1 }}
           onValueChange={(_, next) => change(mode === 'date' ? next.toISOString().slice(0, 10)
             : clockLabel(next.getUTCHours() * 60 + next.getUTCMinutes()))} />}
-      {optional && !!value && <IconButton title="Clear time" icon={X} onPress={() => change('')} />}
+      {optional && !!value && <IconButton title={t('Clear time')} icon={X} onPress={() => change('')} />}
     </View>
   </View>;
 }

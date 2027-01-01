@@ -82,7 +82,7 @@
 
 /* Trips */
 .tt-home { display: grid; grid-template-columns: minmax(0,1fr); gap: 38px; }
-.tt-home-lead { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.tt-home-lead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
 .tt-home h2 + p { color: var(--muted); margin: 6px 0 20px; font-size: 15px; }
 .tt-samples { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 22px; }
 .tt-sample { display: flex; flex-direction: column; background: var(--surface); border-radius: var(--round); overflow: hidden; text-align: left; }
@@ -104,6 +104,11 @@
   .tt-trip-head .tt-btn { width: 44px; padding: 0; }
   .tt-trip-head .tt-btn span { display: none; }
 }
+/* Longer labels would squeeze the destination until a short name breaks. */
+@container (max-width: 400px) {
+  :is(:lang(fr),:lang(es)) .tt-trip-head .tt-btn { width: 44px; padding: 0; }
+  :is(:lang(fr),:lang(es)) .tt-trip-head .tt-btn span { display: none; }
+}
 .tt-trip-picker svg, .tt-trip-dates { color: var(--muted); }
 .tt-trip-dates { min-height: 44px; font-size: 15px; }
 .tt-days { display: flex; gap: 6px; margin: 0 -3px 20px; padding: 4px 3px; overflow-x: auto; scrollbar-width: thin; }
@@ -122,7 +127,7 @@
 .tt-facts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px; font-variant-numeric: tabular-nums; }
 .tt-facts strong { display: block; margin-top: 3px; font-size: 17px; font-weight: 600; }
 .tt-facts small { font-size: 13px; }
-.tt-missing, .tt-route-toggle { display: none; }
+.tt-route-toggle { display: none; }
 .tt-progress { margin-inline: var(--indent); padding-block: 5px 14px; border-bottom: 1px solid var(--line); }
 .tt-count { min-height: 44px; flex-wrap: wrap; gap: 0 8px; }
 .tt-count:only-child { margin-bottom: -9px; }
@@ -287,7 +292,7 @@
   .tt-update { bottom: calc(88px + var(--tt-safe-bottom)); }
   .tt-bar .tt-inner { display: flex; justify-content: space-between; min-height: 62px; }
   .tt-tabs { position: fixed; z-index: 12; bottom: calc(10px + var(--tt-safe-bottom)); left: max(12px,var(--tt-safe-left)); right: max(12px,var(--tt-safe-right)); margin: auto; max-width: 480px; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); padding: 5px; border-radius: 36px; background: var(--surface); box-shadow: 0 4px 22px #0002, 0 0 0 1px #80808024; }
-  .tt-tabs a { flex-direction: column; gap: 3px; padding: 6px 2px; border-radius: 28px; font-size: 12px; }
+  .tt-tabs a { flex-direction: column; gap: 3px; padding: 6px 2px; border-radius: 28px; font-size: clamp(11px,3.4vw,12px); white-space: nowrap; }
   .tt-tabs svg { width: 21px; height: 21px; }
   .tt-body, .tt-translate { padding-block: 24px calc(105px + var(--tt-safe-bottom)); }
   .tt-translate { padding-top: 6px; }
@@ -299,9 +304,9 @@
   .tt-route .tt-between h2, .tt-route[data-open=false] > img,
   .tt-route[data-open=false] > .tt-map,
   .tt-route[data-open=false] > .tt-pad > :not(.tt-facts,.tt-between,.tt-danger,.tt-missing) { display: none; }
-  .tt-route-toggle { display: inline-flex; color: var(--ink); font-weight: 600; font-size: 16px; }
+  .tt-route-toggle { display: inline-flex; color: var(--ink); font-weight: 600; font-size: 16px; text-align: left; }
+  .tt-route-toggle + .tt-link { flex-shrink: 0; }
   .tt-route[data-open=true] .tt-route-toggle svg:last-child { transform: rotate(180deg); }
-  .tt-missing { display: block; }
   .tt-pagehead { margin-bottom: 16px; }
   .tt-prompt { min-height: 86px; height: 96px; }
   .tt-home { gap: 28px; }

@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { aiConfigSchemaV1, CURRENT_SCHEMA_VERSION, validateSchema } from './configSchema';
 import { preferredTranslationOutputMode } from './translationModels';
 
@@ -204,8 +205,8 @@ export function whisperLanguageHint(input?: string): string {
   const tag = input?.trim().toLowerCase();
   if (!tag || tag === 'auto') return '';
   const language = normalizeWhisperLanguage(tag);
-  if (language === 'auto') return 'Unknown language code. Whisper will detect the language automatically.';
-  return language === tag ? '' : 'Whisper will use “' + language + '”.';
+  if (language === 'auto') return t('Unknown language code. Whisper will listen for the source language.');
+  return language === tag ? '' : t('Whisper will use “{language}”.', { language });
 }
 
 export function normalizeSpeechRecognitionSettings(
@@ -248,12 +249,12 @@ function record(value: unknown): value is Record<string, unknown> {
 // instead reject invalid fields before they can overwrite a working profile.
 function readSettingsFields(value: unknown, strict: boolean): Partial<AISettings> {
   if (!record(value)) {
-    if (strict) throw new Error('Invalid settings document.');
+    if (strict) throw new Error(t('Invalid settings document.'));
     return {};
   }
   const source = { ...value };
   if (strict && source._version !== undefined && source._version !== 0 && source._version !== CURRENT_SCHEMA_VERSION) {
-    throw new Error('Unsupported settings version. Update tabitomo before importing this file.');
+    throw new Error(t('Unsupported settings version. Update tabitomo before importing this file.'));
   }
   delete source._version;
   const speech = source.speechRecognition;
@@ -265,9 +266,9 @@ function readSettingsFields(value: unknown, strict: boolean): Partial<AISettings
     source.imageOCR = { ...ocr, localModel: 'ppocr-v6-small' };
   }
   const { data, errors } = validateSchema<Partial<AISettings>>(source, aiConfigSchemaV1, { partial: true, recover: !strict });
-  if (!data) throw new Error('Invalid settings. ' + errors[0]);
+  if (!data) throw new Error(t('Invalid settings. {detail}', { detail: errors[0] }));
   if (strict && !Object.values(data).some(field => !record(field) || Object.keys(field).length)) {
-    throw new Error('No settings found in this document.');
+    throw new Error(t('No settings found in this document.'));
   }
   return data;
 }

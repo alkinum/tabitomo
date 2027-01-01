@@ -1,3 +1,4 @@
+import { t } from '../../../packages/tabitomo-core/src/i18n';
 import Kuroshiro from 'kuroshiro';
 import KuromojiAnalyzer from 'kuroshiro-analyzer-kuromoji';
 
@@ -44,7 +45,7 @@ export async function addFuriganaAnnotations(text: string): Promise<string> {
     await initKuroshiro();
 
     if (!kuroshiroInstance) {
-      throw new Error('Kuroshiro failed to initialize');
+      throw new Error(t('Kuroshiro failed to initialize'));
     }
 
     // Convert to furigana using ruby mode

@@ -1,7 +1,7 @@
 import { requireNativeView, requireOptionalNativeModule } from 'expo';
 import { File, Paths } from 'expo-file-system';
 import { Platform, type ViewProps } from 'react-native';
-import {
+import { t,
   JOURNAL_KEY, TravelSession, reviseJournal, withAppleGuide, newId, visitMarker, setDeviceTextRuntime, type Coordinate,
   type JournalStore, type MapServices, type Place, type RouteLeg, type Transport,
 } from '@tabitomo/core';
@@ -47,10 +47,10 @@ export function PinMap({ center, onChange }: { center?: Coordinate; onChange(poi
 }
 
 async function request<T>(signal: AbortSignal | undefined, start: (module: NativeTravel, id: string) => Promise<T>) {
-  if (!native) throw new Error('This feature needs the iOS app.');
+  if (!native) throw new Error(t('This feature needs the iOS app.'));
   const id = newId();
   const cancel = () => { void native.cancel(id).catch(() => undefined); };
-  if (signal?.aborted) throw new Error('Cancelled.');
+  if (signal?.aborted) throw new Error(t('Cancelled.'));
   signal?.addEventListener('abort', cancel, { once: true });
   try { return await start(native, id); }
   finally { signal?.removeEventListener('abort', cancel); }

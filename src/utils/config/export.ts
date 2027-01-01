@@ -1,3 +1,4 @@
+import { t } from '../../../packages/tabitomo-core/src/i18n';
 import type { AISettings } from './settings';
 import {
   CONFIG_QR_MAX_BYTES, normalizeEncryptedConfigPayload, parseConfigDocument, requireExportPassword, versionSettings,
@@ -143,7 +144,7 @@ export async function generateConfigQRCode(config: AISettings, password: string)
 
   // QR codes have a maximum data capacity, so we need to check the size
   if (encrypted.length > CONFIG_QR_MAX_BYTES) {
-    throw new Error('Config data is too large for QR code. Please use file export instead.');
+    throw new Error(t('Config data is too large for QR code. Please use file export instead.'));
   }
 
   // We'll use the qrcode library to generate the QR code

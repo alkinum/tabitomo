@@ -1,3 +1,4 @@
+import { plural, sentences, t } from './i18n';
 import { utf8ToBytes } from '@noble/ciphers/utils.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 
@@ -13,6 +14,20 @@ export type ModelPackRuntime =
   | 'coreml'
   | 'native-dictionary'
   | 'server-fallback';
+
+/** Product names stay the same in every interface language. */
+const RUNTIME_NAMES: Record<ModelPackRuntime, string> = {
+  'apple-speech': 'Apple Speech',
+  'apple-vision': 'Apple Vision',
+  'whisper-cpp-coreml': 'whisper.cpp',
+  'sherpa-onnx-ios': 'sherpa-onnx',
+  'onnxruntime-mobile': 'ONNX Runtime',
+  coreml: 'Core ML',
+  'native-dictionary': 'Apple dictionary',
+  'server-fallback': 'Server',
+};
+/** Packs saved by another version can name a runtime this build doesn't know. */
+const runtimeName = (runtime: ModelPackRuntime) => RUNTIME_NAMES[runtime] ?? runtime;
 
 export interface ModelPackFile {
   name: string;
@@ -445,6 +460,20 @@ export function normalizeModelPackStorageSnapshot(value: unknown): ModelPackStor
   };
 }
 
+/** iOS gives the app a new container path with every update, so a saved
+ * absolute path goes stale while the files move along. Packs always live in
+ * <root>/<id>/<version>; point them at today's root. */
+export function relocateInstalledModelPack(pack: InstalledModelPack, rootUri: string): InstalledModelPack {
+  const folder = pack.rootUri.replace(/\/+$/, '').split('/').slice(-2).join('/');
+  const packRoot = `${rootUri.replace(/\/+$/, '')}/${folder}`;
+  const trailing = pack.rootUri.endsWith('/') ? '/' : '';
+  return {
+    ...pack,
+    rootUri: packRoot + trailing,
+    files: pack.files.map(file => ({ ...file, uri: `${packRoot}/${file.uri.split('/').pop()}` })),
+  };
+}
+
 export function createModelPackStorageSnapshot(installed: readonly InstalledModelPack[]): ModelPackStorageSnapshot {
   return normalizeModelPackStorageSnapshot({
     schemaVersion: MODEL_PACK_MANIFEST_SCHEMA_VERSION,
@@ -516,7 +545,7 @@ export function evaluateInstalledModelPackCompatibility(
     return {
       status: 'invalid-install',
       canActivate: false,
-      reason: 'Installed files are missing.',
+      reason: t('Installed files are missing.'),
     };
   }
 
@@ -525,7 +554,7 @@ export function evaluateInstalledModelPackCompatibility(
     return {
       status: 'invalid-install',
       canActivate: false,
-      reason: `Missing runtime file${missingRuntimeFiles.length === 1 ? '' : 's'}: ${missingRuntimeFiles.join(', ')}.`,
+      reason: plural(missingRuntimeFiles.length, 'Missing runtime file: {files}.', 'Missing runtime files: {files}.', { files: missingRuntimeFiles.join(', ') }),
     };
   }
 
@@ -533,7 +562,7 @@ export function evaluateInstalledModelPackCompatibility(
     return {
       status: 'unsupported-platform',
       canActivate: false,
-      reason: 'Requires an iOS native build.',
+      reason: t('Requires an iOS native build.'),
     };
   }
 
@@ -542,7 +571,7 @@ export function evaluateInstalledModelPackCompatibility(
       return {
         status: 'unsupported-platform',
         canActivate: false,
-        reason: `Requires iOS ${pack.minIOS} or later.`,
+        reason: t('Requires iOS {version} or later.', { version: pack.minIOS }),
       };
     }
 
@@ -551,7 +580,7 @@ export function evaluateInstalledModelPackCompatibility(
       return {
         status: 'unsupported-ios',
         canActivate: false,
-        reason: `Requires iOS ${pack.minIOS} or later.`,
+        reason: t('Requires iOS {version} or later.', { version: pack.minIOS }),
       };
     }
   }
@@ -562,7 +591,7 @@ export function evaluateInstalledModelPackCompatibility(
       return {
         status: 'unsupported-app-version',
         canActivate: false,
-        reason: `Requires tabitomo ${pack.minAppVersion} or later.`,
+        reason: t('Requires tabitomo {version} or later.', { version: pack.minAppVersion }),
       };
     }
   }
@@ -571,14 +600,14 @@ export function evaluateInstalledModelPackCompatibility(
     return {
       status: 'needs-runtime',
       canActivate: false,
-      reason: `Needs ${pack.runtime} runtime adapter.`,
+      reason: t('Needs {runtime} runtime adapter.', { runtime: runtimeName(pack.runtime) }),
     };
   }
 
   return {
     status: 'ready',
     canActivate: true,
-    reason: 'Ready in this build.',
+    reason: t('Ready in this build.'),
   };
 }
 
@@ -623,7 +652,7 @@ export function selectModelPackActivation(
       runtime: pack.runtime,
       pack,
       compatibility,
-      reason: `Using ${pack.label || pack.id} ${pack.version}.`,
+      reason: t('Using {name}.', { name: `${pack.label || pack.id} ${pack.version}` }),
     };
   }
 
@@ -634,7 +663,7 @@ export function selectModelPackActivation(
       runtime: nativeBaselineRuntime,
       pack: null,
       compatibility: null,
-      reason: `Using ${nativeBaselineRuntime} native baseline.`,
+      reason: runtimeName(nativeBaselineRuntime),
     };
   }
 
@@ -647,7 +676,7 @@ export function selectModelPackActivation(
       runtime: latest.pack.runtime,
       pack: latest.pack,
       compatibility: latest.compatibility,
-      reason: `${featurePacks.length} installed pack${featurePacks.length === 1 ? '' : 's'}, none ready. ${latest.compatibility.reason}`,
+      reason: sentences([plural(featurePacks.length, '{n} installed pack, none ready.', '{n} installed packs, none ready.'), latest.compatibility.reason]),
     };
   }
 
@@ -658,8 +687,8 @@ export function selectModelPackActivation(
     pack: null,
     compatibility: null,
     reason: nativeBaselineRuntime
-      ? `${nativeBaselineRuntime} native baseline is not available in this runtime.`
-      : `No ${feature} model pack is installed.`,
+      ? t('{runtime} native baseline is not available in this runtime.', { runtime: runtimeName(nativeBaselineRuntime) })
+      : t('No {feature} model pack is installed.', { feature: feature === 'furigana' ? 'Furigana' : feature.toUpperCase() }),
   };
 }
 

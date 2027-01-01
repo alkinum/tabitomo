@@ -35,12 +35,23 @@ export interface NativeLocalModelValidationResult {
   valid: true;
 }
 
+export interface NativeDeviceLoad {
+  usedMB: number;
+  /** The highest use since the app was opened. */
+  peakMB: number;
+  /** What iOS still allows. 0 in the simulator. */
+  availableMB: number;
+  /** 0 is normal, 3 is critical. */
+  thermalState: number;
+}
+
 export class TabitomoNativeLocalModelsModule extends NativeModule {
   fileDigestAsync?: (fileUri: string) => Promise<string>;
   isAvailableAsync!: () => Promise<boolean>;
   validateModelPackAsync!: (
     modelId: NativeLocalModelId,
-    modelRootUri: string
+    modelRootUri: string,
+    options: NativeLocalASROptions
   ) => Promise<NativeLocalModelValidationResult>;
   transcribeAudioAsync!: (
     audioUri: string,
@@ -53,6 +64,7 @@ export class TabitomoNativeLocalModelsModule extends NativeModule {
     modelId: 'ppocr-v6-small',
     modelRootUri: string
   ) => Promise<NativeLocalOCRResult>;
+  deviceLoadAsync!: () => Promise<NativeDeviceLoad>;
   unloadModelAsync!: (modelId: NativeLocalModelId, modelRootUri: string) => Promise<void>;
 }
 

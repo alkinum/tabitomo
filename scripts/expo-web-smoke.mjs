@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright';
+import { reviewMobileLanguages } from './language-mobile-review.mjs';
 import { reviewMobileInteractions } from './mobile-interaction-review.mjs';
 
 const rootDir = path.resolve(new URL('..', import.meta.url).pathname);
@@ -464,7 +465,7 @@ try {
   await page.getByRole('tab', { name: 'Offline settings' }).click();
   await page.getByText('Local models', { exact: true }).waitFor({ state: 'visible' });
   await page.getByText('Installed models', { exact: true }).waitFor({ state: 'visible' });
-  await page.getByText(/0 installed.*0 runtime-ready.*0 B/).waitFor({ state: 'visible' });
+  await page.getByText(/0 installed.*0 ready.*0 B/).waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Download Whisper Base' }).waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Download SenseVoice Small' }).waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Download PP-OCR v6 Small' }).waitFor({ state: 'visible' });
@@ -791,6 +792,7 @@ try {
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 
   await reviewTranslationModels(page, rootDir, expectedHTTPFailures);
+  await reviewMobileLanguages(browser, baseURL, path.join(reviewRoot, 'mobile-review/languages'));
 
   if (runtimeErrors.length) {
     throw new Error(`Expo web smoke found runtime errors:\n${runtimeErrors.join('\n')}`);

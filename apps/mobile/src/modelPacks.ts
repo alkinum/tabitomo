@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { Platform } from 'react-native';
 import { nativeModelFileDigest } from '@tabitomo/native-local-models';
 import fixedModels from './offlineModels.json';
@@ -6,9 +7,11 @@ import {
   assertModelPackFileIntegrity,
   assertSafeModelPackFileName,
   createInstalledModelPack,
+  msg,
   normalizeModelPackManifest,
   replaceInstalledModelPack,
   sha256Utf8Hex,
+  t,
   type InstalledModelPack,
   type InstalledModelPackFile,
   type ModelPack,
@@ -41,21 +44,21 @@ export const OFFLINE_MODEL_DEFINITIONS: readonly OfflineModelDefinition[] = [
     packId: 'whisper-base',
     label: 'Whisper Base',
     feature: 'asr',
-    description: 'About 153 MB · Broad multilingual coverage; a starting point for travel.',
+    description: msg('153 MB · Most languages'),
   },
   {
     id: 'sensevoice-small',
     packId: 'sensevoice-small',
     label: 'SenseVoice Small',
     feature: 'asr',
-    description: 'About 228 MB · Chinese, Cantonese, English, Japanese and Korean.',
+    description: '228 MB · 中文 粵語 English 日本語 한국어',
   },
   {
     id: 'ppocr-v6-small',
     packId: 'ppocr-v6-small',
     label: 'PP-OCR v6 Small',
     feature: 'ocr',
-    description: 'About 30 MB · Text and positions on device; Apple Vision fallback on iOS.',
+    description: msg('30 MB · Photo text'),
   },
 ] as const;
 
@@ -96,7 +99,7 @@ export function offlineFileNames(id: OfflineModelId) {
 export async function installOfflineModel({
   modelId, sourceUris, existingInstalled, validateInstalledPack, onStatus,
 }: InstallOfflineModelOptions): Promise<InstallModelPackResult> {
-  if (Platform.OS === 'web') throw new Error('Offline model installation needs the native app.');
+  if (Platform.OS === 'web') throw new Error(t('Offline model installation needs the native app.'));
   const pack = selectModelPack(catalog, modelId);
   const manifest = { schemaVersion: catalog.schemaVersion, packs: [pack] };
   // Some upstream models share the same source filename. Match by byte length,
@@ -104,22 +107,24 @@ export async function installOfflineModel({
   const inputs = sourceUris?.map(uri => new File(uri));
   if (inputs && (inputs.length !== pack.files.length || pack.files.some(expected =>
     inputs.filter(file => file.size === expected.bytes).length !== 1))) {
-    throw new Error('Select all model files together: ' + offlineFileNames(modelId).join(', '));
+    throw new Error(t('Select all model files together: {files}', { files: offlineFileNames(modelId).join(', ') }));
   }
+  // iOS suspends the download when the phone locks itself.
+  await activateKeepAwakeAsync('model-download').catch(() => undefined);
   return installPreparedModelPack({
     manifest, manifestSha256: sha256Utf8Hex(JSON.stringify(manifest)), existingInstalled, packId: modelId,
     allowedAssetOrigin: MODEL_ASSET_ORIGIN, validateInstalledPack, onStatus,
     writeFileToTemp: async (file, tempFile) => {
       if (inputs) {
-        onStatus?.('Importing ' + file.name + '…');
+        onStatus?.(t('Importing {name}…', { name: file.name }));
         await inputs.find(input => input.size === file.bytes)!.copy(tempFile, { overwrite: true });
       } else {
-        onStatus?.('Downloading ' + file.name + '…');
+        onStatus?.(t('Downloading {name}…', { name: file.name }));
         try { await File.downloadFileAsync(file.url, tempFile, { idempotent: true }); }
-        catch { throw new Error('Download failed. Retry or choose the matching files in Settings → Offline.'); }
+        catch { throw new Error(t('Download failed. Retry or choose the matching files in Settings → Offline.')); }
       }
     },
-  });
+  }).finally(() => deactivateKeepAwake('model-download').catch(() => undefined));
 }
 
 export interface InstallModelPackFromBytesOptions {
@@ -251,7 +256,7 @@ const fetchManifest = async (manifestUrl: string): Promise<{
 }> => {
   const response = await fetch(manifestUrl);
   if (!response.ok) {
-    throw new Error(`Model pack manifest download failed (${response.status}).`);
+    throw new Error(t('Model pack manifest download failed ({status}).', { status: response.status }));
   }
 
   const body = await response.text();
@@ -263,7 +268,7 @@ const fetchManifest = async (manifestUrl: string): Promise<{
 
 const selectModelPack = (manifest: ModelPackManifest, packId?: string): ModelPack => {
   if (!manifest.packs.length) {
-    throw new Error('Model pack manifest does not contain any packs.');
+    throw new Error(t('Model pack manifest does not contain any packs.'));
   }
   if (!packId) {
     return manifest.packs[0];
@@ -271,7 +276,7 @@ const selectModelPack = (manifest: ModelPackManifest, packId?: string): ModelPac
 
   const pack = manifest.packs.find((candidate) => candidate.id === packId);
   if (!pack) {
-    throw new Error(`Model pack "${packId}" was not found in the manifest.`);
+    throw new Error(t('Model pack "{id}" was not found in the manifest.', { id: packId }));
   }
   return pack;
 };
@@ -285,15 +290,15 @@ export async function installModelPackFromManifestUrl({
   onStatus,
 }: InstallModelPackOptions): Promise<InstallModelPackResult> {
   if (Platform.OS === 'web') {
-    throw new Error('Model pack downloads require a native Expo build.');
+    throw new Error(t('Offline model installation needs the native app.'));
   }
 
   const trimmedManifestUrl = manifestUrl.trim();
   if (!trimmedManifestUrl) {
-    throw new Error('Enter a model-pack manifest URL first.');
+    throw new Error(t('Enter a model-pack manifest URL first.'));
   }
 
-  onStatus?.('Downloading manifest...');
+  onStatus?.(t('Downloading manifest…'));
   const { manifest, manifestSha256 } = await fetchManifest(trimmedManifestUrl);
   return installPreparedModelPack({
     manifest,
@@ -305,7 +310,7 @@ export async function installModelPackFromManifestUrl({
     onStatus,
     writeFileToTemp: async (file, tempFile) => {
       assertSafeModelPackFileName(file.name);
-      onStatus?.(`Downloading ${file.name}...`);
+      onStatus?.(t('Downloading {name}…', { name: file.name }));
       await File.downloadFileAsync(file.url, tempFile, { idempotent: true });
     },
   });
@@ -320,7 +325,7 @@ export async function installModelPackFromBytes({
   onStatus,
 }: InstallModelPackFromBytesOptions): Promise<InstallModelPackResult> {
   if (Platform.OS === 'web') {
-    throw new Error('Model pack installs require a native Expo build.');
+    throw new Error(t('Offline model installation needs the native app.'));
   }
 
   const normalizedManifest = normalizeModelPackManifest(manifest);
@@ -334,9 +339,9 @@ export async function installModelPackFromBytes({
       assertSafeModelPackFileName(file.name);
       const bytes = fileBytes[file.name];
       if (!bytes) {
-        throw new Error(`Missing local bytes for model-pack file "${file.name}".`);
+        throw new Error(t('Missing local bytes for model-pack file "{name}".', { name: file.name }));
       }
-      onStatus?.(`Writing ${file.name}...`);
+      onStatus?.(t('Importing {name}…', { name: file.name }));
       tempFile.write(bytes);
     },
   });
@@ -359,10 +364,10 @@ async function installPreparedModelPack({
       try {
         origin = new URL(file.url).origin;
       } catch {
-        throw new Error(`Model file "${file.name}" has an invalid download URL.`);
+        throw new Error(t('Model file "{name}" has an invalid download URL.', { name: file.name }));
       }
       if (origin !== allowedAssetOrigin) {
-        throw new Error(`Model file "${file.name}" must be downloaded from ${allowedAssetOrigin}.`);
+        throw new Error(t('Model file "{name}" must be downloaded from {origin}.', { name: file.name, origin: allowedAssetOrigin }));
       }
     }
   }
@@ -396,14 +401,14 @@ async function installPreparedModelPack({
       const tempFile = new File(tempDirectory, file.name);
       await writeFileToTemp(file, tempFile);
 
-      onStatus?.(`Verifying ${file.name}...`);
-      if (tempFile.size !== file.bytes) throw new Error(file.name + ' has the wrong size. Try a fresh copy.');
+      onStatus?.(t('Verifying {name}…', { name: file.name }));
+      if (tempFile.size !== file.bytes) throw new Error(t('{name} has the wrong size. Try a fresh copy.', { name: file.name }));
       const digest = await nativeModelFileDigest(tempFile.uri);
       if (digest === undefined) assertModelPackFileIntegrity(file, await tempFile.bytes());
-      else if (digest !== file.sha256.toLowerCase()) throw new Error('Model pack file "' + file.name + '" failed checksum verification.');
+      else if (digest !== file.sha256.toLowerCase()) throw new Error(t('Model pack file "{name}" failed checksum verification.', { name: file.name }));
     }
 
-    onStatus?.('Preparing verified model pack...');
+    onStatus?.(t('Preparing the verified model…'));
     stagingDirectory.create({ intermediates: true, idempotent: true });
 
     for (const file of pack.files) {
@@ -412,7 +417,7 @@ async function installPreparedModelPack({
       await source.copy(destination, { overwrite: true });
     }
 
-    onStatus?.('Activating verified model pack...');
+    onStatus?.(t('Activating the verified model…'));
     try {
       if (finalDirectory.exists) {
         finalDirectory.rename(previousName);
@@ -446,17 +451,17 @@ async function installPreparedModelPack({
     );
 
     if (validateInstalledPack) {
-      onStatus?.('Validating model with the native runtime...');
+      onStatus?.(t('Validating the model on this device…'));
       await validateInstalledPack(installedPack);
     }
 
     try {
       const removedArtifacts = cleanupModelPackInstallArtifactsForDirectory(packDirectory, safeVersion);
       if (removedArtifacts.length > 0) {
-        onStatus?.('Installed and cleaned previous model-pack artifacts.');
+        onStatus?.(t('Installed. The previous version was removed.'));
       }
     } catch {
-      onStatus?.('Installed. Previous model-pack cleanup will be retried on delete.');
+      onStatus?.(t('Installed. The previous version will be removed later.'));
     }
   } catch (error) {
     removeDirectoryIfExists(stagingDirectory);
@@ -472,7 +477,7 @@ async function installPreparedModelPack({
   }
 
   if (!installedPack) {
-    throw new Error('Model installation completed without active metadata.');
+    throw new Error(t('The model could not be installed. Try again.'));
   }
 
   return {

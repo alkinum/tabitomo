@@ -23,6 +23,7 @@ Keep these aligned across Web and mobile:
 
 - Translation, Explanation, and Q&A behavior and output semantics.
 - Language coverage, source/target defaults, swap behavior, and image-mode direction changes.
+- Interface languages: the same catalogs, picker choices, and system-language default. Keep visible text in `t()`, `plural()`, or `msg()`. Keep model prompts in English.
 - General AI, translation override, speech, OCR, VLM, local runtime, and config fields.
 - Provider formats, normalization, migrations, encrypted `.ttconfig` import/export, and validation.
 - Missing-configuration guidance, error meaning, loading state, copy/TTS actions, and result formats.
@@ -75,6 +76,7 @@ Never expose a control that claims an unavailable native capability works. Never
 - Match names, icons, color roles, control states, and hierarchy.
 - Keep the mobile main workspace centered, compact, and safe-area aware.
 - Avoid persistent instructional banners, redundant actions, nested cards, and long unpartitioned settings forms.
+- Do not stack descriptive text. On screen, show labels, status, errors, and a consequence the person must know before acting, at most one line. Put explanations in the section's "?" help.
 - Use complete enter and exit paths for popup panels; keep the backdrop independent from panel motion.
 - Remove browser-native focus decoration when it conflicts with the design, but replace it with a clear product focus state.
 
@@ -86,6 +88,7 @@ Minimum for shared behavior or UI changes:
 
 ```bash
 rtk pnpm test:core
+rtk pnpm test:i18n
 rtk pnpm --dir packages/tabitomo-core exec tsc --noEmit
 rtk pnpm --dir apps/mobile typecheck
 rtk pnpm test:mobile:parity-audit

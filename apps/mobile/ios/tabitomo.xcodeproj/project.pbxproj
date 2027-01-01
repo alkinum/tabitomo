@@ -8,23 +8,37 @@
 
 /* Begin PBXBuildFile section */
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
+		2E7DAE5F61314066A639F79A /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 5F28E65304C643F5B2746C57 /* InfoPlist.strings */; };
 		3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */; };
 		8B7F93A395A34D3DBF35BAEB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F96C243135304B798FF44CE6 /* PrivacyInfo.xcprivacy */; };
 		9CB986BBDD37729C42FA3639 /* libPods-tabitomo.a in Frameworks */ = {isa = PBXBuildFile; fileRef = C0C3740F90BD8BDDCB9E62A1 /* libPods-tabitomo.a */; };
+		A2616823F8E54D92BD2B8D78 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 5DB110BDFA6F43F4AD63FD64 /* InfoPlist.strings */; };
+		A35F357039DF48378E1CCE7E /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 010729D5C337489AB9543446 /* InfoPlist.strings */; };
+		B8508123F53C4B2199D6E2D6 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 9CC7EC9B5936486A931E3D78 /* InfoPlist.strings */; };
 		BB2F792D24A3F905000567C9 /* Expo.plist in Resources */ = {isa = PBXBuildFile; fileRef = BB2F792C24A3F905000567C9 /* Expo.plist */; };
+		CB836B88C0EC4D4F9E6EBB37 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 56F03669D87C4B129A136C2D /* InfoPlist.strings */; };
+		D4168CAD0D814677B408E168 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = C7C04B2E2FBD42C58622FD78 /* InfoPlist.strings */; };
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
+		F37EC0EDF4294D7FBE795B1C /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 054E919C4B8B4FC7BF4D29DE /* InfoPlist.strings */; };
 		FBE4202F0533DE231D121127 /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04F57259FB9BC680FAD239BB /* ExpoModulesProvider.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		010729D5C337489AB9543446 /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = "zh-Hant.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		04F57259FB9BC680FAD239BB /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-tabitomo/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
+		054E919C4B8B4FC7BF4D29DE /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		13B07F961A680F5B00A75B9A /* tabitomo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = tabitomo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = tabitomo/Images.xcassets; sourceTree = "<group>"; };
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = tabitomo/Info.plist; sourceTree = "<group>"; };
 		28A1B2118D9492D0B0C31A2A /* Pods-tabitomo.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-tabitomo.debug.xcconfig"; path = "Target Support Files/Pods-tabitomo/Pods-tabitomo.debug.xcconfig"; sourceTree = "<group>"; };
+		56F03669D87C4B129A136C2D /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		5DB110BDFA6F43F4AD63FD64 /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = ja.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		5F28E65304C643F5B2746C57 /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = ko.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		9CC7EC9B5936486A931E3D78 /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = es.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = SplashScreen.storyboard; path = tabitomo/SplashScreen.storyboard; sourceTree = "<group>"; };
 		BB2F792C24A3F905000567C9 /* Expo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Expo.plist; sourceTree = "<group>"; };
 		C0C3740F90BD8BDDCB9E62A1 /* libPods-tabitomo.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-tabitomo.a"; sourceTree = BUILT_PRODUCTS_DIR; };
+		C7C04B2E2FBD42C58622FD78 /* InfoPlist.strings */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		D703F5220F705E0D2AED9C9F /* Pods-tabitomo.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-tabitomo.release.xcconfig"; path = "Target Support Files/Pods-tabitomo/Pods-tabitomo.release.xcconfig"; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 		F11748412D0307B40044C1D9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = tabitomo/AppDelegate.swift; sourceTree = "<group>"; };
@@ -67,6 +81,24 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
+		2FE12AA879A649F39B7265F5 /* fr.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				054E919C4B8B4FC7BF4D29DE /* InfoPlist.strings */,
+			);
+			name = fr.lproj;
+			path = "";
+			sourceTree = "<group>";
+		};
+		370E89573F5641EEADA51A64 /* zh-Hant.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				010729D5C337489AB9543446 /* InfoPlist.strings */,
+			);
+			name = "zh-Hant.lproj";
+			path = "";
+			sourceTree = "<group>";
+		};
 		51C6739A34A7C3DCF1379ACC /* ExpoModulesProviders */ = {
 			isa = PBXGroup;
 			children = (
@@ -82,6 +114,24 @@
 				D703F5220F705E0D2AED9C9F /* Pods-tabitomo.release.xcconfig */,
 			);
 			path = Pods;
+			sourceTree = "<group>";
+		};
+		769D51C57E0848DCA94F549C /* es.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				9CC7EC9B5936486A931E3D78 /* InfoPlist.strings */,
+			);
+			name = es.lproj;
+			path = "";
+			sourceTree = "<group>";
+		};
+		7714FB0879644C84883D60F2 /* ja.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				5DB110BDFA6F43F4AD63FD64 /* InfoPlist.strings */,
+			);
+			name = ja.lproj;
+			path = "";
 			sourceTree = "<group>";
 		};
 		832341AE1AAA6A7D00B99B32 /* Libraries */ = {
@@ -114,6 +164,15 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		90AF34A266B542D4B641364A /* ko.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				5F28E65304C643F5B2746C57 /* InfoPlist.strings */,
+			);
+			name = ko.lproj;
+			path = "";
+			sourceTree = "<group>";
+		};
 		A52B0DCBDC4D4C88C35C52FB /* tabitomo */ = {
 			isa = PBXGroup;
 			children = (
@@ -122,10 +181,35 @@
 			name = tabitomo;
 			sourceTree = "<group>";
 		};
+		B13AFCAEB22048A3AFA268B3 /* zh-Hans.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				56F03669D87C4B129A136C2D /* InfoPlist.strings */,
+			);
+			name = "zh-Hans.lproj";
+			path = "";
+			sourceTree = "<group>";
+		};
+		B4A1D0FAA0A84AF3AEABCEA3 /* en.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				C7C04B2E2FBD42C58622FD78 /* InfoPlist.strings */,
+			);
+			name = en.lproj;
+			path = "";
+			sourceTree = "<group>";
+		};
 		BB2F792B24A3F905000567C9 /* Supporting */ = {
 			isa = PBXGroup;
 			children = (
 				BB2F792C24A3F905000567C9 /* Expo.plist */,
+				B4A1D0FAA0A84AF3AEABCEA3 /* en.lproj */,
+				B13AFCAEB22048A3AFA268B3 /* zh-Hans.lproj */,
+				370E89573F5641EEADA51A64 /* zh-Hant.lproj */,
+				7714FB0879644C84883D60F2 /* ja.lproj */,
+				90AF34A266B542D4B641364A /* ko.lproj */,
+				2FE12AA879A649F39B7265F5 /* fr.lproj */,
+				769D51C57E0848DCA94F549C /* es.lproj */,
 			);
 			name = Supporting;
 			path = tabitomo/Supporting;
@@ -185,6 +269,12 @@
 			knownRegions = (
 				en,
 				Base,
+				"zh-Hans",
+				"zh-Hant",
+				ja,
+				ko,
+				fr,
+				es,
 			);
 			mainGroup = 83CBB9F61A601CBA00E9B192;
 			productRefGroup = 83CBBA001A601CBA00E9B192 /* Products */;
@@ -205,6 +295,13 @@
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
 				3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */,
 				8B7F93A395A34D3DBF35BAEB /* PrivacyInfo.xcprivacy in Resources */,
+				D4168CAD0D814677B408E168 /* InfoPlist.strings in Resources */,
+				CB836B88C0EC4D4F9E6EBB37 /* InfoPlist.strings in Resources */,
+				A35F357039DF48378E1CCE7E /* InfoPlist.strings in Resources */,
+				A2616823F8E54D92BD2B8D78 /* InfoPlist.strings in Resources */,
+				2E7DAE5F61314066A639F79A /* InfoPlist.strings in Resources */,
+				F37EC0EDF4294D7FBE795B1C /* InfoPlist.strings in Resources */,
+				B8508123F53C4B2199D6E2D6 /* InfoPlist.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

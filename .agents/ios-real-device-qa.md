@@ -29,6 +29,7 @@ The simulator `settings-config-roundtrip` scene may record `skipped-secure-store
 6. After running Device QA checks, use Copy report or Share report to export the redacted JSON report.
 7. Run `pnpm test:mobile:device-qa-report /path/to/tabitomo-ios-device-qa-report.json` against the exported report. The default script target validates only the checked-in sample fixture; release evidence must pass with the real exported iPhone report path.
 8. Generate the release evidence manifest with `pnpm test:mobile:release-evidence -- --device-report /path/to/tabitomo-ios-device-qa-report.json --out output/tabitomo-ios-release-evidence.json`. For a release candidate, add `--strict` and set `TABITOMO_IOS_RELEASE_PATH=local-xcode` or `TABITOMO_IOS_RELEASE_PATH=eas`.
+9. With the iPhone connected and unlocked, run `pnpm ios:model-benchmark --device <id> --json output/model-benchmark.json`. Add `--photo` with a real menu or sign. Record the device, the iOS version and the table in [the measurements](mobile-model-assets.md#measurements).
 
 ## Required Evidence
 

@@ -1,3 +1,4 @@
+import { t } from '../../packages/tabitomo-core/src/i18n';
 import { Activity, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { watchTrips } from './browserJournal';
@@ -63,9 +64,10 @@ export function TravelApp({ covered, settings, task, onConnect, onSettings, chil
   }, []);
   useEffect(() => {
     if (page === 'translate') rememberTranslator(true);
-    document.title = TRAVEL_PAGES[page] + ' · tabitomo';
     setEditor(undefined); travel.clearPlaces(); travel.clearFeedback();
   }, [page]);
+  const pageTitle = t(TRAVEL_PAGES[page]);
+  useEffect(() => { document.title = pageTitle + ' · tabitomo'; }, [pageTitle]);
   const lastSettings = useRef<AISettings | undefined>(undefined);
   useEffect(() => {
     travel.resetModel(lastSettings.current, settings);
@@ -83,7 +85,7 @@ export function TravelApp({ covered, settings, task, onConnect, onSettings, chil
       <header className="tt-bar">
         <div className="tt-inner">
           <Link to="/app" className="tt-brand"><img alt="" src="/icons/buddy.png" />tabitomo</Link>
-          <nav className="tt-tabs" aria-label="Travel tools">
+          <nav className="tt-tabs" aria-label={t('Travel tools')}>
             {pages.map(key => {
               const Icon = icons[key];
               return <Link to={paths[key]} key={key} aria-current={page === key ? 'page' : undefined}
@@ -93,7 +95,7 @@ export function TravelApp({ covered, settings, task, onConnect, onSettings, chil
                     window.scrollTo(0, 0);
                   }
                 }}>
-                <Icon size={19} />{TRAVEL_PAGES[key]}
+                <Icon size={19} />{t(TRAVEL_PAGES[key])}
               </Link>;
             })}
           </nav>
@@ -102,7 +104,7 @@ export function TravelApp({ covered, settings, task, onConnect, onSettings, chil
               title={control.title}>
               <span>{control.title}</span>{control.target !== 'setup' && <ChevronDown size={15} />}
             </button>}
-            <button className="tt-icon" type="button" aria-label="Settings" onClick={configure}><Settings size={20} /></button>
+            <button className="tt-icon" type="button" aria-label={t('Settings')} onClick={configure}><Settings size={20} /></button>
           </div>
         </div>
       </header>
@@ -112,7 +114,7 @@ export function TravelApp({ covered, settings, task, onConnect, onSettings, chil
         </Activity>}
       {page !== 'translate' && <main className="tt-inner tt-body">
           {!editor && <Feedback />}
-          {!state.ready ? <p role="status">Opening your trips…</p> :
+          {!state.ready ? <p role="status">{t('Opening your trips…')}</p> :
             page === 'plan' ? <Plan covered={covered || editing} /> : page === 'guide' ? <Guide /> : <Phrases />}
         </main>}
       {editor && <Editors key={editor.kind} editor={editor} stale={stale} />}

@@ -153,6 +153,7 @@ const xcodeReleaseScript = await readText('scripts/ios-xcode-release.sh');
 const mobileIconSyncScript = await readText('scripts/sync-mobile-app-icon.mjs');
 const cloudKitModuleSource = await readText('packages/tabitomo-native-cloudkit/ios/TabitomoNativeCloudKitModule.swift');
 const localModelsBridgeSource = await readText('packages/tabitomo-native-local-models/ios/TabitomoLocalModelsBridge.mm');
+const ocrSource = await readText('packages/tabitomo-native-local-models/ios/PpOcr.cpp');
 const nativeRuntimePrepareScript = await readText('scripts/prepare-mobile-native-runtimes.mjs');
 const mobileAppSource = await readText('apps/mobile/App.tsx');
 const voiceSource = await readText('apps/mobile/src/useVoiceInput.ts');
@@ -257,7 +258,7 @@ assert(cloudKitModuleSource.includes('recordName: "journeys-v1"') && cloudKitMod
 assert(cloudKitModuleSource.includes('privateCloudDatabase'), 'Native CloudKit module uses the private database');
 assert(cloudKitModuleSource.includes('record.encryptedValues["payload"]'), 'Native CloudKit module encrypts the settings payload');
 assert(localModelsBridgeSource.includes('SherpaOnnxCreateOfflineRecognizer'), 'Native local-model module runs Whisper and SenseVoice through sherpa-onnx');
-assert(localModelsBridgeSource.includes('Ort::Session'), 'Native local-model module runs PP-OCR through ONNX Runtime');
+assert(localModelsBridgeSource.includes('tabitomo::PpOcr') && ocrSource.includes('Ort::Session'), 'Native local-model module runs PP-OCR through ONNX Runtime');
 assert(nativeRuntimePrepareScript.includes('dcc5f1748144e88bdb17dfb7b9e5d06d194f478cdb6047adc133f9480c473b1a'), 'Native runtime archive checksum is pinned');
 assert(voiceSource.includes('await transcribeWithNativeLocalModelAsync('), 'Mobile local speech consumes the downloaded ASR model');
 assert(mobileAppSource.includes('recognizeTextWithNativePPOCRAsync'), 'Mobile local OCR consumes the downloaded PP-OCR model');

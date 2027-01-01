@@ -14,6 +14,7 @@ import {
   normalizeInstalledModelPack,
   normalizeModelPackManifest,
   normalizeModelPackStorageSnapshot,
+  relocateInstalledModelPack,
   replaceInstalledModelPack,
   selectModelPackActivation,
   sha256Hex,
@@ -471,6 +472,20 @@ test('runtime-specific model packs require every inference file before activatio
     canActivate: false,
     reason: 'Missing runtime file: dict.txt.',
   });
+});
+
+test('installed packs follow the app container to its new path after an update', () => {
+  const pack = normalizeModelPackManifest({ schemaVersion: 1, packs: [manifestPack] }).packs[0];
+  const old = 'file:///var/mobile/Containers/Data/Application/OLD/Documents/tabitomo/model-packs';
+  const next = 'file:///var/mobile/Containers/Data/Application/NEW/Documents/tabitomo/model-packs/';
+  const folder = '/asr-whisper-base-ja-en/2026.07.1/';
+  const installed = createInstalledModelPack(pack, old + folder, [
+    { name: 'model.bin', uri: old + folder + 'model.bin', sha256: 'abcdef', bytes: 145000000 },
+  ], '2026-07-01T00:00:00.000Z');
+  const moved = relocateInstalledModelPack(installed, next);
+  assert.equal(moved.rootUri, next.slice(0, -1) + folder);
+  assert.equal(moved.files[0].uri, next.slice(0, -1) + folder + 'model.bin');
+  assert.deepEqual(relocateInstalledModelPack(moved, next), moved);
 });
 
 test('formatModelPackBytes formats user-facing model sizes', () => {

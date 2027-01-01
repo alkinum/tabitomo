@@ -103,6 +103,9 @@ try {
   for (const [variant, offline] of [['?whisper', false], ['?sense', false], ['?whisper', true], ['?sense', true]]) {
     await page.context().setOffline(offline);
     await page.goto(workspace + variant);
+    // The recording is in English. Local models listen for the source language.
+    await page.getByRole('combobox', { name: 'Source language' }).click();
+    await page.getByRole('option', { name: 'English' }).click();
     await page.getByRole('button', { name: 'Start recording' }).click();
     await page.waitForFunction(() => Boolean(window.playTicket));
     await page.waitForTimeout(400);

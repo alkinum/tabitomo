@@ -1,3 +1,4 @@
+import { msg, t } from '../i18n';
 import { SUPPORTED_LANGUAGES } from '../languages';
 import { readVersions, validJournalId, type JournalVersions } from './versions';
 import { buildFootprint, type Footprint } from './history';
@@ -30,7 +31,7 @@ export function currentRoute(journal: Journal) {
   return day && routedDay(day);
 }
 const identifier = (id: unknown): string => {
-  if (!validJournalId(id)) throw new Error('Invalid identifier.');
+  if (!validJournalId(id)) throw new Error(t('Invalid identifier.'));
   return id;
 };
 
@@ -40,24 +41,24 @@ function readStop(value: Stop, id: string) {
   const { visitedAt, skipped, transferFrom } = value;
   if (visitedAt !== undefined) {
     if (typeof visitedAt !== 'string' || visitedAt.length !== 16 || visitedAt[10] !== 'T'
-      || !validDate(visitedAt.slice(0, 10)) || !validTime(visitedAt.slice(11))) throw new Error('Invalid visit time.');
+      || !validDate(visitedAt.slice(0, 10)) || !validTime(visitedAt.slice(11))) throw new Error(t('Invalid visit time.'));
     stop.visitedAt = visitedAt;
   }
   if (value.visitNote !== undefined) {
-    if (!visitedAt) throw new Error('Visit note without a visit.');
-    stop.visitNote = textField(value.visitNote, 1000, 'visit note') || undefined;
+    if (!visitedAt) throw new Error(t('Visit note without a visit.'));
+    stop.visitNote = textField(value.visitNote, 1000, msg('visit note')) || undefined;
   }
   if (value.departAt !== undefined) {
     if (!visitedAt || !Number.isInteger(value.departAt) || value.departAt < 0 || value.departAt >= 2880)
-      throw new Error('Invalid departure time.');
+      throw new Error(t('Invalid departure time.'));
     stop.departAt = value.departAt;
   }
   if (skipped !== undefined) {
-    if (skipped !== true || visitedAt) throw new Error('Invalid stop status.');
+    if (skipped !== true || visitedAt) throw new Error(t('Invalid stop status.'));
     stop.skipped = true;
   }
   if (transferFrom !== undefined) {
-    if (stop.transfer === undefined || transferFrom === id) throw new Error('Invalid travel time origin.');
+    if (stop.transfer === undefined || transferFrom === id) throw new Error(t('Invalid travel time origin.'));
     stop.transferFrom = identifier(transferFrom);
   }
   return stop;
@@ -67,21 +68,21 @@ function readStop(value: Stop, id: string) {
 export function readJournal(data: string | null): Journal {
   if (data === null) return emptyJournal();
   const value = JSON.parse(data) as Journal;
-  if (value?.version !== 1 || !Array.isArray(value.trips) || !Array.isArray(value.saved)) throw new Error('Unsupported travel data.');
+  if (value?.version !== 1 || !Array.isArray(value.trips) || !Array.isArray(value.saved)) throw new Error(t('Unsupported travel data.'));
   const ids = new Set<string>();
   const checkId = (id: string) => {
-    if (ids.has(id)) throw new Error('Duplicate identifier.');
+    if (ids.has(id)) throw new Error(t('Duplicate identifier.'));
     ids.add(identifier(id));
     return id;
   };
-  const trips = value.trips.map(t => {
-    if (!Array.isArray(t?.days)) throw new Error('Invalid itinerary.');
-    const trip = buildTrip({ ...t, dayCount: t.days.length });
-    trip.id = checkId(t.id);
-    trip.days = t.days.map(day => {
+  const trips = value.trips.map(item => {
+    if (!Array.isArray(item?.days)) throw new Error(t('Invalid itinerary.'));
+    const trip = buildTrip({ ...item, dayCount: item.days.length });
+    trip.id = checkId(item.id);
+    trip.days = item.days.map(day => {
       const stops = day.stops.map(s => readStop(s, checkId(s.id)));
       if (stops.some((s, i) => s.transferFrom && !stops.slice(0, i).some(from => from.id === s.transferFrom)))
-        throw new Error('Invalid travel time origin.');
+        throw new Error(t('Invalid travel time origin.'));
       return validateDay({ start: day.start, mode: day.mode, stops });
     });
     return trip;
@@ -92,10 +93,10 @@ export function readJournal(data: string | null): Journal {
     const dialogue = parseDialogue(item);
     if (!dialogue || typeof item.language !== 'string' || typeof item.scene !== 'string'
       || !Object.prototype.hasOwnProperty.call(SUPPORTED_LANGUAGES, item.language)
-      || !Object.prototype.hasOwnProperty.call(SCENES, item.scene)) throw new Error('Invalid conversation.');
+      || !Object.prototype.hasOwnProperty.call(SCENES, item.scene)) throw new Error(t('Invalid conversation.'));
     return { ...dialogue, id: checkId(item.id), language: item.language, scene: item.scene, place: cleanText(item.place, 250) };
   });
-  if (value.footprints !== undefined && !Array.isArray(value.footprints)) throw new Error('Invalid footprints.');
+  if (value.footprints !== undefined && !Array.isArray(value.footprints)) throw new Error(t('Invalid footprints.'));
   const footprints = (value.footprints ?? []).map(item => buildFootprint(item, checkId(item.id)));
   const journal: Journal = { version: 1, trips, selected: selected?.id, day, saved, footprints };
   if (value.sync !== undefined) journal.sync = readVersions(value.sync, journal);

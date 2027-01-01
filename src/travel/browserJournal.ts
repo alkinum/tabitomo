@@ -1,3 +1,4 @@
+import { t } from '../../packages/tabitomo-core/src/i18n';
 import { withRevision } from './journalRevision';
 import { JOURNAL_KEY, JournalConflict, type JournalStore, type TravelSession } from '../../packages/tabitomo-core/src/travel';
 
@@ -79,7 +80,7 @@ export function watchTrips(travel: TravelSession, editing: boolean, close: () =>
   const check = () => {
     void syncTrips(travel, { active: () => active, editing, close })
       .then(stale => { if (active) warn(stale); })
-      .catch(() => { if (active) travel.report(new Error('Cannot refresh saved trips. Reload to try again.')); });
+      .catch(() => { if (active) travel.report(new Error(t('Cannot refresh saved trips. Reload to try again.'))); });
   };
   const changed = (event: StorageEvent) => {
     if ((event.key === JOURNAL_KEY || event.key === null) && event.storageArea === localStorage) check();

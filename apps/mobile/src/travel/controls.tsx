@@ -2,7 +2,7 @@ import { requireNativeView, requireOptionalNativeModule } from 'expo';
 import { Platform, View, type ViewProps } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNativePreferences } from '../NativeChrome';
-import { TRAVEL_PAGES, type TravelPage } from '@tabitomo/core';
+import { t, TRAVEL_PAGES, type TravelPage } from '@tabitomo/core';
 
 const moduleName = 'TabitomoLayout';
 const available = Platform.OS === 'ios' && requireOptionalNativeModule(moduleName);
@@ -26,7 +26,6 @@ export const SystemButton = available ? requireNativeView<ViewProps & {
 }>(moduleName, 'TravelButton') : null;
 
 export const pages = Object.keys(TRAVEL_PAGES) as TravelPage[];
-const labels = Object.values(TRAVEL_PAGES);
 const modern = !!TabBar && parseInt(String(Platform.Version), 10) >= 26;
 export const floatingTabs = (page: TravelPage) => modern && page !== 'translate';
 
@@ -36,7 +35,7 @@ export function SystemTabs({ page, locked, go, children, canvas, inline }: {
   const { reduceTransparency } = useNativePreferences();
   if (!TabBar) return children;
   const tabs = <TabBar style={{ height: modern ? 68 : 49 }}
-    labels={labels} selection={pages.indexOf(page)} locked={locked}
+    labels={pages.map(key => t(TRAVEL_PAGES[key]))} selection={pages.indexOf(page)} locked={locked}
     onTab={({ nativeEvent: { index } }) => { if (!locked && pages[index]) go(pages[index]); }} />;
   if (inline || !floatingTabs(page)) return tabs;
   return <View pointerEvents="box-none" style={{ position: 'absolute', bottom: 0, left: 0, right: 0 }}>

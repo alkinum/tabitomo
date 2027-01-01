@@ -1,0 +1,6 @@
+NSCameraUsageDescription = "간판, 메뉴, 라벨을 촬영해 번역하고 암호화된 설정 QR 코드를 스캔하는 데 사용합니다.";
+NSMicrophoneUsageDescription = "번역할 음성을 녹음하는 데 사용합니다.";
+NSPhotoLibraryUsageDescription = "여행 사진을 불러와 이미지를 번역하는 데 사용합니다.";
+NSSpeechRecognitionUsageDescription = "번역할 음성을 인식하는 데 사용합니다. 표준 음성 인식은 오디오를 Apple로 전송할 수 있으며, 온디바이스 모드에서는 오디오가 기기 밖으로 나가지 않습니다.";
+NSLocalNetworkUsageDescription = "로컬 네트워크의 컴퓨터에서 실행 중인 AI 모델에 연결하는 데 사용합니다.";
+NSLocationWhenInUseUsageDescription = "장소를 찾고 길을 확인하거나 현재 위치를 발자취에 추가하는 데 사용합니다. 주변 알림은 일정을 보는 동안에만 위치를 사용합니다.";

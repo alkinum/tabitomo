@@ -501,6 +501,11 @@ html[data-keyboard] :is(.safe-modal,.tt-backdrop) {
 /* One navigation level, with independently scrolling form content. */
 .settings-dialog { max-width: 800px; height: min(720px, calc(100dvh - 48px)); display: flex; flex-direction: column; overflow: hidden; background: var(--tt-panel); color: var(--tt-text); border: 1px solid var(--tt-border); }
 .settings-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 20px; border-bottom: 1px solid var(--tt-border); flex-shrink: 0; }
+.language-picker label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; color: var(--tt-muted-text); }
+.language-picker select { min-width: 0; max-width: 100%; min-height: 36px; padding: 0 8px; border: 1px solid var(--tt-border); border-radius: 10px; background: var(--tt-field); color: var(--tt-text); font-size: 14px; text-overflow: ellipsis; }
+.language-picker svg { flex-shrink: 0; }
+.language-picker select { margin-left: auto; }
+.language-picker p { font-size: 13px; color: var(--tt-travel-danger); }
 .settings-header h2 { font-size: 23px; font-weight: 700; letter-spacing: -.5px; }
 .settings-header > button { background: var(--tt-field); border-radius: 50%; }
 .settings-layout { display: grid; grid-template-columns: 160px minmax(0, 1fr); flex: 1; min-height: 0; }

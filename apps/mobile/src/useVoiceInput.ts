@@ -8,7 +8,7 @@ import {
   startNativeSpeechRecognitionAsync, stopNativeSpeechRecognitionAsync,
 } from '@tabitomo/native-speech';
 import { transcribeWithNativeLocalModelAsync, validateNativeLocalModelPackAsync } from '@tabitomo/native-local-models';
-import { getSpeechConnection, hasProviderConnection, normalizeWhisperLanguage, transcribeAudioFile, type AISettings, type InstalledModelPack } from '@tabitomo/core';
+import { errorText, getSpeechConnection, hasProviderConnection, localSpeechLanguage, t, transcribeAudioFile, type AISettings, type InstalledModelPack, type LanguageCode } from '@tabitomo/core';
 
 type PackId = 'whisper-base' | 'sensevoice-small';
 type VoiceSession = {
@@ -21,9 +21,14 @@ type VoiceSession = {
   preparing?: Promise<void>;
 };
 
+// Speech does not need more. A cloud upload is a quarter of the size of the
+// high-quality preset, and an on-device model resamples to this rate anyway.
+const RECORDING = { ...RecordingPresets.HIGH_QUALITY, sampleRate: 16_000, numberOfChannels: 1, bitRate: 48_000 };
+
 interface VoiceOptions {
   settings: AISettings;
   locale: string;
+  sourceLang: LanguageCode;
   modelId: PackId;
   getPack(id: PackId): Promise<InstalledModelPack | null>;
   onSetup(): void;
@@ -34,6 +39,9 @@ interface VoiceOptions {
   notify(message: string | null): void;
   setBusy(value: 'recording' | 'transcribing' | 'idle'): void;
 }
+
+// A new download of the same model gets another try.
+const packKey = (pack: InstalledModelPack) => `${pack.rootUri}:${pack.installedAt}`;
 
 function removeRecording(uri: string | null) {
   if (!uri) return;
@@ -51,13 +59,17 @@ function removeRecording(uri: string | null) {
 export function useVoiceInput(options: VoiceOptions) {
   const active = useRef<VoiceSession | null>(null);
   const cleanup = useRef<Promise<void> | null>(null);
-  const { settings, locale, modelId } = options;
+  const unusablePack = useRef<string | null>(null);
+  const { settings, locale, modelId, sourceLang } = options;
   const speech = settings.speechRecognition;
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY, status => {
+  const modelOptions = modelId === 'sensevoice-small'
+    ? { language: localSpeechLanguage(speech, 'sensevoice', sourceLang), useInverseTextNormalization: speech.senseVoiceUseItn ?? true }
+    : { language: localSpeechLanguage(speech, 'whisper', sourceLang), task: speech.whisperTask || 'transcribe' };
+  const recorder = useAudioRecorder(RECORDING, status => {
     const current = active.current;
     if (current?.file && current.phase === 'recording' && (status.hasError || status.mediaServicesDidReset || status.isFinished)) {
       cancel();
-      options.onError('Voice recording was interrupted. Try again.');
+      options.onError(t('Voice recording was interrupted. Try again.'));
     }
   });
 
@@ -96,7 +108,7 @@ export function useVoiceInput(options: VoiceOptions) {
     if (active.current !== session) return;
     active.current = null;
     options.setBusy('idle');
-    if (!text.trim()) options.onError('No speech detected. Try recording again.');
+    if (!text.trim()) options.onError(t('No speech detected. Try recording again.'));
     else options.onFinal(text.trim());
   }
 
@@ -110,7 +122,7 @@ export function useVoiceInput(options: VoiceOptions) {
   const nativeError = useEffectEvent((message: string) => {
     if (!active.current?.native) return;
     cancel();
-    options.onError(message);
+    options.onError(t(message));
   });
 
   useEffect(() => {
@@ -128,21 +140,26 @@ export function useVoiceInput(options: VoiceOptions) {
     };
   }, []);
 
+  /** Loading takes up to a few seconds. The microphone is already open, so the
+   * first words are kept. If the model cannot load, start again with Apple Speech. */
+  function loadWhileRecording(session: VoiceSession, pack: InstalledModelPack) {
+    validateNativeLocalModelPackAsync(modelId, pack.rootUri, modelOptions).catch(async () => {
+      unusablePack.current = packKey(pack);
+      if (active.current !== session || session.phase === 'finishing') return;
+      cancel();
+      await cleanup.current;
+      if (!active.current) void start();
+    });
+  }
+
   async function prepare(session: VoiceSession) {
     const current = () => active.current === session;
     if (speech.provider === 'local') {
-      if (Platform.OS !== 'ios') throw new Error('Local ASR currently requires an iOS native build.');
-      try {
-        const pack = await options.getPack(modelId);
-        if (!current()) return;
-        if (pack) {
-          options.notify('Preparing ' + (pack.label || pack.id) + '…');
-          await validateNativeLocalModelPackAsync(modelId, pack.rootUri);
-          session.pack = pack;
-        }
-      } catch {
-        if (current()) options.notify('Trying Apple on-device Speech.');
-      }
+      if (Platform.OS !== 'ios') throw new Error(t('Local speech recognition needs the iOS app.'));
+      const pack = await options.getPack(modelId).catch(() => null);
+      if (!current()) return;
+      if (pack && packKey(pack) !== unusablePack.current) session.pack = pack;
+      else if (pack) options.notify(t('Trying Apple on-device Speech.'));
     }
     if (!current()) return;
     if (speech.provider !== 'openai-compatible' && !session.pack) {
@@ -152,34 +169,37 @@ export function useVoiceInput(options: VoiceOptions) {
         : await isNativeSpeechAvailableAsync(locale));
       if (!current()) return;
       if (!available) throw new Error(local
-        ? 'Download ' + (modelId === 'whisper-base' ? 'Whisper Base' : 'SenseVoice Small') + ' in Settings, or use a language supported by Apple on-device Speech.'
-        : 'System speech is unavailable for this language. Choose another speech option in Settings.');
+        ? t('Download {name} in Settings, or use a language supported by Apple on-device Speech.', {
+          name: modelId === 'whisper-base' ? 'Whisper Base' : 'SenseVoice Small',
+        })
+        : t('System speech is unavailable for this language. Choose another speech option in Settings.'));
       const authorization = await requestNativeSpeechAuthorizationAsync();
       if (!current()) return;
-      if (!authorization.granted) throw new Error('Speech recognition permission is required for voice input.');
+      if (!authorization.granted) throw new Error(t('Speech recognition permission is required for voice input.'));
       session.native = true;
       if (local) await startNativeSpeechRecognitionAsync(locale, true);
       else await startNativeSpeechRecognitionAsync(locale);
     } else {
       const permission = await requestRecordingPermissionsAsync();
       if (!current()) return;
-      if (!permission.granted) throw new Error('Microphone permission is required for voice input.');
+      if (!permission.granted) throw new Error(t('Microphone permission is required for voice input.'));
       session.file = true;
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       if (!current()) return;
       await recorder.prepareToRecordAsync();
       if (!current()) return;
       recorder.record();
+      if (session.pack) loadWhileRecording(session, session.pack);
     }
     if (!current()) return;
     session.phase = 'recording';
-    options.notify(speech.provider === 'local' ? 'Listening on device…' : 'Listening…');
+    options.notify(speech.provider === 'local' ? t('Listening on device…') : t('Listening…'));
   }
 
   async function start() {
     if (active.current) return;
     if (cleanup.current) {
-      options.notify('Finishing the previous recording. Try again shortly.');
+      options.notify(t('Finishing the previous recording. Try again shortly.'));
       return;
     }
     if (speech.provider === 'openai-compatible' && !hasProviderConnection(getSpeechConnection(settings))) {
@@ -190,14 +210,14 @@ export function useVoiceInput(options: VoiceOptions) {
     active.current = session;
     options.onStart();
     options.setBusy('recording');
-    options.notify('Preparing voice input…');
+    options.notify(t('Preparing voice input…'));
     try {
       session.preparing = prepare(session);
       await session.preparing;
     } catch (error) {
       if (active.current !== session) return;
       cancel();
-      options.onError(error instanceof Error ? error.message : 'Could not start recording.');
+      options.onError(errorText(error, t('Could not start recording.')));
     }
   }
 
@@ -207,7 +227,7 @@ export function useVoiceInput(options: VoiceOptions) {
     if (session.phase === 'preparing') return cancel();
     session.phase = 'finishing';
     options.setBusy('transcribing');
-    options.notify('Transcribing…');
+    options.notify(t('Transcribing…'));
     let uri: string | null = null;
     try {
       if (session.native) {
@@ -216,12 +236,10 @@ export function useVoiceInput(options: VoiceOptions) {
       }
       uri = await releaseFile(session);
       if (session.abort.signal.aborted) return;
-      if (!uri) throw new Error('No recording file was produced.');
+      if (!uri) throw new Error(t('No recording file was produced.'));
       const pack = session.pack;
       if (pack) {
-        const result = await transcribeWithNativeLocalModelAsync(uri, modelId, pack.rootUri, modelId === 'sensevoice-small'
-          ? { language: speech.senseVoiceLanguage || 'auto', useInverseTextNormalization: speech.senseVoiceUseItn ?? true }
-          : { language: normalizeWhisperLanguage(speech.whisperLanguage), task: speech.whisperTask || 'transcribe' });
+        const result = await transcribeWithNativeLocalModelAsync(uri, modelId, pack.rootUri, modelOptions);
         complete(session, result.text);
       } else {
         const file = Platform.OS === 'web'
@@ -232,7 +250,7 @@ export function useVoiceInput(options: VoiceOptions) {
     } catch (error) {
       if (session.abort.signal.aborted) return;
       cancel();
-      options.onError(error instanceof Error ? error.message : 'Audio transcription failed.');
+      options.onError(errorText(error, t('Audio transcription failed.')));
     } finally { removeRecording(uri); }
   }
 

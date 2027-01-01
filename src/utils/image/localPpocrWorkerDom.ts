@@ -1,8 +1,9 @@
+import { msg } from '../../../packages/tabitomo-core/src/i18n';
 const workerGlobal = globalThis as Record<string, unknown>;
 
 if (typeof workerGlobal.document === 'undefined') {
   if (typeof OffscreenCanvas === 'undefined') {
-    throw new Error('Local PP-OCR requires OffscreenCanvas support in Web Workers.');
+    throw new Error(msg('Local PP-OCR requires OffscreenCanvas support in Web Workers.'));
   }
 
   workerGlobal.document = {

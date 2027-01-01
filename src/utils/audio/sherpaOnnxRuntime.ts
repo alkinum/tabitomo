@@ -1,8 +1,11 @@
+import { t } from '../../../packages/tabitomo-core/src/i18n';
 import asr from 'speech-asr/dist/lib/sherpa-onnx-asr.js?url&no-inline';
 import vad from 'speech-asr/dist/lib/sherpa-onnx-vad.js?url&no-inline';
 import glue from 'speech-asr/dist/lib/sherpa-onnx-wasm-main-asr.js?url&no-inline';
 import wasm from 'speech-asr/dist/lib/sherpa-onnx-wasm-main-asr.wasm?url&no-inline';
-import { isLocalProviderEndpoint, normalizeWhisperLanguage, type AISettings, type SenseVoiceLanguage } from '../config/settings';
+import { languageInText } from '../../../packages/tabitomo-core/src/languages';
+import { localSpeechEngine, localSpeechLanguage } from '../../../packages/tabitomo-core/src/localModels';
+import { isLocalProviderEndpoint, type AISettings } from '../config/settings';
 import type { LanguageCode } from '../translation/translation';
 
 export interface SherpaOfflineRecognizerConfig {
@@ -24,7 +27,7 @@ export interface SherpaOfflineRecognizerConfig {
     };
     senseVoice?: {
       model: string;
-      language: SenseVoiceLanguage;
+      language: string;
       useInverseTextNormalization: number;
     };
   };
@@ -54,19 +57,9 @@ export function getSherpaModelInfo(settings: AISettings) {
   return {
     label: sense ? 'SenseVoice' : 'Whisper',
     files, silero,
-    description: 'Provide ' + files.join(', ') + '. ' + (silero
-      ? 'Add silero_vad.onnx for Silero, or energy detection will be used.' : 'Recognition runs in this browser.'),
+    description: [...files, silero && t('{file} (optional)', { file: 'silero_vad.onnx' })].filter(Boolean).join(' · '),
   };
 }
-
-export const getSenseVoiceLanguage = (settings: AISettings): SenseVoiceLanguage => (
-  settings.speechRecognition.senseVoiceLanguage || 'auto'
-);
-
-const mapWhisperLanguage = (settings: AISettings, sourceLang?: LanguageCode): string => {
-  const selected = normalizeWhisperLanguage(settings.speechRecognition.whisperLanguage ?? sourceLang);
-  return selected === 'auto' ? '' : selected;
-};
 
 export const buildSherpaOfflineRecognizerConfig = (
   settings: AISettings,
@@ -83,14 +76,15 @@ export const buildSherpaOfflineRecognizerConfig = (
   if (engine === 'sensevoice') {
     modelConfig.senseVoice = {
       model: toSherpaMountedPath('model.onnx'),
-      language: getSenseVoiceLanguage(settings),
+      language: localSpeechLanguage(settings.speechRecognition, 'sensevoice', sourceLang),
       useInverseTextNormalization: settings.speechRecognition.senseVoiceUseItn === false ? 0 : 1,
     };
   } else {
+    const language = localSpeechLanguage(settings.speechRecognition, 'whisper', sourceLang);
     modelConfig.whisper = {
       encoder: toSherpaMountedPath('encoder.onnx'),
       decoder: toSherpaMountedPath('decoder.onnx'),
-      language: mapWhisperLanguage(settings, sourceLang),
+      language: language === 'auto' ? '' : language,
       task: settings.speechRecognition.whisperTask || 'transcribe',
       tailPaddings: 2000,
     };
@@ -135,7 +129,7 @@ export async function decodeAudioBlobTo16Khz(blob: Blob): Promise<Float32Array> 
   const sherpaWindow = window as Window & { AudioContext: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
   const AudioContextConstructor = sherpaWindow.AudioContext || sherpaWindow.webkitAudioContext;
   if (!AudioContextConstructor) {
-    throw new Error('Web Audio API is not available in this browser.');
+    throw new Error(t('Web Audio API is not available in this browser.'));
   }
 
   const audioContext = new AudioContextConstructor();
@@ -149,11 +143,11 @@ export async function decodeAudioBlobTo16Khz(blob: Blob): Promise<Float32Array> 
 
 function modelDirectory(settings: AISettings) {
   const path = settings.speechRecognition.localModelPath?.trim();
-  if (!path) throw new Error('Choose a local speech model directory in Speech settings.');
+  if (!path) throw new Error(t('Choose a local speech model directory in Speech settings.'));
   const url = new URL(path, location.href);
   if ((url.protocol !== 'https:' && !isLocalProviderEndpoint(url.href) && url.origin !== location.origin)
     || url.username || url.password || url.search || url.hash) {
-    throw new Error('Use a secure model directory URL without credentials, query or fragment.');
+    throw new Error(t('Use a secure model directory URL without credentials, query or fragment.'));
   }
   if (!url.pathname.endsWith('/')) url.pathname += '/';
   return url;
@@ -164,7 +158,7 @@ async function modelFile(directory: URL, name: string, signal: AbortSignal, prob
     signal, credentials: 'omit', referrerPolicy: 'no-referrer',
     ...(probe && navigator.onLine !== false && { headers: { Range: 'bytes=0-255' }, cache: 'no-store' }),
   });
-  const unavailable = new Error('Missing or unreadable local speech file: ' + name);
+  const unavailable = new Error(t('Missing or unreadable local speech file: {name}', { name }));
   if (!(response.status === 200 || (probe && response.status === 206))
     || /\b(?:html|json|xml)\b/i.test(response.headers.get('Content-Type') || '')) {
     void response.body?.cancel().catch(() => {});
@@ -193,7 +187,7 @@ export async function checkSherpaModelDirectory(settings: AISettings, signal?: A
   try {
     await Promise.all(getSherpaModelInfo(settings).files.map(name => modelFile(directory, name, controller.signal, true)));
   } catch (error) {
-    if (controller.signal.aborted && !signal?.aborted) throw new Error('Model check timed out. Try again.');
+    if (controller.signal.aborted && !signal?.aborted) throw new Error(t('Model check timed out. Try again.'));
     throw error;
   } finally {
     controller.abort();
@@ -220,7 +214,7 @@ function speechWorker(signal: AbortSignal) {
     pending.clear();
   }
   signal.addEventListener('abort', abort, { once: true });
-  worker.onerror = worker.onmessageerror = () => destroy(new Error('Local speech worker failed. Reload the app and try again.'));
+  worker.onerror = worker.onmessageerror = () => destroy(new Error(t('Local speech worker failed. Reload the app and try again.')));
   worker.onmessage = ({ data }: MessageEvent<SpeechReply>) => {
     const item = pending.get(data.id);
     if (!item) return;
@@ -232,10 +226,10 @@ function speechWorker(signal: AbortSignal) {
   function send(message: SpeechRequest, transfer: Transferable[] = []) {
     return new Promise<SpeechReply>((resolve, reject) => {
       if (closed) return reject(new DOMException('Cancelled', 'AbortError'));
-      if (pending.size > 500) return reject(new Error('Local speech recognition is falling behind. Try a shorter recording.'));
+      if (pending.size > 500) return reject(new Error(t('Local speech recognition is falling behind. Try a shorter recording.')));
       const id = ++next;
       worker.postMessage({ ...message, id }, transfer);
-      const timer = window.setTimeout(() => destroy(new Error('Local speech recognition timed out.')), 90000);
+      const timer = window.setTimeout(() => destroy(new Error(t('Local speech recognition timed out.'))), 90000);
       pending.set(id, { resolve, reject, timer });
     });
   }
@@ -246,13 +240,16 @@ export async function createSherpaRuntime(
   settings: AISettings, sourceLang: LanguageCode | undefined, signal: AbortSignal, realtime = false
 ) {
   signal.throwIfAborted();
+  if (sourceLang && settings.speechRecognition.localEngine === 'sensevoice' && localSpeechEngine(settings.speechRecognition, sourceLang) !== 'sensevoice') {
+    throw new Error(t('SenseVoice cannot recognize {language}. Choose Whisper in Settings.', { language: languageInText(sourceLang) }));
+  }
   const directory = modelDirectory(settings);
   const info = getSherpaModelInfo(settings);
   const files: Record<string, ArrayBuffer> = {};
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal.addEventListener('abort', abort, { once: true });
-  const timeout = window.setTimeout(() => controller.abort(new Error('Speech model download timed out.')), 180000);
+  const timeout = window.setTimeout(() => controller.abort(new Error(t('Speech model download timed out.'))), 180000);
   try {
     await Promise.all(info.files.map(async name => { files[name] = await modelFile(directory, name, controller.signal); }));
     if (realtime && info.silero) {

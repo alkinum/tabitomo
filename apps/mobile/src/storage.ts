@@ -1,5 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import {
   getCloudKitAccountStatusAsync,
@@ -15,6 +15,7 @@ import {
   createModelPackStorageSnapshot,
   createSettingsSyncStore,
   normalizeModelPackStorageSnapshot,
+  relocateInstalledModelPack,
   type AISettings,
   type InstalledModelPack,
   type SettingsSyncStatus,
@@ -126,7 +127,10 @@ export async function loadInstalledModelPacks(): Promise<InstalledModelPack[]> {
   }
 
   try {
-    return normalizeModelPackStorageSnapshot(JSON.parse(stored)).installed;
+    const { installed } = normalizeModelPackStorageSnapshot(JSON.parse(stored));
+    if (Platform.OS === 'web') return installed;
+    const root = new Directory(Paths.document, 'tabitomo', 'model-packs').uri;
+    return installed.map(pack => relocateInstalledModelPack(pack, root));
   } catch {
     return [];
   }

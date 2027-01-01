@@ -1,3 +1,4 @@
+import { decimal, formatDate, msg, t } from '../i18n';
 import { SUPPORTED_LANGUAGES, type LanguageCode } from '../languages';
 
 export interface Coordinate { latitude: number; longitude: number }
@@ -8,11 +9,11 @@ export interface Place {
   coordinate?: Coordinate;
 }
 export const SCENES = {
-  sightseeing: 'Sightseeing', food: 'Food & drinks', hotel: 'Hotel', transit: 'Transit',
-  shopping: 'Shopping', airport: 'Airport', help: 'Getting help', other: 'Other',
+  sightseeing: msg('Sightseeing'), food: msg('Food & drinks'), hotel: msg('Hotel'), transit: msg('Transit'),
+  shopping: msg('Shopping'), airport: msg('Airport'), help: msg('Getting help'), other: msg('Other'),
 } as const;
 export type Scene = keyof typeof SCENES;
-export const MODES = { walking: 'Walk', driving: 'Drive', transit: 'Transit', cycling: 'Cycle' } as const;
+export const MODES = { walking: msg('Walk'), driving: msg('Drive'), transit: msg('Transit'), cycling: msg('Cycle') } as const;
 export type Transport = keyof typeof MODES;
 export interface Stop extends Place {
   id: string;
@@ -95,17 +96,15 @@ export function validDate(date: string) {
   return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === date;
 }
 export function addDays(date: string, offset: number) {
-  if (!validDate(date)) throw new Error('Choose a valid date (YYYY-MM-DD).');
+  if (!validDate(date)) throw new Error(t('Choose a valid date (YYYY-MM-DD).'));
   return new Date(Date.parse(date + 'T12:00:00Z') + offset * 86400000).toISOString().slice(0, 10);
 }
 export function dayLabel(date: string, year = false) {
-  return new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', {
-    timeZone: 'UTC', month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : { weekday: 'short' }),
-  });
+  return formatDate(date, { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : { weekday: 'short' }) });
 }
 export const validTime = (value: string) => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 export function minuteOfDay(value: string) {
-  if (!validTime(value)) throw new Error('Enter a 24-hour time (HH:MM).');
+  if (!validTime(value)) throw new Error(t('Enter a 24-hour time (HH:MM).'));
   const [hour, minute] = value.split(':').map(Number);
   return hour * 60 + minute;
 }
@@ -114,10 +113,11 @@ export function clockLabel(minutes: number) {
   return pad(Math.floor(minutes / 60) % 24) + ':' + pad(minutes % 60) + (days ? ' +' + days : '');
 }
 export function durationLabel(minutes: number) {
-  if (minutes < 60) return minutes + ' min';
-  return Math.floor(minutes / 60) + ' hr' + (minutes % 60 ? ' ' + minutes % 60 + ' min' : '');
+  const hours = Math.floor(minutes / 60);
+  if (!hours) return t('{n} min', { n: minutes });
+  return minutes % 60 ? t('{hours} hr {n} min', { hours, n: minutes % 60 }) : t('{hours} hr', { hours });
 }
-export const distanceLabel = (meters: number) => meters < 1000 ? Math.round(meters) + ' m' : (meters / 1000).toFixed(1) + ' km';
+export const distanceLabel = (meters: number) => Math.round(meters) < 1000 ? Math.round(meters) + ' m' : decimal(meters / 1000) + ' km';
 export function validCoordinate(point: unknown): point is Coordinate {
   if (!point || typeof point !== 'object') return false;
   const { latitude, longitude } = point as Coordinate;
@@ -128,7 +128,7 @@ export function parseCoordinate(value: string): Coordinate | undefined {
   const parts = value.split(',').map(part => part.trim());
   const point = { latitude: Number(parts[0]), longitude: Number(parts[1]) };
   if (parts.length !== 2 || !parts.every(part => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(part)) || !validCoordinate(point))
-    throw new Error('Enter latitude, longitude, for example 35.01, 135.76.');
+    throw new Error(t('Enter latitude, longitude, for example 35.01, 135.76.'));
   return point;
 }
 function decimalCoordinate(value: number) {
@@ -152,38 +152,38 @@ export function greatCircle(a: Coordinate, b: Coordinate): number {
 }
 
 export function textField(value: unknown, length: number, label: string, required = false) {
-  if (value !== undefined && typeof value !== 'string') throw new Error('Invalid ' + label + '.');
+  if (value !== undefined && typeof value !== 'string') throw new Error(t('Invalid {label}.', { label: t(label) }));
   const text = value?.trim() ?? '';
-  if (required && !text) throw new Error('Enter a ' + label + '.');
-  if (text.length > length) throw new Error('Keep ' + label + ' under ' + (length + 1) + ' characters.');
+  if (required && !text) throw new Error(t('Enter a {label}.', { label: t(label) }));
+  if (text.length > length) throw new Error(t('Keep {label} under {n} characters.', { label: t(label), n: length + 1 }));
   return text;
 }
 export function buildTrip(input: TripDraft, previous?: Trip): Trip {
-  const destination = textField(input.destination, 100, 'destination', true);
-  if (typeof input.language !== 'string' || !Object.prototype.hasOwnProperty.call(SUPPORTED_LANGUAGES, input.language)) throw new Error('Choose a local language.');
-  if (!validDate(input.firstDate) || !/^(19|20|21)/.test(input.firstDate)) throw new Error('Choose a valid start date (YYYY-MM-DD).');
+  const destination = textField(input.destination, 100, msg('destination'), true);
+  if (typeof input.language !== 'string' || !Object.prototype.hasOwnProperty.call(SUPPORTED_LANGUAGES, input.language)) throw new Error(t('Choose a local language.'));
+  if (!validDate(input.firstDate) || !/^(19|20|21)/.test(input.firstDate)) throw new Error(t('Choose a valid start date (YYYY-MM-DD).'));
   if (!Number.isInteger(input.dayCount) || input.dayCount < 1 || input.dayCount > MAX_DAYS)
-    throw new Error('Choose 1–' + MAX_DAYS + ' days.');
+    throw new Error(t('Choose 1–{n} days.', { n: MAX_DAYS }));
   if (previous?.days.slice(input.dayCount).some(day => day.stops.length))
-    throw new Error('Move or remove stops on later days before shortening this trip.');
-  if (input.completed !== undefined && typeof input.completed !== 'boolean') throw new Error('Check the trip status.');
-  const memory = textField(input.memory ?? previous?.memory, 1600, 'trip notes');
+    throw new Error(t('Move or remove stops on later days before shortening this trip.'));
+  if (input.completed !== undefined && typeof input.completed !== 'boolean') throw new Error(t('Check the trip status.'));
+  const memory = textField(input.memory ?? previous?.memory, 1600, msg('trip notes'));
   return { id: previous?.id ?? newId(), destination, language: input.language, firstDate: input.firstDate,
     ...((input.completed ?? previous?.completed) ? { completed: true } : {}), ...(memory ? { memory } : {}),
     days: Array.from({ length: input.dayCount }, (_, i) => previous?.days[i] ?? emptyDay()) };
 }
 export function buildStop(input: StopDraft, id = newId()): Stop {
-  const name = textField(input.name, 120, 'place name', true);
-  const address = textField(input.address, 250, 'address');
-  const note = textField(input.note, 600, 'note');
-  if (typeof input.scene !== 'string' || !Object.prototype.hasOwnProperty.call(SCENES, input.scene)) throw new Error('Choose a type of stop.');
+  const name = textField(input.name, 120, msg('place name'), true);
+  const address = textField(input.address, 250, msg('address'));
+  const note = textField(input.note, 600, msg('note'));
+  if (typeof input.scene !== 'string' || !Object.prototype.hasOwnProperty.call(SCENES, input.scene)) throw new Error(t('Choose a type of stop.'));
   if (!Number.isInteger(input.minutes) || input.minutes < 1 || input.minutes > 1440)
-    throw new Error('Stay length must be 1–1440 minutes.');
+    throw new Error(t('Stay length must be 1–1440 minutes.'));
   if (input.at !== undefined && input.at !== '') minuteOfDay(input.at);
-  if (input.via !== undefined && (typeof input.via !== 'string' || !Object.prototype.hasOwnProperty.call(MODES, input.via))) throw new Error('Choose a travel mode.');
+  if (input.via !== undefined && (typeof input.via !== 'string' || !Object.prototype.hasOwnProperty.call(MODES, input.via))) throw new Error(t('Choose a travel mode.'));
   if (input.transfer !== undefined && (!Number.isInteger(input.transfer) || input.transfer < 0 || input.transfer > 1440))
-    throw new Error('Travel time must be 0–1440 minutes.');
-  if (input.coordinate !== undefined && !validCoordinate(input.coordinate)) throw new Error('Check the pin coordinates.');
+    throw new Error(t('Travel time must be 0–1440 minutes.'));
+  if (input.coordinate !== undefined && !validCoordinate(input.coordinate)) throw new Error(t('Check the pin coordinates.'));
   return { id, name, address, note, source: input.source === 'geoapify' || input.source === 'apple' ? input.source : undefined,
     scene: input.scene, minutes: input.minutes, at: input.at || undefined,
     via: input.via || undefined, transfer: input.transfer,
@@ -191,8 +191,8 @@ export function buildStop(input: StopDraft, id = newId()): Stop {
 }
 export function validateDay(day: Day) {
   minuteOfDay(day.start);
-  if (typeof day.mode !== 'string' || !Object.prototype.hasOwnProperty.call(MODES, day.mode)) throw new Error('Choose a travel mode.');
-  if (day.stops.length > MAX_STOPS) throw new Error('A day can have up to ' + MAX_STOPS + ' stops.');
+  if (typeof day.mode !== 'string' || !Object.prototype.hasOwnProperty.call(MODES, day.mode)) throw new Error(t('Choose a travel mode.'));
+  if (day.stops.length > MAX_STOPS) throw new Error(t('A day can have up to {n} stops.', { n: MAX_STOPS }));
   return day;
 }
 
@@ -289,7 +289,7 @@ export function directLength(stops: readonly Stop[]) {
  */
 export function nearbyOrder(stops: readonly Stop[]) {
   const sorted = [...stops];
-  if (stops.some(stop => !stop.coordinate)) throw new Error('Add pins to each place to group nearby stops.');
+  if (stops.some(stop => !stop.coordinate)) throw new Error(t('Add pins to each place to group nearby stops.'));
   const distance = (a: Stop, b?: Stop) => b ? greatCircle(a.coordinate!, b.coordinate!) : 0;
   for (let pass = 0; pass < stops.length; pass++) {
     let changed = false;
@@ -412,7 +412,7 @@ export function arrangeDay(day: Day, order: readonly number[]) {
   const active = day.stops.filter(s => !s.skipped);
   if (order.length !== active.length || new Set(order).size !== order.length ||
     order.some((n, i) => !Number.isInteger(n) || !active[n - 1] || ((active[i].at || active[i].visitedAt) && n !== i + 1)))
-    throw new Error('This order no longer matches your day. Request a new plan.');
+    throw new Error(t('This order no longer matches your day. Request a new plan.'));
   return replaceRoute(day, order.map(n => active[n - 1]));
 }
 

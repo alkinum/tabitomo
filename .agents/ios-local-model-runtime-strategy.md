@@ -15,7 +15,7 @@ The app ships native runtime code but downloads model weights only when the user
 
 For iOS parity:
 
-- Whisper Base and SenseVoice Small run through sherpa-onnx 1.13.4. `speechRecognition.localEngine` selects exactly one model; another downloaded ASR model cannot override it.
+- Whisper Base and SenseVoice Small run through sherpa-onnx 1.13.4. `speechRecognition.localEngine` selects the model. The one exception is a source language SenseVoice does not know, which goes to Whisper.
 - PP-OCR v6 Small runs detector and recognizer ONNX files through ONNX Runtime 1.27.0 with its 18,708-entry character dictionary.
 - Apple on-device Speech and Apple Vision remain recoverable fallbacks when the selected model is absent, incompatible, or cannot run.
 - Cloud BYOK ASR/OCR/VLM paths remain separately selectable.
@@ -133,8 +133,8 @@ Relevant settings fields:
 For iOS, the UI should interpret them as:
 
 - `provider = local`: use the downloaded model selected by `localEngine`; fall back to Apple on-device Speech when it is not ready.
-- `localEngine = whisper | sensevoice`: deterministically selects `whisper-base` or `sensevoice-small`.
-- `imageOCR.provider = local-ppocr`: use downloaded PP-OCR v6 Small; fall back to Apple Vision when it is not ready.
+- `localEngine = whisper | sensevoice`: selects `whisper-base` or `sensevoice-small`. SenseVoice hands languages it does not know to Whisper.
+- `imageOCR.provider = local-ppocr`: read the photo with the better of PP-OCR v6 Small and Apple Vision for the source language, and with the other one when the first is not ready. See [the measurements](mobile-model-assets.md#which-model-reads-which-language).
 
 Settings validation must show three separate states:
 
@@ -152,6 +152,8 @@ Current activation behavior:
 - Expo Settings renders this as Active ASR and Active OCR. The simulator `settings-model-pack-install` smoke asserts the just-installed tiny pack is selected as the active ASR candidate after verified install/replacement.
 
 ## Benchmark Matrix
+
+Model comparisons on a Mac are done: see [the measurements](mobile-model-assets.md#measurements). The iPhone columns are still empty. `pnpm ios:model-benchmark` fills in latency, memory and temperature.
 
 ### ASR
 
@@ -213,9 +215,9 @@ Compare:
 1. Add shared `ModelPackManifest` and `InstalledModelPack` types in `@tabitomo/core`. Status: implemented initial with unit coverage for manifest normalization, unsafe file-name rejection, duplicate rejection, total-byte matching, installed metadata matching, compatibility gates, and size formatting.
 2. Add an Expo fixed-model manager for download, checksum, install, delete, and diagnostics. Status: implemented. Bundled file pins, Documents metadata, staging/rollback cleanup, native load validation, and unload-before-delete are wired; signed-device storage/offline QA remains.
 3. Add a Settings "Local models" section with installed size, runtime check, fixed download/update/delete actions, and active runtime status. Status: implemented without path/URL/manifest inputs. Real-device visual and storage QA remains.
-4. Add real-device benchmark logging that redacts API keys and imported config payloads. Status: implemented initial for the hidden Device QA surface as a copy/share JSON report with app/runtime metadata, image readiness, and per-check `outcome`, `result`, `startedAt`, `finishedAt`, and `durationMs` records while omitting provider credentials, imported config payloads, and local image/file URIs. Detailed memory and accuracy benchmark fields remain pending.
-5. Run Whisper Base and SenseVoice Small through the shared sherpa-onnx adapter. Status: implemented; signed-device quality/performance measurements remain.
-6. Run PP-OCR v6 Small through ONNX Runtime and retain Apple Vision fallback. Status: upstream verification and Release simulator inference are complete; real-device rotated, low-light, and small-text QA remain.
+4. Add real-device benchmark logging that redacts API keys and imported config payloads. Status: implemented initial for the hidden Device QA surface as a copy/share JSON report with app/runtime metadata, image readiness, and per-check `outcome`, `result`, `startedAt`, `finishedAt`, and `durationMs` records while omitting provider credentials, imported config payloads, and local image/file URIs. `pnpm ios:model-benchmark` adds latency, memory and temperature.
+5. Run Whisper Base and SenseVoice Small through the shared sherpa-onnx adapter. Status: implemented and compared on a Mac; iPhone measurements remain.
+6. Run PP-OCR v6 Small through ONNX Runtime and retain Apple Vision fallback. Status: implemented, and measured on 540 photos including rotated and small text; iPhone speed and low-light QA remain.
 7. Measure binary size, peak memory, latency, thermal behavior, and offline relaunch on supported iPhones.
 8. Promote or tune model defaults only from real-device evidence.
 

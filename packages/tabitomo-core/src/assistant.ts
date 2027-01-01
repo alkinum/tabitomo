@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { type LanguageCode, SUPPORTED_LANGUAGES } from './languages';
 import { activeModel, type AISettings } from './settings';
 import { getTranslationModelFamily } from './translationModels';
@@ -13,7 +14,7 @@ import {
 function getGeneralAIProviderConfig(settings: AISettings): ProviderConfig {
   const config = activeModel(settings);
   if (getTranslationModelFamily(config.modelName) !== 'general') {
-    throw new Error('Choose a chat model in Settings → AI for explanations and questions. Keep translation models in Settings → Translate.');
+    throw new Error(t('Choose a chat model in Settings → AI for explanations and questions. Keep translation models in Settings → Translate.'));
   }
   return config;
 }

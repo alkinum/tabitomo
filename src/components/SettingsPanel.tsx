@@ -1,3 +1,4 @@
+import { errorText, msg, t } from '../../packages/tabitomo-core/src/i18n';
 import { SpeechConnection } from './SpeechConnection';
 import { PrivacyControls } from './PrivacyControls';
 import { ModalSurface } from './ui/ModalSurface';
@@ -6,6 +7,7 @@ import { hasTranslationOverride } from '../../packages/tabitomo-core/src/transla
 import { clearTranslationOverride } from '../../packages/tabitomo-core/src/providerPresets';
 import { SETTINGS_SECTIONS, type SettingsSectionId } from '../../packages/tabitomo-core/src/settingsNavigation';
 import { OCRSettings, VisionSource } from './OCRSettings';
+import { LanguagePicker } from './LanguagePicker';
 import { ModelControls } from './ModelControls';
 import React, { useState, lazy, Suspense } from 'react';
 import { X, Settings as SettingsIcon, Mic, Image as ImageIcon, ArrowLeftRight, Languages, CheckCircle, AlertCircle, CircleHelp } from 'lucide-react';
@@ -33,21 +35,21 @@ const WEB_SETTINGS_SECTIONS = SETTINGS_SECTIONS.filter((section): section is typ
 
 const SETTINGS_HELP: Record<WebSettingsSection, { title: string; body: string }> = {
   general: {
-    title: 'General AI',
-    body: 'Choose a remote provider, a compatible local server or a supported on-device text model for the guide, trip ideas, phrases and translation. Use a chat model for the guide. Local server requests stay with the selected host. Check its own forwarding settings. Other services such as speech, vision, maps and Web Search use separate connections.',
+    title: msg('General AI'),
+    body: msg('Choose a remote provider, a compatible local server or a supported on-device text model for the guide, trip ideas, phrases and translation. Use a chat model for the guide. Local server requests stay with the selected host. Check its own forwarding settings. Web searches send the query and area to DeepSeek. Speech, vision and maps use separate connections.'),
   },
   translation: {
-    title: 'Translation',
-    body: 'Use General AI or connect a separate translation model with its endpoint, API key and model ID. Load the provider catalog or enter an ID manually. Plain text works with specialized translation models, including Hy-MT3 and TranslateGemma. Structured output is available under More options. Keys are sent only to the selected provider.',
+    title: msg('Translation'),
+    body: msg('Use General AI or connect a separate translation model with its endpoint, API key and model ID. Load the provider catalog or enter an ID manually. Plain text works with specialized translation models, including Hy-MT3 and TranslateGemma. Structured output is available under More options. Keys are sent only to the selected provider.'),
   },
   speech: {
-    title: 'Speech',
-    body: 'Browser speech uses the browser recognition service. Cloud speech uploads recordings to your configured transcription endpoint. Local Whisper and SenseVoice models run in the browser runtime and may require a substantial first download.',
+    title: msg('Speech'),
+    body: msg('Web Speech uses your browser’s recognition service. AI Service sends recordings to an OpenAI-compatible audio/transcriptions endpoint. Local Model runs Whisper or SenseVoice in this browser after a large first download. “auto” listens for the source language.'),
   },
-  config: { title: 'Import / Export', body: 'Transfer settings as a password-encrypted file or QR code. Exports include your API keys. Keep the file and password safe.' },
+  config: { title: msg('Import / Export'), body: msg('Transfer settings as a password-encrypted file or QR code. Exports include your API keys. Keep the file and password safe.') },
   image: {
-    title: 'Images',
-    body: 'Local and Qwen OCR support image overlays. Local models download on first use and run on this device. Jina OCR, General AI and custom vision return text. VLM translates a photo directly using an image-capable model. Show thinking displays the model reasoning when available.',
+    title: msg('Images'),
+    body: msg('Local and Qwen OCR support image overlays. Local models download on first use and run on this device. Jina OCR, General AI and custom vision return text. VLM translates a photo directly using an image-capable model. Show thinking displays the model reasoning when available.'),
   },
 };
 
@@ -111,7 +113,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
     try {
       onSave(saveSettings(settings));
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Could not save settings. Try again.');
+      setSaveError(errorText(error, 'Could not save settings. Try again.'));
     } finally {
       setIsSaving(false);
     }
@@ -138,13 +140,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
       setLocalModelStatus(null);
       await checkSherpaModelDirectory(settings, controller.signal);
       if (controller.signal.aborted) return;
-      setLocalModelStatus({ ok: true, message: 'Model directory looks ready.' });
+      setLocalModelStatus({ ok: true, message: t('Model directory looks ready.') });
     } catch (error) {
       if (controller.signal.aborted) return;
-      const message = error instanceof Error ? error.message : 'Failed to check model directory.';
+      const message = errorText(error, 'Failed to check model directory.');
       setLocalModelStatus({ ok: false, message });
       toast({
-        title: 'Model Check Failed',
+        title: t('Model Check Failed'),
         description: message,
         variant: 'destructive',
       });
@@ -161,7 +163,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
   const localModelInfo = getSherpaModelInfo(settings);
 
   return (
-    <ModalSurface title="Settings" onClose={() => {
+    <ModalSurface title={t('Settings')} onClose={() => {
       if (showSettingsHelp) setShowSettingsHelp(false);
       else onClose();
     }}>
@@ -174,26 +176,27 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
         onClick={(e) => e.stopPropagation()}
       >
         <div className="settings-header">
-          <h2 id="settings-title">Settings</h2>
-          <button type="button" onClick={onClose} aria-label="Close settings" className="workspace-icon"><X size={20} /></button>
+          <h2 id="settings-title">{t('Settings')}</h2>
+          <button type="button" onClick={onClose} aria-label={t('Close settings')} className="workspace-icon"><X size={20} /></button>
         </div>
 
         <Tabs className="settings-layout" value={activeTab} onValueChange={(value) => { setActiveTab(value as WebSettingsSection); setShowSettingsHelp(false); }}>
-          <TabsList className="settings-navigation" orientation={wideLayout ? 'vertical' : 'horizontal'} aria-label="Settings sections">
+          <TabsList className="settings-navigation" orientation={wideLayout ? 'vertical' : 'horizontal'} aria-label={t('Settings sections')}>
             {WEB_SETTINGS_SECTIONS.map(({ id, label }) => {
               const Icon = SETTINGS_ICONS[id];
-              return <TabsTrigger key={id} value={id} className="settings-tab"><Icon size={18} aria-hidden="true" /><span>{label}</span></TabsTrigger>;
+              return <TabsTrigger key={id} value={id} className="settings-tab"><Icon size={18} aria-hidden="true" /><span>{t(label)}</span></TabsTrigger>;
             })}
           </TabsList>
           <div key={activeTab} className="settings-dialog-content custom-scrollbar">
             <div className="settings-panel-heading">
-              <h3>{SETTINGS_HELP[activeTab].title}</h3>
-              <button type="button" className="workspace-icon" aria-label={`About ${SETTINGS_HELP[activeTab].title}`} onClick={() => setShowSettingsHelp(true)}><CircleHelp size={18} /></button>
+              <h3>{t(SETTINGS_HELP[activeTab].title)}</h3>
+              <button type="button" className="workspace-icon" aria-label={t('About {topic}', { topic: t(SETTINGS_HELP[activeTab].title) })} onClick={() => setShowSettingsHelp(true)}><CircleHelp size={18} /></button>
             </div>
 
             {/* General AI Service Tab */}
             <TabsContent value="general">
               <div className="space-y-4">
+                <LanguagePicker />
                 <ModelControls settings={settings} onChange={setSettings} />
               </div>
             </TabsContent>
@@ -201,9 +204,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
             {/* Translation Tab */}
             <TabsContent value="translation">
               <div className="space-y-4">
-                <div className="settings-choice-grid" role="group" aria-label="Translation service">
-                  <button type="button" aria-pressed={!hasTranslationOverride(settings)} onClick={() => setSettings(clearTranslationOverride(settings))}>General AI</button>
-                  <button type="button" aria-pressed={hasTranslationOverride(settings)} onClick={() => setSettings({ ...settings, provider: 'custom' })}>Separate model</button>
+                <div className="settings-choice-grid" role="group" aria-label={t('Translation service')}>
+                  <button type="button" aria-pressed={!hasTranslationOverride(settings)} onClick={() => setSettings(clearTranslationOverride(settings))}>{t('General AI')}</button>
+                  <button type="button" aria-pressed={hasTranslationOverride(settings)} onClick={() => setSettings({ ...settings, provider: 'custom' })}>{t('Separate model')}</button>
                 </div>
                 {hasTranslationOverride(settings) && <TranslationConnection settings={settings} onChange={setSettings} />}
               </div>
@@ -216,12 +219,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                 <div className="space-y-3">
                   <h3 className="text-sm font-bold text-gray-800 dark:text-white flex items-center gap-2">
                     <Mic className="w-4 h-4" />
-                    Speech Recognition
+                    {t('Speech Recognition')}
                   </h3>
                   <div className="space-y-1.5">
-                    <span className="block text-sm font-semibold">Provider</span>
-                    <div className="settings-choice-grid settings-three" role="group" aria-label="Speech provider">
-                      {([['web-speech', 'Web Speech'], ['openai-compatible', 'AI Service'], ['local', 'Local Model']] as const).map(([provider, title]) => (
+                    <span className="block text-sm font-semibold">{t('Provider')}</span>
+                    <div className="settings-choice-grid settings-three" role="group" aria-label={t('Speech provider')}>
+                      {([['web-speech', t('Web Speech')], ['openai-compatible', t('AI Service')], ['local', t('Local Model')]] as const).map(([provider, title]) => (
                         <button key={provider} type="button" aria-pressed={settings.speechRecognition.provider === provider}
                           onClick={() => {
                             const speech = settings.speechRecognition;
@@ -247,9 +250,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                     <>
                       <div className="space-y-1.5">
                         <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                          Local Engine
+                          {t('Local Engine')}
                         </label>
-                        <div className="settings-choice-grid" role="group" aria-label="Local Engine">
+                        <div className="settings-choice-grid" role="group" aria-label={t('Local Engine')}>
                           {(['whisper', 'sensevoice'] as LocalAsrEngine[]).map((engine) => (
                             <button
                               key={engine}
@@ -266,7 +269,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                               type="button" aria-pressed={settings.speechRecognition.localEngine === engine}
                             >
                               <span className="text-sm font-semibold">{engine === 'whisper' ? 'Whisper' : 'SenseVoice'}</span>
-                              <small>{engine === 'whisper' ? 'General ASR' : 'ZH/EN/JA/KO/YUE'}</small>
+                              <small>{engine === 'whisper' ? t('General ASR') : 'ZH EN JA KO YUE'}</small>
                             </button>
                           ))}
                         </div>
@@ -274,7 +277,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
 
                       <div className="space-y-1.5">
                         <label htmlFor="localModelPath" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                          Model Directory URL
+                          {t('Model Directory URL')}
                         </label>
                         <input
                           id="localModelPath"
@@ -300,7 +303,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
 
                       <div className="space-y-1.5">
                         <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                          VAD Mode
+                          {t('VAD Mode')}
                         </label>
                         <Select
                           value={settings.speechRecognition.vadMode || 'silero'}
@@ -312,13 +315,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                             },
                           })}
                         >
-                          <SelectTrigger aria-label="VAD Mode">
+                          <SelectTrigger aria-label={t('VAD Mode')}>
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
                             <SelectItem value="silero">Silero VAD</SelectItem>
-                            <SelectItem value="energy">Energy fallback</SelectItem>
-                            <SelectItem value="off">Off</SelectItem>
+                            <SelectItem value="energy">{t('Energy fallback')}</SelectItem>
+                            <SelectItem value="off">{t('Off')}</SelectItem>
                           </SelectContent>
                         </Select>
                       </div>
@@ -327,13 +330,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                         <div className="grid grid-cols-2 gap-2">
                           <div className="space-y-1.5">
                             <label htmlFor="whisperLanguage" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                              Language
+                              {t('Language')}
                             </label>
                             <input
                               id="whisperLanguage"
                               type="text"
                               value={settings.speechRecognition.whisperLanguage ?? 'auto'}
-                              placeholder="auto / en / ja / zh"
+                              placeholder={'auto / en / ja / zh'}
                               autoCapitalize="none"
                               spellCheck={false}
                               aria-describedby={whisperHint ? 'whisperLanguageHint' : undefined}
@@ -350,7 +353,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                           </div>
                           <div className="space-y-1.5">
                             <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                              Task
+                              {t('Task')}
                             </label>
                             <Select
                               value={settings.speechRecognition.whisperTask || 'transcribe'}
@@ -362,12 +365,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                                 },
                               })}
                             >
-                              <SelectTrigger aria-label="Whisper task">
+                              <SelectTrigger aria-label={t('Whisper task')}>
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
-                                <SelectItem value="transcribe">Transcribe</SelectItem>
-                                <SelectItem value="translate">Translate</SelectItem>
+                                <SelectItem value="transcribe">{t('Transcribe')}</SelectItem>
+                                <SelectItem value="translate">{t('Translate')}</SelectItem>
                               </SelectContent>
                             </Select>
                           </div>
@@ -377,7 +380,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                       {settings.speechRecognition.localEngine === 'sensevoice' && (
                         <div className="space-y-1.5">
                           <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                            SenseVoice Language
+                            {t('SenseVoice Language')}
                           </label>
                           <div className="flex gap-2">
                             <Select
@@ -390,16 +393,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                                 },
                               })}
                             >
-                              <SelectTrigger aria-label="SenseVoice Language">
+                              <SelectTrigger aria-label={t('SenseVoice Language')}>
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
-                                <SelectItem value="auto">Auto</SelectItem>
-                                <SelectItem value="zh">Chinese</SelectItem>
-                                <SelectItem value="en">English</SelectItem>
-                                <SelectItem value="ja">Japanese</SelectItem>
-                                <SelectItem value="ko">Korean</SelectItem>
-                                <SelectItem value="yue">Cantonese</SelectItem>
+                                <SelectItem value="auto">{t('Source language')}</SelectItem>
+                                <SelectItem value="zh">{t('Chinese')}</SelectItem>
+                                <SelectItem value="en">{t('English')}</SelectItem>
+                                <SelectItem value="ja">{t('Japanese')}</SelectItem>
+                                <SelectItem value="ko">{t('Korean')}</SelectItem>
+                                <SelectItem value="yue">{t('Cantonese')}</SelectItem>
                               </SelectContent>
                             </Select>
                             <label className="flex items-center gap-2 px-3 py-2 rounded-xl border-2 border-gray-200 dark:border-gray-700 text-sm text-gray-700 dark:text-gray-300">
@@ -414,7 +417,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                                   },
                                 })}
                               />
-                              ITN
+                              {t('ITN')}
                             </label>
                           </div>
                         </div>
@@ -426,7 +429,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                           disabled={isCheckingLocalModel || !settings.speechRecognition.localModelPath?.trim()}
                           className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-indigo-500 text-white font-semibold rounded-xl cute-shadow hover:bg-indigo-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 btn-pop"
                         >
-                          {isCheckingLocalModel ? 'Checking...' : `Check ${localModelInfo.label} Model`}
+                          {isCheckingLocalModel ? t('Checking...') : t('Check {model} Model', { model: localModelInfo.label })}
                         </button>
                         {localModelStatus && (
                           <div className={`flex items-start gap-2 p-3 rounded-xl border ${localModelStatus.ok ? 'bg-green-50 dark:bg-green-900/30 border-green-200 dark:border-green-800' : 'bg-red-50 dark:bg-red-900/30 border-red-200 dark:border-red-800'}`}>
@@ -443,7 +446,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                     <div className="flex items-center justify-between">
                       <div className="flex-1">
                         <label htmlFor="realtimeTranscription" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                          Enable Realtime Transcription
+                          {t('Enable Realtime Transcription')}
                         </label>
 
                       </div>
@@ -468,24 +471,24 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
             {/* Image Tab */}
             <TabsContent value="image">
               <div className="space-y-4">
-                <h3 className="text-sm font-semibold">Image OCR</h3>
+                <h3 className="text-sm font-semibold">{t('Image OCR')}</h3>
                 <OCRSettings settings={settings} onChange={setSettings} />
 
                 {/* VLM Section */}
                 <div className="space-y-3 pt-3 border-t-2 border-gray-200 dark:border-gray-700">
                   <h3 className="text-sm font-bold text-gray-800 dark:text-white flex items-center gap-2">
                     <ImageIcon className="w-4 h-4" />
-                    VLM Direct Translation
+                    {t('VLM Direct Translation')}
                   </h3>
                   <VisionSource settings={settings} onChange={setSettings} />
 
-                  {!settings.vlm.useGeneralAI && !settings.vlm.useCustom && <div className="ocr-settings"><strong>OCR settings used by VLM</strong>{['local-ppocr', 'jina'].includes(settings.imageOCR.provider) && <p>Choose General AI or Custom for direct image translation.</p>}<OCRSettings settings={settings} onChange={setSettings} /></div>}
+                  {!settings.vlm.useGeneralAI && !settings.vlm.useCustom && <div className="ocr-settings"><strong>{t('OCR settings used by VLM')}</strong>{['local-ppocr', 'jina'].includes(settings.imageOCR.provider) && <p>{t('Choose General AI or Custom for direct image translation.')}</p>}<OCRSettings settings={settings} onChange={setSettings} /></div>}
 
                   {!settings.vlm.useGeneralAI && settings.vlm.useCustom && (
                     <>
                       <div className="space-y-1.5">
                         <label htmlFor="vlmEndpoint" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                          VLM API Endpoint
+                          {t('VLM API Endpoint')}
                         </label>
                         <input
                           id="vlmEndpoint"
@@ -498,7 +501,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                       </div>
                       <div className="space-y-1.5">
                         <label htmlFor="vlmModel" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                          VLM Model Name
+                          {t('VLM Model Name')}
                         </label>
                         <input
                           id="vlmModel"
@@ -511,7 +514,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                       </div>
                       <div className="space-y-1.5">
                         <label htmlFor="vlmApiKey" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                          VLM API Key
+                          {t('VLM API Key')}
                         </label>
                         <input
                           id="vlmApiKey"
@@ -530,7 +533,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
                     <div className="flex items-center justify-between">
                       <div className="flex-1">
                         <label htmlFor="thinkingMode" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                          Enable Thinking Mode
+                          {t('Enable Thinking Mode')}
                         </label>
 
                       </div>
@@ -547,7 +550,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
             </TabsContent>
             <TabsContent value="config">
               <PrivacyControls />
-              <Suspense fallback={<div role="status">Loading…</div>}>
+              <Suspense fallback={<div role="status">{t('Loading…')}</div>}>
                 <ImportExportDialog embedded isOpen onClose={() => setActiveTab('general')} currentSettings={settings} onImport={handleImport} />
               </Suspense>
             </TabsContent>
@@ -555,13 +558,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
         </Tabs>
         {saveError && <p role="alert" className="settings-save-error">{saveError}</p>}
         <div className="settings-footer">
-          <button type="button" onClick={onClose} className="workspace-secondary">Cancel</button>
-          <button type="button" onClick={handleSave} disabled={isSaving} aria-label="Save Settings" className="workspace-primary">{isSaving ? 'Saving…' : 'Save'}</button>
+          <button type="button" onClick={onClose} className="workspace-secondary">{t('Cancel')}</button>
+          <button type="button" onClick={handleSave} disabled={isSaving} aria-label={t('Save Settings')} className="workspace-primary">{isSaving ? t('Saving…') : t('Save')}</button>
         </div>
       </div>
 
       {showSettingsHelp && (
-        <ModalSurface title={SETTINGS_HELP[activeTab].title} onClose={() => setShowSettingsHelp(false)}>
+        <ModalSurface title={t(SETTINGS_HELP[activeTab].title)} onClose={() => setShowSettingsHelp(false)}>
         <div
           className="safe-modal fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/45"
           onClick={() => setShowSettingsHelp(false)}
@@ -573,17 +576,17 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, o
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 id="settings-help-title" className="text-base font-bold text-gray-900 dark:text-white">
-                  {SETTINGS_HELP[activeTab].title}
+                  {t(SETTINGS_HELP[activeTab].title)}
                 </h3>
                 <p className="mt-2 text-sm leading-6 text-gray-600 dark:text-gray-300">
-                  {SETTINGS_HELP[activeTab].body}
+                  {t(SETTINGS_HELP[activeTab].body)}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowSettingsHelp(false)}
                 className="shrink-0 min-w-11 min-h-11 p-2 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg"
-                aria-label="Close settings help"
+                aria-label={t('Close settings help')}
               >
                 <X className="w-5 h-5" />
               </button>

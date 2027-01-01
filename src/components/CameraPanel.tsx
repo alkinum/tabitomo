@@ -1,3 +1,4 @@
+import { t } from '../../packages/tabitomo-core/src/i18n';
 import { ModalSurface } from './ui/ModalSurface';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { X, RotateCw } from 'lucide-react';
@@ -57,7 +58,7 @@ export const CameraPanel: React.FC<CameraPanelProps> = ({ isOpen, onClose, onCap
     } catch (err) {
       if (generation !== cameraGeneration.current) return;
       console.error('Camera error:', err);
-      setCameraError('Could not open the camera. Check camera access in your browser settings, then try again.');
+      setCameraError(t('Could not open the camera. Check camera access in your browser settings, then try again.'));
       setIsLoading(false);
     }
   };
@@ -136,21 +137,21 @@ export const CameraPanel: React.FC<CameraPanelProps> = ({ isOpen, onClose, onCap
   if (!isOpen) return null;
 
   return (
-    <ModalSurface title="Camera" onClose={handleClose}>
+    <ModalSurface title={t('Camera')} onClose={handleClose}>
     <div className="fixed inset-0 z-50 bg-black flex flex-col">
       {/* Header */}
       <div className="safe-camera-header absolute top-0 left-0 right-0 z-10 p-4 bg-gradient-to-b from-black/60 to-transparent">
         <div className="flex items-center justify-between">
           <button
             onClick={handleClose}
-            aria-label="Close camera"
+            aria-label={t('Close camera')}
             className="min-w-11 min-h-11 p-2 bg-indigo-500 text-white hover:bg-indigo-400 rounded-full transition-colors duration-200 cute-shadow"
           >
             <X className="w-5 h-5" />
           </button>
           <button
             onClick={switchCamera}
-            aria-label="Switch camera"
+            aria-label={t('Switch camera')}
             disabled={isLoading || isCompressing}
             className="min-w-11 min-h-11 p-2 bg-indigo-500 text-white hover:bg-indigo-400 disabled:opacity-50 rounded-full transition-colors duration-200 cute-shadow"
           >
@@ -162,19 +163,19 @@ export const CameraPanel: React.FC<CameraPanelProps> = ({ isOpen, onClose, onCap
       {/* Camera Preview */}
       <div className="flex-1 relative overflow-hidden z-0">
         {isLoading && (
-          <div role="status" aria-label="Opening camera" className="absolute inset-0 flex items-center justify-center bg-black z-10">
+          <div role="status" aria-label={t('Opening camera')} className="absolute inset-0 flex items-center justify-center bg-black z-10">
             <div className="animate-spin h-12 w-12 border-4 border-white border-t-transparent rounded-full"></div>
           </div>
         )}
         {cameraError && <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 p-8 text-white text-center bg-black z-10">
           <p role="alert">{cameraError}</p>
-          <button onClick={() => void startCamera(facingMode)} className="min-h-11 px-5 rounded-xl bg-indigo-500 text-white">Try again</button>
+          <button onClick={() => void startCamera(facingMode)} className="min-h-11 px-5 rounded-xl bg-indigo-500 text-white">{t('Try again')}</button>
         </div>}
         {isCompressing && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/80 z-20">
             <div className="flex flex-col items-center">
               <div className="animate-spin h-12 w-12 border-4 border-white border-t-transparent rounded-full"></div>
-              <p className="text-white mt-4 text-sm">Compressing...</p>
+              <p className="text-white mt-4 text-sm">{t('Compressing...')}</p>
             </div>
           </div>
         )}
@@ -193,7 +194,7 @@ export const CameraPanel: React.FC<CameraPanelProps> = ({ isOpen, onClose, onCap
         <div className="flex items-center justify-center">
           <button
             onClick={handleCapture}
-            aria-label="Take photo"
+            aria-label={t('Take photo')}
             disabled={!isReady || isLoading || isCompressing}
             className="w-16 h-16 rounded-full bg-white hover:bg-gray-50 disabled:opacity-40 transition-colors duration-200 cute-shadow flex items-center justify-center"
           >

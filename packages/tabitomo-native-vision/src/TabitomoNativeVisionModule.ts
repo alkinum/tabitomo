@@ -8,9 +8,10 @@ export interface NativeOCRTextLocation {
 
 export class TabitomoNativeVisionModule extends NativeModule {
   isAvailableAsync!: () => Promise<boolean>;
+  canReadLanguageAsync!: (language: string) => Promise<boolean>;
   recognizeTextAsync!: (
     imageUri: string,
-    recognitionLanguages: string[]
+    language: string
   ) => Promise<NativeOCRTextLocation[]>;
 }
 

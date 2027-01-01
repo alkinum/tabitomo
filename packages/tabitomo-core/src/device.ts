@@ -1,3 +1,5 @@
+import { t } from './i18n';
+
 /** The native and browser runtimes register their own implementation at startup.
  * Device requests never pass through a URL transport or fall back to a server. */
 export interface DeviceTextRuntime {
@@ -17,10 +19,10 @@ export async function prepareDeviceText() {
 }
 export async function deviceText(messages: Array<{ role: string; content: unknown }>, signal?: AbortSignal) {
   if (!runtime || await deviceTextStatus() !== 'ready')
-    throw new Error('On-device AI is unavailable. Check your device model in Settings → AI or choose a server.');
-  if (messages.some(m => typeof m.content !== 'string')) throw new Error('On-device text mode cannot read images. Choose local OCR or a separate vision model.');
+    throw new Error(t('On-device AI is unavailable. Check your device model in Settings → AI or choose a server.'));
+  if (messages.some(m => typeof m.content !== 'string')) throw new Error(t('On-device text mode cannot read images. Choose local OCR or a separate vision model.'));
   const current = () => {
-    if (signal?.aborted) throw Object.assign(new Error('Request cancelled.'), { name: 'AbortError' });
+    if (signal?.aborted) throw Object.assign(new Error(t('Request cancelled.')), { name: 'AbortError' });
   };
   current();
   const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
@@ -30,5 +32,5 @@ export async function deviceText(messages: Array<{ role: string; content: unknow
     current();
     if (text.trim()) return text;
   } catch { current(); }
-  throw new Error('The device model could not answer. Try a shorter request or another supported language.');
+  throw new Error(t('The device model could not answer. Try a shorter request or another supported language.'));
 }

@@ -1,3 +1,4 @@
+import { getLocale, msg, plural, sentences, subscribeLocale, t } from '../i18n';
 import { activeModel, searchCredential, type AISettings } from '../settings';
 import type { LanguageCode } from '../languages';
 import {
@@ -7,14 +8,14 @@ import {
 } from './itinerary';
 import { cleanPlaces, guideCandidates, guideLookupLabel, guidePlaces, languageHelp, nearbyIntent, optionalMapLookup, placeCategory, type LocalResults } from './nearby';
 import { currentDay, currentRoute, currentTrip, emptyJournal, JournalConflict, putTrip, readJournal, removeTrip, type Journal, type JournalStore } from './journal';
-import { guideArea, guideProfile, runGuide, type GuideContext, type GuideRequest, type GuideResult } from './guide';
+import { areaLabel, guideProfile, runGuide, type GuideContext, type GuideRequest, type GuideResult } from './guide';
 import { reliableFix, withDeparture } from './progress';
 import { buildFootprint, findStop, type FootprintDraft } from './history';
 import { walkingLimits } from './walking';
 import { sameDialogue, type Dialogue } from './phrases';
 
 export type TravelPage = 'plan' | 'guide' | 'phrases' | 'translate';
-export const TRAVEL_PAGES = { plan: 'Plan', guide: 'Guide', phrases: 'Phrases', translate: 'Translate' } as const;
+export const TRAVEL_PAGES = { plan: msg('Plan'), guide: msg('Guide'), phrases: msg('Phrases'), translate: msg('Translate') } as const;
 export type Focus = { kind: 'trip' } | { kind: 'stop'; id: string } | { kind: 'area'; name: string }
   | { kind: 'near'; point: Coordinate; name: string };
 export type Comparison = { index: number; fromHere: boolean; routes: Partial<Record<Transport, RouteLeg | null>> };
@@ -47,9 +48,13 @@ export interface TravelState {
   pinOverview?: boolean;
 }
 const emptyDrafts = () => ({ question: '', place: '', situation: '', customizing: false, saved: false });
+/** The language spoken at the destination. Without a trip, suggest one that
+ * differs from the interface language to keep the phrase meanings useful. */
+export const localLanguage = (trip?: Trip): LanguageCode => trip?.language ?? (getLocale() === 'ja' ? 'en' : 'ja');
+
 export const initialTravelState = (): TravelState => ({
   ready: false, journal: emptyJournal(), drafts: emptyDrafts(), focus: { kind: 'trip' }, scene: 'sightseeing',
-  reply: 'en', spoken: 'ja', pinCenter: undefined, pinOverview: false, search: false, answers: [], legs: [], results: [],
+  reply: getLocale(), spoken: localLanguage(), pinCenter: undefined, pinOverview: false, search: false, answers: [], legs: [], results: [],
 });
 
 export function tripContext(state: TravelState, wholeDay = false): GuideContext {
@@ -70,24 +75,22 @@ export function tripContext(state: TravelState, wholeDay = false): GuideContext 
     })),
   };
 }
-export function focusLabel(state: TravelState) {
-  const context = tripContext(state);
-  return guideArea(context) || 'No location';
-}
+export const hasFocusArea = (state: TravelState) => !!areaLabel(tripContext(state));
+export const focusLabel = (state: TravelState) => areaLabel(tripContext(state)) || t('No location');
 
 export function travelError(error: unknown) {
   if (error instanceof Error && !(error instanceof SyntaxError) && !(error instanceof TypeError)
     && !/(?:https?:\/\/|bearer |sk-|api_key|authorization|file:\/\/)/i.test(error.message)) {
-    return error.message.slice(0, 250);
+    return t(error.message).slice(0, 250);
   }
-  return 'Unable to complete the request. Check the connection and try again.';
+  return t('Unable to complete the request. Check the connection and try again.');
 }
 
 function checkedLeg(value: RouteLeg) {
   if (!value || !Number.isFinite(value.seconds) || value.seconds < 0 || !Number.isFinite(value.meters)
     || value.meters < 0 || !Array.isArray(value.line) || !value.line.every(validCoordinate)
     || value.parts?.some(line => line.length < 2 || !line.every(validCoordinate)))
-    throw new Error('Invalid route. Try a different travel mode.');
+    throw new Error(t('Invalid route. Try a different travel mode.'));
   return value;
 }
 
@@ -100,9 +103,19 @@ export class TravelSession {
   private writes = Promise.resolve();
   private locked = false;
   private lostEdit = false;
+  private replyChosen = false;
   private loading?: Promise<void>;
 
-  constructor(public maps: MapServices, private readonly store: JournalStore) {}
+  constructor(public maps: MapServices, private readonly store: JournalStore) {
+    // Guide replies and phrase meanings follow the interface language until
+    // the traveler picks another one. Existing answers keep their language.
+    subscribeLocale(() => {
+      const followed = !this.replyChosen && !this.state.answers.length && !this.state.job;
+      const trip = currentTrip(this.state.journal);
+      this.patch({ error: undefined, notice: undefined, ...(followed ? { reply: getLocale(), phrases: undefined, plan: undefined,
+        ...(!trip && this.state.spoken === getLocale() ? { spoken: localLanguage() } : {}) } : {}) });
+    });
+  }
   /** Adding Web services after same-origin discovery must not interrupt editing. */
   enableMapServices(services: MapServices) {
     if (services.renderer !== this.maps.renderer || this.maps.provider) return;
@@ -130,7 +143,7 @@ export class TravelSession {
     } catch {
       if (this.state.ready) return;
       this.locked = true;
-      this.patch({ ready: true, storageError: 'Cannot read saved trips. Changes will stay in memory until you reset travel data.' });
+      this.patch({ ready: true, storageError: msg('Cannot read saved trips. Changes will stay in memory until you reset travel data.') });
     }
   }
   /** The storage adapter calls this only after local writes have drained.
@@ -143,13 +156,13 @@ export class TravelSession {
     this.locked = false;
     this.state = initialTravelState();
     const keepDrafts = data !== null && previous.journal.selected === journal.selected && previous.journal.day === journal.day;
-    const error = this.lostEdit ? 'Trips changed in another tab. Your edit was not saved. The latest trips are shown.' : undefined;
+    const error = this.lostEdit ? t('Trips changed in another tab. Your edit was not saved. The latest trips are shown.') : undefined;
     this.lostEdit = false;
-    this.patch({ ready: true, journal, error, spoken: currentTrip(journal)?.language || 'ja',
+    this.patch({ ready: true, journal, error, spoken: localLanguage(currentTrip(journal)),
       ...(keepDrafts ? { drafts: { ...previous.drafts, saved: false }, reply: previous.reply } : {}) });
   }
   private persist(journal: Journal, clear = false, merged = false) {
-    if (!this.state.ready) throw new Error('Wait for your trips to load.');
+    if (!this.state.ready) throw new Error(t('Wait for your trips to load.'));
     if (this.store.prepare && !merged && !clear) journal = this.store.prepare(this.state.journal, journal);
     this.patch({ journal });
     this.writes = this.writes.then(async () => {
@@ -165,9 +178,9 @@ export class TravelSession {
       } catch (error) {
         this.lostEdit = error instanceof JournalConflict;
         this.patch({ storageError: this.lostEdit
-          ? 'Trips changed in another tab. This edit was not saved. Reload to see the latest trips.'
-          : clear ? 'Could not erase saved travel data. Try again.'
-          : 'Not saved. Check device storage before closing the app.' });
+          ? msg('Trips changed in another tab. This edit was not saved. Reload to see the latest trips.')
+          : clear ? msg('Could not erase saved travel data. Try again.')
+          : msg('Not saved. Check device storage before closing the app.') });
       }
     });
   }
@@ -194,7 +207,7 @@ export class TravelSession {
     const timeout = setTimeout(() => {
       if (controller === this.current) {
         this.cancel();
-        this.patch({ error: 'The request timed out. Try again or use manual entry.' });
+        this.patch({ error: t('The request timed out. Try again or use manual entry.') });
       }
     }, timeoutMs);
     // Native geolocation, search and on-device generation can outlive their
@@ -247,7 +260,7 @@ export class TravelSession {
       || oldStop?.coordinate?.latitude !== newStop?.coordinate?.latitude
       || oldStop?.coordinate?.longitude !== newStop?.coordinate?.longitude;
     this.patch({
-      error: undefined, notice: preserveDraft ? 'Your trip changed on another device. Check the new context before sending your draft.' : options.notice,
+      error: undefined, notice: preserveDraft ? t('Your trip changed on another device. Check the new context before sending your draft.') : options.notice,
       results: [], pinCenter: undefined, pinOverview: false, legs, comparison: undefined, plan: undefined,
       ...(scheduleChanged || changedStop ? { answers: [], phrases: undefined } : {}),
       ...(changedStop ? { scene: newStop?.scene ?? 'sightseeing' } : {}),
@@ -257,7 +270,7 @@ export class TravelSession {
           situation: previous.drafts.situation, customizing: previous.drafts.customizing,
         } : emptyDrafts() } : {}),
         focus: { kind: 'trip' }, answers: [], phrases: undefined, scene: 'sightseeing',
-        spoken: trip?.language ?? 'ja',
+        spoken: localLanguage(trip),
       } : {}),
     });
     this.persist(journal, false, options.merged);
@@ -287,7 +300,7 @@ export class TravelSession {
     const previous = editing ? currentTrip(journal) : undefined;
     const trip = buildTrip(input, previous);
     if (trip.completed && trip.firstDate > today() && (!previous?.completed || trip.firstDate !== previous.firstDate))
-      throw new Error('A completed trip cannot start in the future.');
+      throw new Error(t('A completed trip cannot start in the future.'));
     if (!editing && first) {
       trip.days[0].stops = [buildStop({ ...first, scene: 'sightseeing', minutes: 60, note: '' })];
     }
@@ -297,11 +310,11 @@ export class TravelSession {
   private updateDay(fn: (day: Day) => Day, notice?: string) {
     const { journal } = this.state;
     const trip = currentTrip(journal);
-    if (!trip) throw new Error('Create a trip first.');
+    if (!trip) throw new Error(t('Create a trip first.'));
     const before = trip.days[journal.day];
     const updated = reconcileTransfers(before, validateDay(fn(before)));
     const days = trip.days.map((day, index) => index === journal.day ? updated.day : day);
-    if (updated.cleared) notice = [notice, 'Travel times cleared for changed connections.'].filter(Boolean).join(' ');
+    if (updated.cleared) notice = sentences([notice, t('Travel times cleared for changed connections.')]);
     this.select(putTrip(journal, { ...trip, days }, journal.day), { notice });
   }
   setDay(start: string, mode: Transport) {
@@ -310,10 +323,10 @@ export class TravelSession {
   saveStop(draft: StopDraft, id?: string, toDay = this.state.journal.day, connectionEntered = false, afterId?: string) {
     const { journal } = this.state;
     const trip = currentTrip(journal);
-    if (!trip?.days[toDay]) throw new Error('Create a trip and choose a day first.');
+    if (!trip?.days[toDay]) throw new Error(t('Create a trip and choose a day first.'));
     const stop = buildStop(draft, id);
     const original = id ? trip.days[journal.day].stops.find(s => s.id === id) : undefined;
-    if (id && (!original || original.skipped)) throw new Error('This stop is no longer on the route.');
+    if (id && (!original || original.skipped)) throw new Error(t('This stop is no longer on the route.'));
     if (original?.visitedAt) {
       stop.visitedAt = original.visitedAt;
       stop.visitNote = original.visitNote;
@@ -331,7 +344,7 @@ export class TravelSession {
           if (afterId === START_OF_DAY) stops.unshift(stop);
           else if (afterId) {
             const anchor = stops.findIndex(s => s.id === afterId && !s.skipped);
-            if (anchor < 0) throw new Error('The preceding stop changed. Choose another position.');
+            if (anchor < 0) throw new Error(t('The preceding stop changed. Choose another position.'));
             stops.splice(anchor + 1, 0, stop);
           } else stops.push(stop);
         }
@@ -364,7 +377,7 @@ export class TravelSession {
       return day;
     });
     this.select(putTrip(journal, { ...trip, days }, toDay), {
-      notice: cleared ? 'Travel times cleared for changed connections.' : undefined,
+      notice: cleared ? t('Travel times cleared for changed connections.') : undefined,
     });
   }
   removeStop(id: string) {
@@ -379,7 +392,7 @@ export class TravelSession {
     delete updated.visitNote;
     delete updated.departAt;
     if (status === 'visited') {
-      if (!Number.isFinite(+now)) throw new Error('Check the device clock and try again.');
+      if (!Number.isFinite(+now)) throw new Error(t('Check the device clock and try again.'));
       updated.visitedAt = today(now) + 'T' + clockLabel(now.getHours() * 60 + now.getMinutes());
     } else if (status === 'skipped') updated.skipped = true;
     this.updateDay(day => ({ ...day, stops: day.stops.map(s => s.id === id ? updated : s) }));
@@ -387,8 +400,8 @@ export class TravelSession {
   saveFootprint(input: FootprintDraft, id?: string, now = new Date()) {
     const { journal } = this.state;
     const record = buildFootprint(input, id);
-    if (record.date > today(now)) throw new Error('Choose today or an earlier visit date.');
-    if (id && !journal.footprints.some(v => v.id === id)) throw new Error('This footprint is no longer available.');
+    if (record.date > today(now)) throw new Error(t('Choose today or an earlier visit date.'));
+    if (id && !journal.footprints.some(v => v.id === id)) throw new Error(t('This footprint is no longer available.'));
     const footprints = id ? journal.footprints.map(v => v.id === id ? record : v) : [record, ...journal.footprints];
     this.persist({ ...journal, footprints });
   }
@@ -403,10 +416,10 @@ export class TravelSession {
     const updated = { ...stop };
     if (fields) {
       if (!validDate(fields.date) || fields.date < '1900-01-01' || fields.date > today(now))
-        throw new Error('Choose today or an earlier visit date.');
-      if (!validTime(fields.time)) throw new Error('Enter a 24-hour time (HH:MM).');
+        throw new Error(t('Choose today or an earlier visit date.'));
+      if (!validTime(fields.time)) throw new Error(t('Enter a 24-hour time (HH:MM).'));
       updated.visitedAt = fields.date + 'T' + fields.time;
-      updated.visitNote = textField(fields.note, 1000, 'visit note') || undefined;
+      updated.visitNote = textField(fields.note, 1000, msg('visit note')) || undefined;
     } else {
       delete updated.visitedAt;
       delete updated.visitNote;
@@ -433,8 +446,8 @@ export class TravelSession {
     this.updateDay(d => ({ ...d, stops: d.stops.map(s => s.skipped || s.visitedAt ? s : order[next++]) }));
   }
   applyOrder(order = this.state.plan?.order) {
-    if (!order) throw new Error('Request a new order first.');
-    this.updateDay(day => arrangeDay(day, order), 'Updated your order. Check the new connections.');
+    if (!order) throw new Error(t('Request a new order first.'));
+    this.updateDay(day => arrangeDay(day, order), t('Updated your order. Check the new connections.'));
   }
   pinSuggestion(index: number, place: Place) {
     const plan = this.state.plan;
@@ -447,7 +460,8 @@ export class TravelSession {
   applyPlan(stops: StopDraft[]) {
     if (!stops.length) return;
     this.updateDay(day => ({ ...day, stops: [...day.stops, ...stops.map(s => buildStop(s))] }),
-      'Added ' + stops.length + ' stops. Confirm each location and opening time before visiting.');
+      plural(stops.length, 'Added {n} stop. Confirm its location and opening time before visiting.',
+        'Added {n} stops. Confirm each location and opening time before visiting.'));
   }
   dismissPlan() { this.cancel(); this.patch({ plan: undefined, results: [], error: undefined, notice: undefined }); }
   // Hand off only the typed question. The Guide keeps its own reply language,
@@ -455,9 +469,9 @@ export class TravelSession {
   stageGuideQuestion(source: string): string | undefined {
     const question = source.trim();
     if (!question) return;
-    if (question.length > 1200) return 'Shorten the question to 1,200 characters before opening it in Guide.';
+    if (question.length > 1200) return t('Shorten the question to 1,200 characters before opening it in Guide.');
     const existing = this.state.drafts.question.trim();
-    if (existing && existing !== question) return 'Finish or clear your draft in Guide first.';
+    if (existing && existing !== question) return t('Finish or clear your draft in Guide first.');
     if (!existing) this.editDraft({ question });
   }
 
@@ -470,7 +484,7 @@ export class TravelSession {
     this.patch({ focus, answers: [], phrases: undefined, error: undefined, notice: undefined, results: [],
       ...(stop ? { scene: stop.scene, drafts: { ...this.state.drafts, saved: false } } : {}) });
   }
-  setReply(reply: LanguageCode) { this.cancel(); this.patch({ reply, answers: [], phrases: undefined, plan: undefined }); }
+  setReply(reply: LanguageCode) { this.replyChosen = true; this.cancel(); this.patch({ reply, answers: [], phrases: undefined, plan: undefined }); }
   setSpoken(spoken: LanguageCode) { this.cancel(); this.patch({ spoken, phrases: undefined }); }
   setScene(scene: Scene) { this.cancel(); this.patch({ scene, phrases: undefined }); }
   setSearch(search: boolean) { this.cancel(); this.patch({ search, error: undefined }); }
@@ -492,7 +506,7 @@ export class TravelSession {
     const existing = journal.saved.find(item => item.language === spoken && sameDialogue(item, dialogue));
     if (existing) return this.removeDialogue(existing.id);
     const saved = { ...dialogue, id: newId(), language: spoken, scene,
-      place: this.state.focus.kind === 'near' ? this.state.focus.name || 'Nearby' : focusLabel(this.state) };
+      place: this.state.focus.kind === 'near' ? this.state.focus.name || t('Nearby') : focusLabel(this.state) };
     this.persist({ ...journal, saved: [saved, ...journal.saved] });
   }
   removeDialogue(id: string) {
@@ -502,7 +516,7 @@ export class TravelSession {
   locate() {
     return this.work('locating', async signal => {
       const { point, area } = await this.maps.locate(signal);
-      if (!validCoordinate(point)) throw new Error('Location unavailable. Enter a city or neighborhood instead.');
+      if (!validCoordinate(point)) throw new Error(t('Location unavailable. Enter a city or neighborhood instead.'));
       const coarse = { latitude: Number(point.latitude.toFixed(2)), longitude: Number(point.longitude.toFixed(2)) };
       let name = area;
       if (!name && this.maps.area && !signal.aborted) {
@@ -521,7 +535,7 @@ export class TravelSession {
     const done = await this.work('locating', async signal => {
       const fix = await this.maps.locate(signal, 'progress');
       if (!reliableFix({ point: fix.point, accuracy: fix.accuracy ?? Infinity, timestamp: fix.timestamp ?? Date.now() }, Date.now()))
-        throw new Error('The location is too approximate. Try again or add a map pin.');
+        throw new Error(t('The location is too approximate. Try again or add a map pin.'));
       pin = pickedPin(fix.point);
       return { results: [] };
     });
@@ -531,7 +545,7 @@ export class TravelSession {
     this.clearPlaces();
     return this.work('finding', async signal => {
       const trip = currentTrip(this.state.journal);
-      if (!this.maps.renderer) throw new Error('Check map availability.');
+      if (!this.maps.renderer) throw new Error(t('Check map availability.'));
       if (day === undefined) {
         const point = parseCoordinate(pin);
         if (point) return { pinCenter: point };
@@ -546,7 +560,7 @@ export class TravelSession {
         }
         return { pinOverview: true };
       }
-      if (!trip) throw new Error('Choose a trip and check map availability.');
+      if (!trip) throw new Error(t('Choose a trip and check map availability.'));
       // An explicit pin takes precedence. A previous stop or the destination is
       // a useful starting area. This editor never requests the device location.
       const point = (p: Place) => mapPoint(p, this.maps.renderer);
@@ -565,7 +579,7 @@ export class TravelSession {
         }
       }
       if (this.maps.renderer === 'maplibre') return { pinOverview: true };
-      throw new Error('Cannot center the map. Find a place by name or enter a pin.');
+      throw new Error(t('Cannot center the map. Find a place by name or enter a pin.'));
     });
   }
   findPlaces(terms: string, forStop = false, areaOverride?: string) {
@@ -577,13 +591,13 @@ export class TravelSession {
       const center = !forStop && focus.kind === 'near' ? focus.point : mapPoint(selected, this.maps.renderer);
       const area = forStop ? areaOverride ?? currentTrip(journal)?.destination : tripContext(this.state).area;
       const query = [terms.trim(), center ? '' : area].filter(Boolean).join(', ');
-      if (!query) throw new Error('Enter a place name or category.');
-      if (!this.maps.search) throw new Error('Place search is unavailable. Add a map pin or enter the place manually.');
+      if (!query) throw new Error(t('Enter a place name or category.'));
+      if (!this.maps.search) throw new Error(t('Place search is unavailable. Add a map pin or enter the place manually.'));
       const category = !forStop && placeCategory(terms, true);
       const results = cleanPlaces(category && this.maps.nearby && (center || area)
         ? await this.maps.nearby(category, area ?? '', center, signal, 'manual')
         : await this.maps.search(query, center, signal), this.maps.provider);
-      return { results, notice: results.length ? undefined : 'No matches. Try a street address or save the place manually.' };
+      return { results, notice: results.length ? undefined : t('No matches. Try a street address or save the place manually.') };
     });
   }
   generate(kind: GuideRequest['kind'], prompt: string, settings: AISettings) {
@@ -591,7 +605,7 @@ export class TravelSession {
     const planning = kind === 'plan' || kind === 'arrange';
     const ctx = tripContext(state, planning);
     if (kind === 'arrange') ctx.nearbyKm = nearbyDistances(currentRoute(state.journal)?.stops ?? []);
-    if (planning && !currentTrip(state.journal)) throw new Error('Create a trip before suggesting a day.');
+    if (planning && !currentTrip(state.journal)) throw new Error(t('Create a trip before suggesting a day.'));
     if (planning) this.patch({ plan: undefined, results: [] });
     const question = prompt.trim() || (kind === 'arrange' ? 'Arrange my stops to reduce backtracking.' : kind === 'plan' ? 'Suggest a relaxed day of highlights.' :
       kind === 'phrases' ? 'Practice common ' + SCENES[state.scene].toLowerCase() + ' conversations.' : '');
@@ -659,9 +673,9 @@ export class TravelSession {
           failed++;
         }
       }
-      const notice = [missing && 'Add pins to unlocated stops.', unsupported && 'Open Apple Maps for unsupported modes.',
-        failed && 'Some routes are unavailable. Check in Maps or enter travel time.'].filter(Boolean).join(' ');
-      return { legs, notice: notice || 'Updated with ' + (this.maps.provider ?? 'map') + ' estimates.' };
+      const notice = sentences([missing && t('Add pins to unlocated stops.'), unsupported && t('Open Apple Maps for unsupported modes.'),
+        failed && t('Some routes are unavailable. Check in Maps or enter travel time.')]);
+      return { legs, notice: notice || t('Updated with {name} estimates.', { name: this.maps.provider ?? t('map') }) };
     });
   }
   compare(index: number, fromHere = false) {
@@ -674,7 +688,7 @@ export class TravelSession {
       // Use this fix only as a route origin. It must not replace the user's Guide area or enter the journal.
       const from = fromHere ? (await this.maps.locate(signal)).point : start;
       if (signal.aborted) return {};
-      if (!from || !validCoordinate(from)) throw new Error('Location unavailable. Check directions in Maps.');
+      if (!from || !validCoordinate(from)) throw new Error(t('Location unavailable. Check directions in Maps.'));
       if (fromHere) this.patch({ job: 'comparing' });
       const routes: Comparison['routes'] = {};
       for (const mode of this.maps.modes) {
@@ -688,13 +702,13 @@ export class TravelSession {
       }
       const noResults = !Object.values(routes).some(Boolean);
       return { comparison: { index, fromHere, routes }, notice: noResults ?
-        (fromHere ? 'No live routes here. Check directions in Apple Maps.' : 'No live routes here. Try Apple Maps or enter a travel time.') : undefined };
+        (fromHere ? t('No live routes here. Check directions in Apple Maps.') : t('No live routes here. Try Apple Maps or enter a travel time.')) : undefined };
     }, 90000);
   }
   manualConnection(index: number, mode: Transport, text: string) {
     const stop = currentRoute(this.state.journal)?.stops[index + 1];
-    if (!stop) throw new Error('Choose two consecutive stops.');
-    if (!/^[0-9]{1,4}$/.test(text.trim())) throw new Error('Enter travel time in minutes.');
+    if (!stop) throw new Error(t('Choose two consecutive stops.'));
+    if (!/^[0-9]{1,4}$/.test(text.trim())) throw new Error(t('Enter travel time in minutes.'));
     this.saveStop({ ...stop, via: mode, transfer: Number(text) }, stop.id, this.state.journal.day, true);
   }
   useMode(index: number, mode: Transport) {
