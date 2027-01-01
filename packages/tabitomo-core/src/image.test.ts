@@ -260,7 +260,7 @@ test('a photo sends unique lines in batches, keeps their order, and stops when c
       // The first request finishes last.
       await new Promise(resolve => setTimeout(resolve, ++calls === 1 ? 15 : 1));
       active--;
-      return answer(askedText(init).replaceAll('L', 'T'));
+      return answer(askedText(init).replace(/L/g, 'T'));
     };
     const progress: number[] = [];
     const translated = await translateOCRLines(lines, 'zh', 'ja', settings, new AbortController().signal,
@@ -270,7 +270,7 @@ test('a photo sends unique lines in batches, keeps their order, and stops when c
     assert.equal(peak, local ? 1 : 3);
     assert.equal(progress.length, 5);
     assert.ok(progress.every((count, index) => index === 0 || count > progress[index - 1]));
-    assert.equal(progress.at(-1), lines.length);
+    assert.equal(progress[progress.length - 1], lines.length);
     const controller = new AbortController();
     calls = 0;
     const request = translateOCRLines(lines, 'zh', 'ja', settings, controller.signal);
