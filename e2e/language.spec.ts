@@ -39,6 +39,13 @@ for (const { tag, html, plan, settings, translate } of LANGUAGES) {
         const errors: string[] = [];
         page.on('pageerror', error => errors.push(error.message));
         await page.setViewportSize({ width, height });
+        // Linux and some phones use much wider letters than macOS. Check the
+        // narrowest layout with a wide font, so every machine finds the same problems.
+        if (width === 320) await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+          const style = document.createElement('style');
+          style.textContent = '* { font-family: Verdana, "DejaVu Sans", sans-serif !important; }';
+          document.head.append(style);
+        }));
         await page.goto('/app');
         await expect(page.locator('html')).toHaveAttribute('lang', html);
         await expect(page.getByRole('link', { name: plan, exact: true }).first()).toBeVisible();
